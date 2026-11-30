@@ -1,0 +1,914 @@
+"""The HollowMere village cut into section files: one GLB per section of `walk_areas/village_cut.json`, split at write
+time from the export-ready blend (a --keep-blend run's `hollowmere_walk_export.blend`), whole objects, nothing
+clipped, every section in village coordinates. docs/walk-areas.md is the contract the files obey.
+
+    bash bl.sh -b --factory-startup -P tools/blender/meshy_walk_export.py -- \
+        --base-blend tools/blender/build/hollowmere_walk_export.blend --gates tools/blender/meshy_gates/undermere_gates.json \
+        --cut tools/blender/walk_areas/village_cut.json [--cut-out tools/blender/build/village_cut] [--cut-sections id,...]
+
+For each section the blend is opened afresh (nothing is ever saved into it), the cave gates are added as in the
+single gated file (`--gates`), and then:
+
+  1. the objects: walk_cut.plan_section's tiers (own objects whole, the near band, the gate rules, the ring, the ground
+     to ground_m, the cliffs, the landmarks as stand-ins, the trees beyond the ring as cards);
+  2. the new barriers (drystone walls, the railway fences, the boulders at the end of the line) and the seven seam
+     devices (four Frostbound gates, the box-built gates, the level crossing's decking, the stile), the section's own
+     and, without collision, every other file's within its ring (new_pieces);
+  3. the collision: today's HM_Collision cropped to the polygon grown by 1.5 m, a tall plane on every edge of the
+     polygon (the seam walls are part of it), a second plane 0.28 m inside every drystone wall, a box over every fence
+     and boulder line on the section's side, the level crossing's decking;
+  4. the seam nodes (Portal_seam_*, Spawn_overworld_seam_*) by walk_cut.seam_nodes, the section's own spawns, portals
+     and cave mouths, its lights (at most 24, nearest first);
+  5. `Area_village_<key>` with the contract's extras and `HM_Collision_village_<key>`, written as
+     `walk-village_<key>.glb` with the single file's export settings;
+  6. the file is imported again and its collision triangles (decoded from Draco) written beside it as
+     `<file>.collision.f32`, so that the checkers (walk_index.py, check_areas.mjs with --decoded-collision) run the
+     seam-wall and closed-edge rules on the real file.
+
+Without --cut the exporter runs as before: the single file is written byte for byte as it was.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+import time
+
+import bmesh
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import walk_cut as wc  # noqa: E402
+
+SMALL_PIECE_M = 5.0      # a closed collision piece this small across (a trunk shell, a rock, a crate) ...
+EDGE_CLEAR_M = 1.0       # ... is left out when it stands this close to the section's edge
+CROP_M = 1.5             # the collision keeps what lies within this of the polygon (the build list, step 5)
+CARD_PX = (256, 512)
+FENCE_TOP, ROCK_TOP = 1.25, 1.0   # a box over a fence or a boulder line reaches this far above the ground
+DECK_OVER_BED = 0.08
+STANDIN_RATIO, STANDIN_MIN = 0.05, 500
+SPECIES = ("pine_tall", "pine_short", "dead_tree")
+
+
+def log(*a):
+    print("[walk_cut %6.1fs]" % (time.time() - T0), *a, flush=True)
+
+
+T0 = time.time()
+
+
+# ------------------------------------------------------------------------------------------------ small helpers
+
+def world_box(o):
+    M = o.matrix_world
+    c = np.array([tuple(M @ Vector(b)) for b in o.bound_box])
+    return c.min(0), c.max(0)
+
+
+def tris_of(me) -> int:
+    return sum(len(p.vertices) - 2 for p in me.polygons)
+
+
+def under(root):
+    return [root] + list(root.children_recursive)
+
+
+def reparent(o, parent):
+    mw = o.matrix_world.copy()
+    o.parent = parent
+    o.matrix_world = mw
+
+
+def mesh_bvh(objs):
+    verts, polys, n = [], [], 0
+    for o in objs:
+        me = o.data
+        M = o.matrix_world
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        co = co @ np.array(M.to_3x3()).T + np.array(M.translation)
+        verts.append(co)
+        polys.extend([n + i for i in p.vertices] for p in me.polygons)
+        n += len(co)
+    if not verts:
+        return None
+    return BVHTree.FromPolygons(np.concatenate(verts).tolist(), polys)
+
+
+def ground_at(bvh, x, y, top=80.0, default=0.0):
+    h = bvh.ray_cast(Vector((x, y, top)), Vector((0, 0, -1)), top + 60.0)
+    return float(h[0].z) if h[0] is not None else default
+
+
+def local_dims(me):
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    return co.min(0), co.max(0)
+
+
+def rep_uv(me):
+    """A UV point on the model's largest face: the box-built pieces take their colour from there (no new colour)."""
+    best, area = None, -1.0
+    uv = me.uv_layers.active
+    for p in me.polygons:
+        if p.area > area:
+            area, best = p.area, p
+    if uv is None or best is None:
+        return (0.5, 0.5)
+    pts = np.array([uv.data[li].uv[:] for li in best.loop_indices])
+    return tuple(pts.mean(0))
+
+
+def box_mesh(name, boxes, mat, uv):
+    """One mesh of boxes: each (centre xyz, size along (u, v, z), yaw degrees of u), in world coordinates, all UVs in a
+    small patch round `uv` of the material's own image."""
+    bm = bmesh.new()
+    lay = bm.loops.layers.uv.new("UVMap")
+    for (cx, cy, cz), (su, sv, sz), yaw in boxes:
+        a = math.radians(yaw)
+        u, v = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        vs = []
+        for du in (-0.5, 0.5):
+            for dv in (-0.5, 0.5):
+                for dz in (-0.5, 0.5):
+                    vs.append(bm.verts.new((cx + u[0] * su * du + v[0] * sv * dv, cy + u[1] * su * du + v[1] * sv * dv,
+                                            cz + sz * dz)))
+        for f in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
+            face = bm.faces.new([vs[i] for i in f])
+            for k, lp in enumerate(face.loops):
+                lp[lay].uv = (uv[0] + 0.004 * (k in (1, 2)), uv[1] + 0.004 * (k in (2, 3)))
+    bm.normal_update()
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(mat)
+    return me
+
+
+# ------------------------------------------------------------------------------------------------ the cards
+
+def card_png(sp, out_dir):
+    return os.path.join(out_dir, "cards", sp + ".png")
+
+
+def render_cards(out_dir) -> dict:
+    """One alpha image a tree species, its far mesh seen from the side (Workbench, flat, its own texture), rendered
+    once into <out>/cards/ and reused by every section."""
+    done = {}
+    os.makedirs(os.path.join(out_dir, "cards"), exist_ok=True)
+    for sp in SPECIES:
+        me = bpy.data.meshes.get(sp + "@walk_far")
+        if me is None:
+            continue
+        path = card_png(sp, out_dir)
+        lo, hi = local_dims(me)
+        done[sp] = dict(lo=lo.tolist(), hi=hi.tolist())
+        if os.path.exists(path):
+            continue
+        sc = bpy.data.scenes.new("HM_CardScene")
+        ob = bpy.data.objects.new("card_src", me)
+        sc.collection.objects.link(ob)
+        cam = bpy.data.cameras.new("card_cam")
+        cam.type = "ORTHO"
+        w, h = float(hi[0] - lo[0]), float(hi[2] - lo[2])
+        cam.ortho_scale = max(h, 2.0 * max(w, float(hi[1] - lo[1])))
+        co = bpy.data.objects.new("card_cam", cam)
+        sc.collection.objects.link(co)
+        cx, cz = (lo[0] + hi[0]) / 2.0, (lo[2] + hi[2]) / 2.0
+        co.location = (cx, float(lo[1]) - 50.0, cz)
+        co.rotation_euler = (math.radians(90.0), 0.0, 0.0)
+        sc.camera = co
+        sc.render.engine = "BLENDER_WORKBENCH"
+        sc.display.shading.light = "FLAT"
+        sc.display.shading.color_type = "TEXTURE"
+        sc.render.film_transparent = True
+        sc.render.resolution_x, sc.render.resolution_y = CARD_PX
+        sc.render.resolution_percentage = 100
+        sc.view_settings.view_transform = "Standard"
+        sc.render.image_settings.file_format = "PNG"
+        sc.render.image_settings.color_mode = "RGBA"
+        sc.render.filepath = path
+        bpy.ops.render.render(write_still=True, scene=sc.name)
+        bpy.data.objects.remove(ob)
+        bpy.data.objects.remove(co)
+        bpy.data.cameras.remove(cam)
+        bpy.data.scenes.remove(sc)
+        log("card", sp, path)
+    return done
+
+
+def card_mesh(E, sp, out_dir, info):
+    """Crossed quads (4 triangles) over the far mesh's side view, with the card image cut at its alpha (MASK)."""
+    name = "HM_Card_" + sp
+    if name in bpy.data.meshes:
+        return bpy.data.meshes[name]
+    lo, hi = info["lo"], info["hi"]
+    h = hi[2] - lo[2]
+    s = max(h, 2.0 * max(hi[0] - lo[0], hi[1] - lo[1]))
+    cx, cy, cz = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2
+    hw, hh = s / 4.0, s / 2.0
+    V, F, UV = [], [], []
+    for ax in ((1, 0), (0, 1)):
+        b = len(V)
+        for du, dz in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            V.append((cx + ax[0] * hw * du, cy + ax[1] * hw * du, cz + hh * dz))
+            UV.append(((du + 1) / 2, (dz + 1) / 2))
+        F.append((b, b + 1, b + 2, b + 3))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(V, [], F)
+    uvl = me.uv_layers.new(name="UVMap")
+    for p in me.polygons:
+        for li in p.loop_indices:
+            uvl.data[li].uv = UV[me.loops[li].vertex_index]
+    img = bpy.data.images.load(card_png(sp, out_dir))
+    img.pack()
+    img.name = "HM_Card_" + sp
+    mat = bpy.data.materials.new("HM_Card_" + sp)
+    E.gltf_material(mat, base=img, rough=0.9, alpha_mask=True)
+    me.materials.append(mat)
+    return me
+
+
+# ------------------------------------------------------------------------------------------------ stand-ins, images
+
+class Images:
+    def __init__(self):
+        self.cache = {}
+
+    def scaled(self, img, div):
+        key = (img.name, div)
+        if key not in self.cache:
+            w, h = img.size
+            im = img.copy()
+            im.name = "%s@%d" % (img.name, div)
+            im.scale(max(8, w // div), max(8, h // div))
+            self.cache[key] = im
+        return self.cache[key]
+
+
+def base_image(mat):
+    if not mat or not mat.use_nodes:
+        return None
+    for n in mat.node_tree.nodes:
+        if n.type == "BSDF_PRINCIPLED":
+            s = n.inputs["Base Color"]
+            stack = [l.from_node for l in s.links]
+            while stack:
+                m = stack.pop()
+                if m.type == "TEX_IMAGE" and m.image is not None:
+                    return m.image
+                for i in m.inputs:
+                    stack.extend(l.from_node for l in i.links)
+    return None
+
+
+def standin_mesh(E, o, imgs, cache):
+    """A 5 % copy of the object's mesh (at least 500 triangles), UVs kept, each material a plain base colour at a
+    quarter of the side (the build list's step 2)."""
+    key = o.data.name
+    if key in cache:
+        return cache[key]
+    n = tris_of(o.data)
+    ratio = 1.0 if n <= STANDIN_MIN else max(STANDIN_RATIO, STANDIN_MIN / n)
+    tmp = bpy.data.objects.new("HM_tmp_standin", o.data)
+    bpy.context.scene.collection.objects.link(tmp)
+    if ratio < 1.0:
+        md = tmp.modifiers.new("dec", "DECIMATE")
+        md.decimate_type = "COLLAPSE"
+        md.ratio = ratio
+        md.use_collapse_triangulate = True
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg))
+    bpy.data.objects.remove(tmp)
+    me.name = key + "@standin"
+    for i, m in enumerate(me.materials):
+        mk = "standin:" + (m.name if m else "")
+        if mk not in cache:
+            m2 = bpy.data.materials.new((m.name if m else "x") + "@standin")
+            img = base_image(m)
+            if img is not None:
+                E.gltf_material(m2, base=imgs.scaled(img, 4), rough=0.85)
+            else:
+                col = (0.5, 0.5, 0.5)
+                if m and m.use_nodes:
+                    b = next((x for x in m.node_tree.nodes if x.type == "BSDF_PRINCIPLED"), None)
+                    if b is not None:
+                        col = tuple(b.inputs["Base Color"].default_value[:3])
+                E.gltf_material(m2, base=col, rough=0.85)
+            cache[mk] = m2
+        me.materials[i] = cache[mk]
+    cache[key] = me
+    return me
+
+
+# ------------------------------------------------------------------------------------------------ the collision
+
+def crop_mask(poly, grow):
+    xs = [p[0] for p in poly]
+    ys = [p[1] for p in poly]
+    cell = 0.5
+    x0, y0 = min(xs) - grow - 2, min(ys) - grow - 2
+    nx, ny = int((max(xs) - x0 + grow + 2) / cell) + 1, int((max(ys) - y0 + grow + 2) / cell) + 1
+    gx = x0 + (np.arange(nx) + 0.5) * cell
+    gy = y0 + (np.arange(ny) + 0.5) * cell
+    X, Y = np.meshgrid(gx, gy, indexing="ij")
+    inside = np.zeros(X.shape, bool)
+    dist = np.full(X.shape, np.inf)
+    P = np.array(poly, float)
+    for k in range(len(P)):
+        a, b = P[k], P[(k + 1) % len(P)]
+        crosses = (a[1] > Y) != (b[1] > Y)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xc = a[0] + (Y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])
+        inside ^= crosses & (xc > X)
+        d = b - a
+        L2 = float(d @ d)
+        t = np.clip(((X - a[0]) * d[0] + (Y - a[1]) * d[1]) / L2, 0, 1)
+        dist = np.minimum(dist, np.hypot(X - a[0] - t * d[0], Y - a[1] - t * d[1]))
+    mask = inside | (dist <= grow + cell)
+    return mask, x0, y0, cell
+
+
+def build_collision(cut, sec, coll, edge, extra_boxes, ground_bvh):
+    """Today's collision cropped to the polygon grown by CROP_M, the edge planes and the boxes. Returns the mesh."""
+    me = coll.data
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    M = coll.matrix_world
+    co = co @ np.array(M.to_3x3()).T + np.array(M.translation)
+    mask, x0, y0, cell = crop_mask(sec["polygon"], CROP_M)
+    ix = np.clip(((co[:, 0] - x0) / cell).astype(int), 0, mask.shape[0] - 1)
+    iy = np.clip(((co[:, 1] - y0) / cell).astype(int), 0, mask.shape[1] - 1)
+    vin = mask[ix, iy] & (co[:, 0] >= x0) & (co[:, 1] >= y0)
+    faces = []
+    for p in me.polygons:
+        vi = list(p.vertices)
+        if vin[vi].any():
+            faces.append(vi)
+            continue
+        c = co[vi]
+        lo, hi = c.min(0), c.max(0)
+        if (hi[0] - lo[0] > 6 or hi[1] - lo[1] > 6) and wc.rect_poly_dist(sec["polygon"], lo, hi) <= CROP_M:
+            faces.append(vi)
+    # small closed pieces (trunk shells) that stand within EDGE_CLEAR_M of the edge go: the edge plane closes there,
+    # and a shell between the edge rule's ray start and the wall would stand in front of the wall (docs/walk-areas.md,
+    # section 4: the wall's face within 0.3 m of the edge, nothing nearer)
+    parent = {}
+
+    def find(x):
+        while parent.get(x, x) != x:
+            parent[x] = parent.get(parent[x], parent[x])
+            x = parent[x]
+        return x
+
+    for f in faces:
+        r0 = find(f[0])
+        for v in f[1:]:
+            r = find(v)
+            if r != r0:
+                parent[r] = r0
+    comp = {}
+    for k, f in enumerate(faces):
+        comp.setdefault(find(f[0]), []).append(k)
+    drop = set()
+    for ks in comp.values():
+        vs = co[sorted({i for k in ks for i in faces[k]})]
+        lo, hi = vs.min(0), vs.max(0)
+        diag = math.hypot(hi[0] - lo[0], hi[1] - lo[1])
+        if diag < SMALL_PIECE_M and wc.edge_dist(sec["polygon"], (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2) < diag / 2 + EDGE_CLEAR_M:
+            drop.update(ks)
+    faces = [f for k, f in enumerate(faces) if k not in drop]
+    used = sorted({i for f in faces for i in f})
+    remap = {v: k for k, v in enumerate(used)}
+    V = co[used].tolist()
+    F = [[remap[i] for i in f] for f in faces]
+    n_crop = sum(len(f) - 2 for f in F)
+
+    def quad(a, b, z0, z1):
+        k = len(V)
+        V.extend([(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)])
+        F.append([k, k + 1, k + 2, k + 3])
+
+    for w in edge["walls"]:
+        a, b = w["a"], w["b"]
+        if w["inset"]:
+            nx, ny = w["nrm"]
+            a = (a[0] + nx * w["inset"], a[1] + ny * w["inset"])
+            b = (b[0] + nx * w["inset"], b[1] + ny * w["inset"])
+        quad(a, b, wc.WALL_LO, wc.WALL_HI)
+
+    def box(corners_xy, z0, z1):
+        k = len(V)
+        for x, y in corners_xy:
+            V.append((x, y, z0))
+        for x, y in corners_xy:
+            V.append((x, y, z1))
+        for f in ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+            F.append([k + i for i in f])
+
+    nbox = 0
+    for bx in edge["boxes"]:
+        o, u, nrm = bx["o"], bx["u"], bx["nrm"]
+        s0, s1 = bx["s"]
+        top = FENCE_TOP if bx["why"].startswith(("b03", "b07", "b08")) else ROCK_TOP
+        steps = max(1, int(math.ceil((s1 - s0) / 7.75)))
+        for j in range(steps):
+            a, b = s0 + (s1 - s0) * j / steps, s0 + (s1 - s0) * (j + 1) / steps
+            cs = [(o[0] + u[0] * s + nrm[0] * n, o[1] + u[1] * s + nrm[1] * n)
+                  for s, n in ((a, bx["n"][0]), (b, bx["n"][0]), (b, bx["n"][1]), (a, bx["n"][1]))]
+            zs = [ground_at(ground_bvh, x, y) for x, y in cs]
+            zs.append(ground_at(ground_bvh, sum(c[0] for c in cs) / 4, sum(c[1] for c in cs) / 4))
+            box(cs, min(zs) - 0.3, max(zs) + top)
+            nbox += 1
+    for cs, z0, z1 in extra_boxes:
+        box(cs, z0, z1)
+        nbox += 1
+    out = bpy.data.meshes.new("HM_Collision_" + sec["id"])
+    out.from_pydata(V, [], F)
+    out.update()
+    return out, dict(cropped_tris=n_crop, small_pieces_dropped_at_edge=len(drop), edge_planes=len(edge["walls"]), boxes=nbox, tris=tris_of(out))
+
+
+# ------------------------------------------------------------------------------------------------ one section
+
+def place_model(E, me, name, centre, yaw_deg, scale_along, z, parent, coll_target):
+    lo, hi = local_dims(me)
+    long_x = (hi[0] - lo[0]) >= (hi[1] - lo[1])
+    yaw = math.radians(yaw_deg - (0.0 if long_x else 90.0))
+    S = Vector((scale_along, 1.0, 1.0)) if long_x else Vector((1.0, scale_along, 1.0))
+    c = Vector(((lo[0] + hi[0]) / 2 * S.x, (lo[1] + hi[1]) / 2 * S.y, lo[2]))
+    R = Matrix.Rotation(yaw, 4, "Z")
+    off = R.to_3x3() @ c
+    o = bpy.data.objects.new(name, me)
+    coll_target.objects.link(o)
+    o.matrix_world = Matrix.Translation((centre[0] - off.x, centre[1] - off.y, z - off.z)) @ R @ Matrix.Diagonal((*S, 1.0))
+    if parent is not None:
+        reparent(o, parent)
+    return o
+
+
+def cut_section(E, X, cut, sec, args, cards):
+    t0 = time.time()
+    sid = sec["id"]
+    P = sec["polygon"]
+    root = bpy.data.objects.get("Area_village")
+    coll = bpy.data.objects.get("HM_Collision")
+    target = root.users_collection[0]
+    bpy.context.view_layer.update()
+    ground_bvh = mesh_bvh([coll])
+    info = dict(section=sid, tiers={})
+    # ---- the inventory and the plan
+    inv, trunks = [], []
+    for o in under(root):
+        if o.type != "MESH" or o.name == "HM_Gate_pieces":
+            continue
+        lo, hi = world_box(o)
+        t = o.matrix_world.translation
+        cat = X.cat.get(o.name, "misc")
+        inv.append(dict(name=o.name, cat=cat, lo=lo.tolist(), hi=hi.tolist(), loc=(t.x, t.y, t.z), tris=tris_of(o.data)))
+        if cat in wc.TREE_CATS:
+            trunks.append((o.name, t.x, t.y, 0.45))
+    plan = wc.plan_section(cut, sid, inv)
+    # ---- the models of the new barriers, before anything is removed
+    mesh = {k: bpy.data.meshes.get(k) for k in ("drystone_wall@walk", "split_rail_fence@walk", "boulder_set@walk",
+                                                 "Frostbound_Gate@walk")}
+    for k, m in mesh.items():
+        if m is None:
+            raise RuntimeError("cut: no mesh %s in the blend" % k)
+    dims = {}
+    for k in ("drystone_wall@walk", "split_rail_fence@walk", "boulder_set@walk"):
+        lo, hi = local_dims(mesh[k])
+        dims[k] = (float(max(hi[0] - lo[0], hi[1] - lo[1])), float(min(hi[0] - lo[0], hi[1] - lo[1])))
+    paddock = bpy.data.objects.get("Frostbound_Gate@0.002")
+    gate_scale = paddock.matrix_world.to_scale()[0] if paddock else 0.85
+    mat_timber = bpy.data.materials.get("split_rail_fence")
+    mat_stone = bpy.data.materials.get("drystone_wall")
+    uv_timber, uv_stone = rep_uv(mesh["split_rail_fence@walk"]), rep_uv(mesh["drystone_wall@walk"])
+    # ---- the objects
+    imgs, scache = Images(), {}
+    groups = {}
+
+    def group(name):
+        if name not in groups:
+            groups[name] = X.empty(name, parent=root)
+        return groups[name]
+
+    counts = {}
+    for o in [o for o in under(root) if o.type == "MESH" and o.name != "HM_Gate_pieces"]:
+        tier = plan.get(o.name)
+        if tier is None:
+            bpy.data.objects.remove(o, do_unlink=True)
+            continue
+        counts[tier] = counts.get(tier, 0) + 1
+        sp = o.get("wdi_model") or o.name.split("@")[0].split(".")[0]
+        if tier in ("tree_near", "tree_far"):
+            want = "%s@walk_%s" % (sp, "near" if tier == "tree_near" else "far")
+            if o.data.name != want and want in bpy.data.meshes:
+                o.data = bpy.data.meshes[want]
+                reparent(o, group("I_%s_cut_%s" % (sp, tier[5:])))
+        elif tier == "tree_card":
+            if sp in cards:
+                o.data = card_mesh(E, sp, args.cut_out, cards[sp])
+                reparent(o, group("I_card_" + sp))
+            else:
+                bpy.data.objects.remove(o, do_unlink=True)
+        elif tier == "standin":
+            o.data = standin_mesh(E, o, imgs, scache)
+            if o.data.users > 1:
+                o.data = o.data.copy()        # each stand-in its own node: a shared mesh would be written instanced
+            if o.parent is not None and o.parent.name.startswith("I_"):
+                reparent(o, root)
+            o["wdi_standin"] = True
+    # half-size ground images where no full-size piece shares the material
+    full_mats = {s.material for o in bpy.context.scene.objects if o.type == "MESH" and plan.get(o.name) != "ground_half"
+                 for s in o.material_slots if s.material}
+    halved = 0
+    for o in bpy.context.scene.objects:
+        if o.type == "MESH" and plan.get(o.name) == "ground_half":
+            for s in o.material_slots:
+                m = s.material
+                if m is None or m in full_mats or m.get("wdi_cut_half"):
+                    continue
+                for n in m.node_tree.nodes:
+                    if n.type == "TEX_IMAGE" and n.image is not None:
+                        n.image = imgs.scaled(n.image, 2)
+                m["wdi_cut_half"] = True
+                halved += 1
+    info["tiers"] = counts
+    info["ground_materials_halved"] = halved
+    # ---- the cave gates' kit: the faces of the gates in this section or its ring
+    kit = bpy.data.objects.get("HM_Gate_pieces")
+    if kit is not None and getattr(args, "gates", None):
+        with open(args.gates, encoding="utf-8") as fh:
+            G = json.load(fh)["gates"]
+        mouths = [(g["id"], g["mouth"][0], g["mouth"][1]) for g in G]
+        keep = {g for g, x, y in mouths if wc.poly_dist(P, x, y) <= sec["ring_m"]}
+        if not keep:
+            bpy.data.objects.remove(kit, do_unlink=True)
+        else:
+            bm = bmesh.new()
+            bm.from_mesh(kit.data)
+            gone = []
+            for f in bm.faces:
+                c = f.calc_center_median()
+                near = min(mouths, key=lambda m: (m[1] - c.x) ** 2 + (m[2] - c.y) ** 2)
+                if near[0] not in keep:
+                    gone.append(f)
+            bmesh.ops.delete(bm, geom=gone, context="FACES")
+            bm.to_mesh(kit.data)
+            bm.free()
+            kit["wdi_gate"] = ",".join(sorted(keep))
+        info["gate_kits"] = sorted(keep)
+    # ---- the new barrier pieces and the seam devices
+    pieces = wc.barrier_pieces(cut, dims, trunks)
+    new_own = new_other = 0
+    extra_boxes = []
+    per_bar = {}
+    for p in pieces:
+        own = sid in p["sections"]
+        half = p["length"] / 2 + 1.0
+        lo = (p["centre"][0] - half, p["centre"][1] - half)
+        hi = (p["centre"][0] + half, p["centre"][1] + half)
+        if not own and not (sec["new_pieces"] and wc.rect_poly_dist(P, lo, hi) <= sec["ring_m"]):
+            continue
+        if p["kind"] in ("box_gate", "box_post"):
+            a, b = p["a"], p["b"]
+            z = min(ground_at(ground_bvh, *a), ground_at(ground_bvh, *b))
+            me = gate_leaves_mesh("HM_Cut_%s" % p["barrier"], a, b, z, mat_timber, uv_timber, leaves=(p["kind"] == "box_gate"))
+            o = bpy.data.objects.new(me.name, me)
+            target.objects.link(o)
+            o.parent = root
+        else:
+            m = mesh[p["model"]]
+            u = (math.cos(math.radians(p["yaw_deg"])), math.sin(math.radians(p["yaw_deg"])))
+            ends = [(p["centre"][0] + u[0] * p["length"] / 2 * s, p["centre"][1] + u[1] * p["length"] / 2 * s) for s in (-1, 0, 1)]
+            z = min(ground_at(ground_bvh, x, y) for x, y in ends) - 0.05
+            k = (p["index"] - 1) // int(cut.get("barrier_group_pieces", 6))
+            o = place_model(E, m, "HM_Cut_%s_%d" % (p["barrier"], p["index"]), p["centre"], p["yaw_deg"], p["scale"], z,
+                            group("I_cut_%s_%d" % (p["barrier"], k)), target)
+        o["wdi_cut_piece"] = p["barrier"]
+        X.cat[o.name] = "walls_fences_gates"
+        per_bar[p["barrier"]] = per_bar.get(p["barrier"], 0) + 1
+        new_own += own
+        new_other += not own
+    for seam in cut["seams"]:
+        own = sid in (seam["a"], seam["b"])
+        c, n, t = wc.seam_frame(seam)
+        w = float(seam["width_m"])
+        if not own and not (sec["new_pieces"] and wc.poly_dist(P, *c) <= sec["ring_m"] + w):
+            continue
+        objs, boxes = seam_device(E, seam, c, n, t, w, mesh, gate_scale, ground_bvh, mat_timber, uv_timber,
+                                  mat_stone, uv_stone, target, root)
+        for o in objs:
+            o["wdi_seam_device"] = seam["id"]
+            X.cat[o.name] = "walls_fences_gates"
+        if own and sid == seam["a"]:
+            extra_boxes += boxes
+    info["new_pieces"] = dict(own=new_own, others=new_other, by_barrier=per_bar)
+    # ---- lights: within the polygon and its ring, at most max_lights, nearest first
+    lights = sorted((wc.poly_dist(P, o.location.x, o.location.y), o.name) for o in under(root) if o.type == "LIGHT")
+    keep_l = {n for d, n in lights if d <= sec["ring_m"]}
+    keep_l = set(sorted(keep_l, key=lambda n: dict((b, a) for a, b in lights)[n])[:int(args.max_lights)])
+    for o in [o for o in under(root) if o.type == "LIGHT" and o.name not in keep_l]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    info["lights"] = len(keep_l)
+    # ---- spawns and portals of the section
+    for o in [o for o in under(root) if o.type == "EMPTY" and o.name.startswith(("Spawn_", "Portal_"))]:
+        t = o.matrix_world.translation
+        if not wc.poly_contains(P, t.x, t.y):
+            bpy.data.objects.remove(o, do_unlink=True)
+        elif "wdi_area" in o:
+            o["wdi_area"] = sid
+    # ---- the collision
+    edge = wc.edge_walls(cut, sid, dims)
+    me, cinfo = build_collision(cut, sec, coll, edge, extra_boxes, ground_bvh)
+    bpy.data.objects.remove(coll, do_unlink=True)
+    cob = bpy.data.objects.new(me.name, me)
+    X.collection().objects.link(cob)
+    cob["wdi_collision"] = True
+    cob["wdi_note"] = "hide this mesh: the section's own coordinates (the village's)"
+    info["collision"] = cinfo
+    bpy.context.view_layer.update()
+    cbvh = mesh_bvh([cob])
+    # ---- the seam nodes
+    nodes = wc.all_seam_nodes(cut)
+    n_nodes = 0
+    for seam in cut["seams"]:
+        for side in ("a", "b"):
+            if seam[side] != sid:
+                continue
+            for p in nodes[seam["id"]][side]["portals"]:
+                e = bpy.data.objects.new(p["name"], None)
+                target.objects.link(e)
+                e.empty_display_type = "CIRCLE"
+                e.location = (p["xy"][0], p["xy"][1], ground_at(cbvh, *p["xy"], top=60.0))
+                e.parent = root
+                for k, v in p["extras"].items():
+                    e[k] = v
+                e["wdi_scene"], e["wdi_area"] = "overworld", sid
+                n_nodes += 1
+            for p in nodes[seam["id"]][side]["arrivals"]:
+                e = bpy.data.objects.new(p["name"], None)
+                target.objects.link(e)
+                e.empty_display_type = "SINGLE_ARROW"
+                e.location = (p["xy"][0], p["xy"][1], ground_at(cbvh, *p["xy"], top=60.0) + 0.05)
+                e.rotation_mode = "XYZ"
+                e.rotation_euler = (0.0, 0.0, math.radians(p["facing_deg"] - 90.0))
+                e.parent = root
+                for k, v in p["extras"].items():
+                    e[k] = v
+                e["wdi_facing_note"] = "degrees counter-clockwise from east (Blender +X) in the ground plane; glTF -Z of the node"
+                e["wdi_scene"], e["wdi_area"], e["wdi_core"] = "overworld", sid, False
+                n_nodes += 1
+    info["seam_nodes"] = n_nodes
+    # ---- empty groups, then the Area
+    for o in [o for o in under(root) if o.type == "EMPTY" and o.name.startswith("I_") and not o.children]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    root.name = "Area_" + sid
+    root["wdi_area"] = sid
+    root["wdi_kind"] = "section"
+    root["wdi_scene"] = "overworld"
+    root["wdi_name"] = sec["name"]
+    root["wdi_walk_region"] = wc.polygon_region(P)
+    root["wdi_walk_polygon"] = wc.flat_polygon(P)
+    root["wdi_cut"] = "walk_areas/village_cut.json"
+    X.roots = {sid: root}
+    info["seconds"] = round(time.time() - t0, 1)
+    return info
+
+
+def gate_leaves_mesh(name, a, b, z, mat, uv, leaves=True):
+    """Box-built gate leaves on two posts (or one short panel), in the timber of split_rail_fence@walk."""
+    ax, ay = a
+    bx, by = b
+    L = math.hypot(bx - ax, by - ay)
+    yaw = math.degrees(math.atan2(by - ay, bx - ax))
+    u = ((bx - ax) / L, (by - ay) / L)
+    boxes = [((x, y, z + 0.75), (0.16, 0.16, 1.6), yaw) for x, y in (a, b)]
+    spans = [(0.08, L / 2 - 0.02), (L / 2 + 0.02, L - 0.08)] if leaves and L > 2.0 else [(0.08, L - 0.08)]
+    for s0, s1 in spans:
+        mid = (s0 + s1) / 2
+        cx, cy = ax + u[0] * mid, ay + u[1] * mid
+        for h in (0.35, 0.75, 1.15):
+            boxes.append(((cx, cy, z + h), (s1 - s0, 0.05, 0.1), yaw))
+        for s in (s0 + 0.05, s1 - 0.05):
+            boxes.append(((ax + u[0] * s, ay + u[1] * s, z + 0.72), (0.09, 0.06, 1.0), yaw))
+    return box_mesh(name, boxes, mat, uv)
+
+
+def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timber, mat_stone, uv_stone,
+                target, root):
+    """The visible device of one seam; returns its objects and the collision boxes it needs (the decking)."""
+    d = seam["device"]
+    a = (c[0] - t[0] * w / 2, c[1] - t[1] * w / 2)
+    b = (c[0] + t[0] * w / 2, c[1] + t[1] * w / 2)
+    zg = min(ground_at(gbvh, *p) for p in (a, c, b))
+    objs, boxes = [], []
+    yaw_t = math.degrees(math.atan2(t[1], t[0]))
+    if d["kind"] == "frostbound_gate":
+        m = mesh["Frostbound_Gate@walk"]
+        lo, hi = local_dims(m)
+        long_x = (hi[0] - lo[0]) >= (hi[1] - lo[1])
+        yaw = math.radians(yaw_t - (0.0 if long_x else 90.0))
+        o = bpy.data.objects.new("HM_Cut_gate_" + seam["id"], m)
+        target.objects.link(o)
+        o.parent = root
+        o.matrix_world = Matrix.Rotation(yaw, 4, "Z") @ Matrix.Diagonal((gate_scale, gate_scale, gate_scale, 1.0))
+        # its box's centre on the seam point, its foot sunk 5 cm under the lowest ground of the opening
+        bpy.context.view_layer.update()
+        blo, bhi = world_box(o)
+        o.matrix_world = Matrix.Translation((c[0] - (blo[0] + bhi[0]) / 2, c[1] - (blo[1] + bhi[1]) / 2,
+                                             zg - 0.05 - blo[2])) @ o.matrix_world
+        objs.append(o)
+    elif d["kind"] == "box_gate":
+        pa, pb = (d["posts"][0], d["posts"][1]) if d.get("posts") else (a, b)
+        me = gate_leaves_mesh("HM_Cut_gate_" + seam["id"], pa, pb, zg, mat_timber, uv_timber)
+        o = bpy.data.objects.new(me.name, me)
+        target.objects.link(o)
+        o.parent = root
+        objs.append(o)
+        if d.get("decking"):
+            x0, x1 = d["decking"]["x0"], d["decking"]["x1"]
+            # the deck's top 8 cm over the track bed, the rails' heads showing through it: the ground at the line is then
+            # within the contract's 0.15 m of the street on the other side (docs/walk-areas.md, section 6)
+            top = max(ground_at(gbvh, x, c[1] + t[1] * s) for x in (x0, (x0 + x1) / 2, x1) for s in (-w / 2, 0, w / 2)) + DECK_OVER_BED
+            planks, k = [], 0
+            s = -w / 2 + 0.13
+            while s < w / 2 - 0.1:
+                planks.append((((x0 + x1) / 2, c[1] + s, top - 0.03), (x1 - x0, 0.24, 0.06), 0.0))
+                s += 0.26
+                k += 1
+            dm = box_mesh("HM_Cut_decking_" + seam["id"], planks, mat_timber, uv_timber)
+            od = bpy.data.objects.new(dm.name, dm)
+            target.objects.link(od)
+            od.parent = root
+            objs.append(od)
+            boxes.append(([(x0, a[1]), (x1, a[1]), (x1, b[1]), (x0, b[1])], top - 0.4, top))
+    elif d["kind"] == "box_stile":
+        bl = [((c[0], c[1], zg + 0.42), (w, 0.6, 0.9), yaw_t)]
+        for sgn in (-1, 1):
+            bl.append(((c[0] + n[0] * 0.55 * sgn, c[1] + n[1] * 0.55 * sgn, zg + 0.2), (0.9, 0.45, 0.42), yaw_t))
+        me = box_mesh("HM_Cut_stile_" + seam["id"], bl, mat_stone, uv_stone)
+        o = bpy.data.objects.new(me.name, me)
+        target.objects.link(o)
+        o.parent = root
+        objs.append(o)
+    return objs, boxes
+
+
+# ------------------------------------------------------------------------------------------------ report, decode
+
+def section_report(E, X, path, info):
+    data, G, bin_off = E.read_glb(path)
+    nodes, meshes = G.get("nodes", []), G.get("meshes", [])
+    draw = 0
+    for nd in nodes:
+        if "mesh" in nd and not nd.get("name", "").startswith("HM_Collision"):
+            draw += len(meshes[nd["mesh"]]["primitives"])
+    gpu, nimg = 0.0, 0
+    for im in G.get("images", []):
+        bv = G["bufferViews"][im["bufferView"]]
+        b = data[bin_off + bv.get("byteOffset", 0): bin_off + bv.get("byteOffset", 0) + bv["byteLength"]]
+        s = E.image_size(b)
+        nimg += 1
+        if s:
+            gpu += s[0] * s[1] * 4 * 4 / 3 / 1e6
+    loaded = sum(tris_of(o.data) for o in bpy.context.scene.objects
+                 if o.type == "MESH" and not o.name.startswith("HM_Collision"))
+    X.spawns = [dict(name=o.name) for o in bpy.context.scene.objects if o.name.startswith("Spawn_")]
+    view = E.view_estimate(X, vfov_deg=70.0, aspect=19.5 / 9)
+    return dict(info, file=os.path.basename(path), bytes=os.path.getsize(path), triangles_loaded=loaded,
+                draw_calls=draw, images=nimg, texture_gpu_mb=round(gpu, 1),
+                in_view_facing=dict(camera=view["camera"], max_tris=view["max_tris"],
+                                    per_spawn={k: v["tris"] for k, v in view["per_spawn"].items()}),
+                spawns=len(X.spawns), portals=sum(1 for o in bpy.context.scene.objects if o.name.startswith("Portal_")))
+
+
+def seam_stills(cut, sec, out_dir) -> list:
+    """A look at each of this section's seams from its own side (Workbench, the models' own textures, studio light:
+    a picture of what stands there, not of the night's look): eye 1.6 m over the ground, 5 m back from the seam
+    line, looking across it."""
+    out = []
+    sc = bpy.context.scene
+    coll = next((o for o in sc.objects if o.name.startswith("HM_Collision")), None)
+    bvh = mesh_bvh([coll]) if coll else None
+    if coll:
+        coll.hide_render = True
+    cam_d = bpy.data.cameras.new("HM_still_cam")
+    cam_d.lens = 18.0
+    cam = bpy.data.objects.new("HM_still_cam", cam_d)
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"
+    sc.display.shading.color_type = "TEXTURE"
+    sc.render.film_transparent = False
+    sc.render.resolution_x, sc.render.resolution_y = 960, 540
+    sc.render.resolution_percentage = 100
+    sc.view_settings.view_transform = "Standard"
+    sc.render.image_settings.file_format = "PNG"
+    sc.render.image_settings.color_mode = "RGB"
+    os.makedirs(os.path.join(out_dir, "stills"), exist_ok=True)
+    for seam in cut["seams"]:
+        for side, sign in (("a", -1.0), ("b", 1.0)):
+            if seam[side] != sec["id"]:
+                continue
+            c, n, _t = wc.seam_frame(seam)
+            x, y = c[0] + sign * 5.0 * n[0], c[1] + sign * 5.0 * n[1]
+            z = ground_at(bvh, x, y, top=60.0) + 1.6 if bvh else 1.6
+            cam.location = (x, y, z)
+            d = Vector((-sign * n[0], -sign * n[1], -0.08)).normalized()
+            cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+            path = os.path.join(out_dir, "stills", "%s_%s.png" % (seam["id"], side))
+            sc.render.filepath = path
+            bpy.ops.render.render(write_still=True)
+            out.append(os.path.basename(path))
+    bpy.data.objects.remove(cam)
+    bpy.data.cameras.remove(cam_d)
+    return out
+
+
+def decode_collision(path) -> dict:
+    """Import the written file (Blender decodes its Draco data) and write its collision triangles beside it, in glTF
+    axes, as float32 x 9 per triangle: `<file>.collision.f32`, for the checkers' --decoded-collision."""
+    t = time.time()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=os.path.abspath(path), import_webp_texture=True)
+    bpy.context.view_layer.update()
+    cols = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("HM_Collision")]
+    if len(cols) != 1:
+        raise RuntimeError("%s: %d collision meshes" % (path, len(cols)))
+    o = cols[0]
+    me = o.data
+    me.calc_loop_triangles()
+    M = o.matrix_world
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3) @ np.array(M.to_3x3()).T + np.array(M.translation)
+    tri = np.empty(len(me.loop_triangles) * 3, np.int64)
+    me.loop_triangles.foreach_get("vertices", tri)
+    P = co[tri.reshape(-1, 3)]                     # Blender (x, y, z) -> glTF (x, z, -y)
+    G = np.stack([P[..., 0], P[..., 2], -P[..., 1]], axis=-1).astype("<f4")
+    out = path + ".collision.f32"
+    with open(out, "wb") as fh:
+        fh.write(G.tobytes())
+    return dict(file=os.path.basename(out), triangles=len(G), node=o.name, seconds=round(time.time() - t, 1),
+                spawns=sum(1 for x in bpy.data.objects if x.name.startswith("Spawn_")),
+                portals=sum(1 for x in bpy.data.objects if x.name.startswith("Portal_")))
+
+
+def run(E, args):
+    cut = wc.load(args.cut)
+    bad = wc.validate(cut)
+    if bad:
+        raise SystemExit("cut: " + "; ".join(bad))
+    os.makedirs(args.cut_out, exist_ok=True)
+    want = [s.strip() for s in (args.cut_sections or "").split(",") if s.strip()]
+    secs = [s for s in cut["sections"] if not want or s["id"] in want]
+    summary = dict(cut=os.path.relpath(args.cut, HERE).replace("\\", "/"), sections=[])
+    for sec in secs:
+        X = E.Export(args)
+        with X.step(sec["id"] + ": base"):
+            E.open_base(X, args.base_blend)
+        cards = render_cards(args.cut_out)
+        if getattr(args, "gates", None):
+            import meshy_gates  # noqa: E402
+            with X.step(sec["id"] + ": gates"):
+                meshy_gates.add_gates(X, args.gates, dict(
+                    log=E.log, fit=lambda: E.fit_textures(X, float(args.tex_budget_mb), getattr(X, "near_meshes", set()))))
+        with X.step(sec["id"] + ": cut"):
+            info = cut_section(E, X, cut, sec, args, cards)
+        bad = E.guard_scene()
+        if bad:
+            for b in bad[:40]:
+                log("GUARD", b)
+            raise RuntimeError("guard: %d problems (first: %s)" % (len(bad), bad[0]))
+        path = os.path.join(args.cut_out, "walk-%s.glb" % sec["id"])
+        with X.step(sec["id"] + ": export"):
+            E.write_glb(path)
+        rep = section_report(E, X, path, info)
+        if getattr(args, "cut_stills", False):
+            with X.step(sec["id"] + ": stills"):
+                rep["stills"] = seam_stills(cut, sec, args.cut_out)
+        with X.step(sec["id"] + ": decode"):
+            rep["decoded"] = decode_collision(path)
+        rep["timings_s"] = X.steps
+        with open(os.path.join(args.cut_out, sec["id"] + "_report.json"), "w", encoding="utf-8") as fh:
+            json.dump(rep, fh, indent=1, default=str)
+        log("SECTION", sec["id"], rep["bytes"], "B", rep["triangles_loaded"], "tris", rep["draw_calls"], "draws",
+            rep["texture_gpu_mb"], "MB gpu", rep["collision"]["tris"], "coll tris")
+        summary["sections"].append({k: rep[k] for k in ("section", "file", "bytes", "triangles_loaded", "draw_calls",
+                                                         "texture_gpu_mb", "images", "lights", "spawns", "portals")}
+                                   | dict(collision_tris=rep["collision"]["tris"], in_view_max=rep["in_view_facing"]["max_tris"]))
+    with open(os.path.join(args.cut_out, "cut_report.json"), "w", encoding="utf-8") as fh:
+        json.dump(summary, fh, indent=1)
+    log("WALK_CUT_DONE", len(secs), "sections")
