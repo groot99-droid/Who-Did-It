@@ -1111,6 +1111,41 @@ class RoomFileV2(unittest.TestCase):
         self.assertIn("flight.over is a flight up's (\"up\": true) (R-F9)", self.stops(data))
 
     # -- G12, third part: a boarded trap hatch in the floor (the tavern's back room)
+    def back(self):
+        return raw(os.path.join(ROOMS_DIR, "tavern_back.json"))
+
+    def test_the_back_room_hatch_lies_on_its_marker(self):
+        _cfg, spec = self.read(self.back())
+        tr = next(e for e in spec["openings"] if e["id"] == "tk.trap")
+        hv = tr["hatch"]
+        self.assertEqual((tr["kind"], tr["side"], tr["foot"], tr["cut"]), ("hatch", "floor", [3.5, -1.5], False))
+        self.assertEqual((hv["state"], hv["size"], hv["hinge"]), ("boarded", [0.9, 0.9], "E"))
+        self.assertEqual(hv["box"], [3.05, -1.95, 3.95, -1.05])          # the leaf centred on the marker
+        self.assertEqual(hv["outer"], [2.99, -2.01, 4.01, -0.99])        # the frame round it
+        sc = rf.Scene(scene("tavern_back"))
+        dflt = rf.hatch_values({}, sc, (3.5, -1.5))
+        self.assertEqual((dflt["state"], dflt["size"], dflt["hinge"]), ("boarded", [0.9, 0.9], "E"))
+        self.assertNotIn("hatch", next(e for e in spec["openings"] if e["id"] == "tk.door"))
+
+    def test_hatch_rules(self):
+        def trap(d):
+            return next(o for o in d["openings"] if o["id"] == "tk.trap")
+
+        cases = [(lambda o: o.update(hatch=[0.9, 0.9]), "hatch is an object (R-T1)"),
+                 (lambda o: o["hatch"].update(state="open"), 'hatch.state "open" is not built yet'),
+                 (lambda o: o["hatch"].update(state="ajar"), "hatch.state is one of boarded, open (R-T2)"),
+                 (lambda o: o["hatch"].update(size=[0.3, 0.9]), "each 0.5 to 1.5 m (R-T2)"),
+                 (lambda o: o["hatch"].update(hinge="X"), "hatch.hinge is the edge its hinges run along"),
+                 (lambda o: o.update(foot=[4.5, -1.5]), "from a wall (the room x -5..5, y -4..4)"),
+                 (lambda o: o["hatch"].update(hinges="E"), 'the key "hinges" is not a hatch key')]
+        for change, said in cases:
+            data = self.back()
+            change(trap(data))
+            self.assertIn(said, self.stops(data), said)
+        data = self.back()
+        next(o for o in data["openings"] if o["id"] == "tk.door")["hatch"] = {}
+        self.assertIn("a hatch object is a hatch opening's in the floor (R-T1)", self.stops(data))
+
     def test_a_box_may_be_grey_or_wood(self):
         data = self.loft()
         beam = next(p for p in data["pieces"] if p["id"] == "al.beam_w")
@@ -1118,6 +1153,52 @@ class RoomFileV2(unittest.TestCase):
         self.read(data)
         beam["spec"]["finish"] = "brick"
         self.assertIn('finish "brick" is not built yet (G15 to G19); a box is "grey" or "wood"', self.stops(data))
+
+    # -- G6, the third style: the inglenook (the tavern bar)
+    def bar(self):
+        return raw(os.path.join(ROOMS_DIR, "tavern_bar.json"))
+
+    def test_the_tavern_inglenook_reads_with_its_beam_and_seats(self):
+        cfg, spec = self.read(self.bar())
+        p = next(q for q in cfg["pieces"] if q["id"] == "tb.inglenook_e")
+        hv = rf.hearth_values(p["spec"], cfg["height"])
+        # the mouth runs up to the beam's underside (no frieze); the beam is flush with the front, full width
+        self.assertEqual((hv["style"], hv["surface"], hv["opening"]), ("inglenook", "stone", [1.7, 1.51]))
+        self.assertEqual((hv["shelf"]["x0"], hv["shelf"]["x1"], hv["shelf"]["y0"], hv["shelf"]["z0"]),
+                         (-1.1, 1.1, -0.225, 1.51))
+        self.assertEqual((hv["beam"], hv["seats"]), ({"height": 0.24, "depth": 0.26}, {"width": 0.34, "height": 0.45}))
+        # the fire has the mouth less the two seats; the coals' default width follows it
+        self.assertEqual((hv["firebox"]["depth"], hv["firebox"]["fire_w"]), (0.36, 1.02))
+        self.assertEqual(hv["glow"]["size"], [0.714, 0.216, 0.08])
+        self.assertIn("tb.inglenook_e", spec["hosts"])
+        # the defaults: jambs of 0.25 m, the mouth to the beam, the recess 0.1 m short of the back
+        hv = rf.hearth_values({"model": "hearth", "style": "inglenook", "size": [2.4, 0.6, 1.8], "surface": "stone"}, 3.0)
+        self.assertEqual((hv["opening"], hv["firebox"]["depth"], hv["firebox"]["fire_w"]), ([1.9, 1.56], 0.5, 1.22))
+        hv = rf.hearth_values({"model": "hearth", "style": "inglenook", "size": [2.4, 0.6, 1.8], "surface": "stone",
+                               "seats": False}, 3.0)
+        self.assertEqual((hv["seats"], hv["firebox"]["fire_w"]), (None, 1.9))
+
+    def test_inglenook_rules(self):
+        def ingle(d):
+            return next(p for p in d["pieces"] if p["id"] == "tb.inglenook_e")
+
+        cases = [(lambda h: h["spec"].update(mantel={"z": 1.7}), "an inglenook has no mantel shelf"),
+                 (lambda h: h["spec"]["seats"].update(width=0.65), "the seats leave 0.4 m of the 1.7 m mouth"),
+                 (lambda h: h["spec"]["seats"].update(height=1.2), "leave under 0.5 m to the mouth's top"),
+                 (lambda h: h["spec"].update(seats=2), 'seats is {"width": m, "height": m}, or false'),
+                 (lambda h: h["spec"]["beam"].update(depth=0.6), "the beam's height and depth are metres over 0"),
+                 (lambda h: h["spec"]["anchors"].update(fire=[0.6, -0.04, 0.32]), "is not in its firebox (x within 0.51"),
+                 (lambda h: h["spec"]["beam"].update(width=0.3), 'the key "width" is not a beam key'),
+                 (lambda h: h["spec"]["seats"].update(depth=0.3), 'the key "depth" is not a seats key'),
+                 (lambda h: h["spec"].update(surface="brick"), 'surface "brick" waits for G11')]
+        for change, said in cases:
+            data = self.bar()
+            change(ingle(data))
+            self.assertIn(said, self.stops(data), said)
+        # beam and seats are an inglenook's only
+        data = raw(PARLOUR)
+        next(p for p in data["pieces"] if p["id"] == "wp.fireplace_e")["spec"]["seats"] = {"width": 0.3}
+        self.assertIn("beam and seats are an inglenook's (R-H6)", self.stops(data))
 
     # -- G13, first part: the steel door (Crumb's cold room), and the cold role of a `moon` lamp
     @unittest.skipIf(mrb is None, "numpy is not here")
