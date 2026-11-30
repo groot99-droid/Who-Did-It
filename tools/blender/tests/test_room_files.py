@@ -1365,6 +1365,80 @@ class RoomFileV2(unittest.TestCase):
         self.assertEqual(parts[1][-1], (3.0, -3.0, 0.0))
         self.assertEqual(mrb.polyline_cut(pts, []), [pts])
 
+    # -- the barn: a drop marker at a ladder's foot, three lanterns of the room's own role, no window
+    def test_the_barn_reads_its_drop_and_lanterns(self):
+        data = raw(os.path.join(ROOMS_DIR, "barn.json"))
+        cfg, spec = self.read(data)
+        door, drop = spec["openings"]
+        self.assertEqual((door["kind"], door["side"], door["at"], door["width"]), ("door", "S", 0.5, 1.1))
+        # the loft drop: a marker on the north wall with no hole, its portal at the ladder's foot
+        self.assertEqual((drop["kind"], drop["side"], drop["cut"], drop["foot"]), ("drop", "N", False, [7.5, 4.4]))
+        ladder = [p for p in data["pieces"] if p["id"].startswith(("ba.ladder_", "ba.rung_"))]
+        self.assertEqual(len(ladder), 13)
+        # every rung over the walker's step, so the ladder is never climbed
+        self.assertGreater(min(p.get("rise", 0.0) for p in ladder if p["id"].startswith("ba.rung_")), rf.STEP_MAX)
+        lights = {r["id"]: r for r in spec["lights"]}
+        self.assertEqual(sorted(lights), ["ba.lt_lantern", "ba.lt_lantern_e", "ba.lt_lantern_w"])
+        self.assertEqual({(r["role"], r["group"]) for r in lights.values()}, {("lantern", "candle")})
+        self.assertEqual(spec["groups"], ["candle", "fill"])
+        self.assertIn("lantern", data["look"]["lights"])
+        self.assertEqual(spec["pending"], [])
+
+    # -- G14, first part: the lancet (the chapel's five), and the crypt's narrow flight down
+    def chapel(self):
+        return raw(os.path.join(ROOMS_DIR, "chapel.json"))
+
+    def test_the_chapel_reads_its_lancets_crypt_and_moon(self):
+        data = self.chapel()
+        cfg, spec = self.read(data)
+        wins = [o for o in spec["openings"] if o["kind"] == "window"]
+        self.assertEqual(len(wins), 5)
+        self.assertEqual({o["style"] for o in wins}, {"lancet"})
+        self.assertEqual(sorted((o["side"], o["at"]) for o in wins),
+                         [("N", -5.5), ("N", -1.5), ("N", 2.5), ("W", -2.5), ("W", 1.5)])
+        for o in wins:      # no curtains, a sky backdrop (no outside block), the arch springing under the apex
+            self.assertEqual((o["curtains"], o["swag"], o["outside"]), (False, False, "sky"))
+            self.assertAlmostEqual(o["spring"], o["head"] - o["width"] * math.sqrt(3.0) / 2.0, places=5)
+            self.assertGreater(o["sill"] - 0.2, 1.75)       # the surround over the capsule's top: no invisible wall
+        crypt = next(o for o in spec["openings"] if o["id"] == "ch.crypt")
+        fl = crypt["flight"]
+        self.assertEqual((crypt["side"], crypt["foot"], fl["dir"], fl["rail"]), ("S", [-6.5, -5.0], "N", ["N", "E"]))
+        self.assertAlmostEqual(fl["well"][2] - fl["well"][0], 0.9)
+        # the crypt spawn stands clear of the east rail, beside the stair's head
+        self.assertGreater(-6.5 - (fl["box"][3] + 0.30), 0.0)
+        # the moon-lit lancets stand on two walls: one Sun by its bearing
+        self.assertEqual(sorted(r["window"] for r in spec["lights"] if r["role"] == "moon"),
+                         ["ch.stained_glass_2", "ch.stained_glass_e_1"])
+        self.assertIn("bearing", data["moon"])
+        self.assertEqual(spec["groups"], ["candle", "moon", "fill"])
+        self.assertEqual(spec["pending"], [])
+
+    def test_lancet_rules(self):
+        self.assertEqual(rf.WINDOW_STYLES, ("sash", "lancet", "barred"))
+        cases = [(lambda o: o.update(glass=["#2E4C8F", "#C9862C"]), "glass is 3 to 6 colours"),
+                 (lambda o: o.update(glass=["#2E4C8F", "#C9862C", "#8A6FA8"]), "is lilac or magenta"),
+                 (lambda o: o.update(glass=["#2E4C8F", "#2EC4B6", "#D9B64A"]), "is teal"),
+                 (lambda o: o.update(curtains=True, curtain_colour="#4B4A3C"), "a lancet has no curtains or swag"),
+                 (lambda o: o.update(panes=[3, 0]), "panes is a lancet's lead grid"),
+                 (lambda o: o.update(width=1.5), "a lancet is 0.4 to 1.2 m wide"),
+                 (lambda o: o.update(head=2.5), "its arch rises 0.61 m"),
+                 (lambda o: o.update(style="rose"), 'style "rose" is not built yet (G14); the builder has: sash, '
+                                                    'lancet, barred (R-O8)')]
+        for change, said in cases:
+            data = self.chapel()
+            change(next(o for o in data["openings"] if o["id"] == "ch.stained_glass_0"))
+            self.assertIn(said, self.stops(data), said)
+        # glass is a lancet's only: the parlour's sash windows refuse it
+        data = raw(PARLOUR)
+        next(o for o in data["openings"] if o["kind"] == "window")["glass"] = ["#2E4C8F", "#C9862C", "#D9B64A"]
+        self.assertIn("glass is a lancet's stained glass (R-O12)", self.stops(data))
+        # a sash window reads as it did: no lancet key reaches its entry (the finished rooms' bytes)
+        _cfg, spec = self.read(raw(PARLOUR))
+        for o in spec["openings"]:
+            if o["kind"] == "window":
+                self.assertNotIn("glass", o)
+                self.assertNotIn("spring", o)
+
     # -- G14, second part: the barred window (the county jail's cell)
     @unittest.skipIf(mrb is None, "numpy is not here")
     def test_a_face_frame_reads_as_its_shell_wall(self):
