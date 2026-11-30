@@ -1,0 +1,556 @@
+{
+  "format": "village-cut/1",
+  "note": "The HollowMere village cut into six portal-linked sections: the final design of 2026-11-19 (repair rounds 3 and 4, rated READY by its critic), its sections.json turned into fields. Read by tools/blender/meshy_walk_cut.py (the section writer) and tools/blender/walk_cut.py (the plan).",
+  "scene": "overworld",
+  "hub": "village_square",
+  "lens_half_deg": 56.6,
+  "barrier_group_pieces": 6,
+  "gate_built_form": "plain",
+  "sections": [
+    {
+      "id": "village_square",
+      "key": "square",
+      "name": "The Village: the square and the station",
+      "polygon": [
+        [-49.1, -40],
+        [47, -40],
+        [47, 36],
+        [3.35, 36],
+        [3.35, 30.45],
+        [-1.85, 30.45],
+        [-1.85, 36],
+        [-49.1, 36]
+      ],
+      "near_m": 6.0,
+      "ring_m": 20.0,
+      "ring": {
+        "trees": "far",
+        "buildings": "silhouette",
+        "props": "silhouette",
+        "rocks": "none",
+        "walls": "full"
+      },
+      "near_full_m": 10.0,
+      "ground_m": 150.0,
+      "far_snow": true,
+      "gate_trees_m": 30.0,
+      "gate_rocks_m": 30.0,
+      "gate_built_m": 30.0,
+      "gate_ground_m": 30.0,
+      "new_pieces": true,
+      "cliffs": true,
+      "landmarks": true,
+      "tree_cards_m": 250.0,
+      "gate_match": []
+    },
+    {
+      "id": "village_west_woods",
+      "key": "west_woods",
+      "name": "The West Woods",
+      "polygon": [[-112, -40], [-49.1, -40], [-49.1, 142], [-112, 142]],
+      "near_m": 6.0,
+      "ring_m": 30.0,
+      "ring": {
+        "trees": "far",
+        "buildings": "silhouette",
+        "props": "silhouette",
+        "rocks": "none",
+        "walls": "full"
+      },
+      "near_full_m": 10.0,
+      "ground_m": 250.0,
+      "far_snow": true,
+      "gate_trees_m": 30.0,
+      "gate_rocks_m": 30.0,
+      "gate_built_m": 30.0,
+      "gate_ground_m": 30.0,
+      "new_pieces": true,
+      "cliffs": true,
+      "landmarks": true,
+      "tree_cards_m": 250.0,
+      "gate_match": [
+        "The_Witching_Lantern@0.001",
+        "graveyard_set.001",
+        "tombstone_tomorrow.001",
+        "drowned_lantern.001"
+      ]
+    },
+    {
+      "id": "village_north_woods",
+      "key": "north_woods",
+      "name": "Up the Line and the North Woods",
+      "polygon": [
+        [-49.1, 36],
+        [-1.85, 36],
+        [-1.85, 30.45],
+        [3.35, 30.45],
+        [3.35, 36],
+        [44, 36],
+        [44, 92],
+        [56, 92],
+        [56, 142],
+        [-49.1, 142]
+      ],
+      "near_m": 0.0,
+      "ring_m": 20.0,
+      "ring": {
+        "trees": "far",
+        "buildings": "silhouette",
+        "props": "silhouette",
+        "rocks": "none",
+        "walls": "full"
+      },
+      "near_full_m": 10.0,
+      "ground_m": 150.0,
+      "far_snow": true,
+      "gate_trees_m": 30.0,
+      "gate_rocks_m": 30.0,
+      "gate_built_m": 30.0,
+      "gate_ground_m": 30.0,
+      "new_pieces": true,
+      "cliffs": true,
+      "landmarks": true,
+      "tree_cards_m": 250.0,
+      "gate_match": []
+    },
+    {
+      "id": "village_station_street",
+      "key": "station_street",
+      "name": "Station Street, the Railyard and Company Row",
+      "polygon": [
+        [47, -40],
+        [70, -40],
+        [70, 20],
+        [91, 20],
+        [91, 42],
+        [70, 42],
+        [70, 92],
+        [44, 92],
+        [44, 36],
+        [47, 36]
+      ],
+      "near_m": 6.0,
+      "ring_m": 20.0,
+      "ring": {
+        "trees": "far",
+        "buildings": "silhouette",
+        "props": "silhouette",
+        "rocks": "none",
+        "walls": "full"
+      },
+      "near_full_m": 10.0,
+      "ground_m": 200.0,
+      "far_snow": true,
+      "gate_trees_m": 30.0,
+      "gate_rocks_m": 30.0,
+      "gate_built_m": 30.0,
+      "gate_ground_m": 30.0,
+      "new_pieces": true,
+      "cliffs": true,
+      "landmarks": true,
+      "tree_cards_m": 250.0,
+      "gate_match": [
+        "crates_barrels@0.004",
+        "hay_cart.002",
+        "wolf_pelt_door.001",
+        "wood_stack.001",
+        "wood_stack@0.002",
+        "drystone_wall@0.032",
+        "Frostbound_Gate@0.002"
+      ]
+    },
+    {
+      "id": "village_mill_lane",
+      "key": "mill_lane",
+      "name": "Mill Lane and the Lumber Mill",
+      "polygon": [[70, -40], [130, -40], [130, 42], [91, 42], [91, 20], [70, 20]],
+      "near_m": 6.0,
+      "ring_m": 30.0,
+      "ring": {
+        "trees": "far",
+        "buildings": "silhouette",
+        "props": "silhouette",
+        "rocks": "none",
+        "walls": "full"
+      },
+      "near_full_m": 10.0,
+      "ground_m": 250.0,
+      "far_snow": true,
+      "gate_trees_m": 30.0,
+      "gate_rocks_m": 30.0,
+      "gate_built_m": 30.0,
+      "gate_ground_m": 30.0,
+      "new_pieces": true,
+      "cliffs": true,
+      "landmarks": true,
+      "tree_cards_m": 250.0,
+      "gate_match": [
+        "crates_barrels@0.001",
+        "station_platform.001",
+        "steam_locomotive.001",
+        "company_lamp_post.002",
+        "wood_stack.002"
+      ]
+    },
+    {
+      "id": "village_east_hills",
+      "key": "east_hills",
+      "name": "The East Hills",
+      "polygon": [[130, -40], [206, -40], [206, 142], [56, 142], [56, 92], [70, 92], [70, 42], [130, 42]],
+      "near_m": 6.0,
+      "ring_m": 30.0,
+      "ring": {
+        "trees": "far",
+        "buildings": "silhouette",
+        "props": "silhouette",
+        "rocks": "none",
+        "walls": "full"
+      },
+      "near_full_m": 10.0,
+      "ground_m": 200.0,
+      "far_snow": true,
+      "gate_trees_m": 30.0,
+      "gate_rocks_m": 30.0,
+      "gate_built_m": 30.0,
+      "gate_ground_m": 30.0,
+      "new_pieces": true,
+      "cliffs": true,
+      "landmarks": true,
+      "tree_cards_m": 250.0,
+      "gate_match": []
+    }
+  ],
+  "seams": [
+    {
+      "id": "shore_trail_gate",
+      "name": "The shore trail gate",
+      "kind": "gate",
+      "a": "village_square",
+      "b": "village_west_woods",
+      "at": [-49.1, -20.0],
+      "normal_deg": 180,
+      "width_m": 4.4,
+      "device": {
+        "kind": "frostbound_gate",
+        "model": "Frostbound_Gate@walk",
+        "scale": 0.85
+      }
+    },
+    {
+      "id": "station_crossing",
+      "name": "The station crossing",
+      "kind": "level_crossing",
+      "a": "village_square",
+      "b": "village_station_street",
+      "at": [47.0, 8.0],
+      "normal_deg": 0,
+      "width_m": 4.4,
+      "device": {
+        "kind": "box_gate",
+        "decking": {
+          "x0": 44.5,
+          "x1": 47.0
+        }
+      }
+    },
+    {
+      "id": "mill_lane_gate",
+      "name": "The Mill Lane gate",
+      "kind": "gate",
+      "a": "village_station_street",
+      "b": "village_mill_lane",
+      "at": [70.0, -15.7],
+      "normal_deg": 0,
+      "width_m": 4.4,
+      "device": {
+        "kind": "frostbound_gate",
+        "model": "Frostbound_Gate@walk",
+        "scale": 0.85
+      }
+    },
+    {
+      "id": "outlaws_trail_stile",
+      "name": "The outlaws' trail stile",
+      "kind": "stile",
+      "a": "village_mill_lane",
+      "b": "village_east_hills",
+      "at": [130.0, 19.6],
+      "normal_deg": 0,
+      "width_m": 2.0,
+      "device": {
+        "kind": "box_stile"
+      }
+    },
+    {
+      "id": "beck_gate",
+      "name": "The beck gate",
+      "kind": "gate",
+      "a": "village_mill_lane",
+      "b": "village_east_hills",
+      "at": [130.0, -1.0],
+      "normal_deg": 0,
+      "width_m": 4.4,
+      "device": {
+        "kind": "frostbound_gate",
+        "model": "Frostbound_Gate@walk",
+        "scale": 0.85
+      }
+    },
+    {
+      "id": "yard_limit_gate",
+      "name": "The yard limit gate",
+      "kind": "gate",
+      "a": "village_station_street",
+      "b": "village_north_woods",
+      "at": [47.5, 92.0],
+      "normal_deg": 90,
+      "width_m": 5.0,
+      "device": {
+        "kind": "box_gate",
+        "posts": [[45.0, 92.0], [50.0, 92.0]]
+      }
+    },
+    {
+      "id": "mass_path_gate",
+      "name": "The Mass path gate",
+      "kind": "gate",
+      "a": "village_north_woods",
+      "b": "village_west_woods",
+      "at": [-49.1, 53.5],
+      "normal_deg": 180,
+      "width_m": 4.4,
+      "device": {
+        "kind": "frostbound_gate",
+        "model": "Frostbound_Gate@walk",
+        "scale": 0.85
+      }
+    }
+  ],
+  "barriers": [
+    {
+      "id": "b01a_west_wall",
+      "sections": ["village_square", "village_west_woods"],
+      "line": [[-49.1, -25.4], [-49.1, -22.2]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b01b_west_wall",
+      "sections": ["village_square", "village_west_woods"],
+      "line": [[-49.1, -17.8], [-49.1, 36.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b02a_north_wall",
+      "sections": ["village_square", "village_north_woods"],
+      "line": [[-49.1, 36.0], [-1.85, 36.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b02b_north_wall_west_leg",
+      "sections": ["village_square", "village_north_woods"],
+      "line": [[-1.85, 36.0], [-1.85, 30.45]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b02c_forest_gate",
+      "sections": ["village_square", "village_north_woods"],
+      "line": [[-1.85, 30.45], [3.35, 30.45]],
+      "kind": "existing",
+      "object": "Frostbound_Gate@0.001"
+    },
+    {
+      "id": "b02d_north_wall_east_leg",
+      "sections": ["village_square", "village_north_woods"],
+      "line": [[3.35, 30.45], [3.35, 36.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b02e_north_wall",
+      "sections": ["village_square", "village_north_woods"],
+      "line": [[3.35, 36.0], [44.0, 36.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b03a_railway_fence",
+      "sections": ["village_square", "village_station_street"],
+      "line": [[47.0, 3.45], [47.0, 5.8]],
+      "kind": "fence",
+      "model": "split_rail_fence@walk",
+      "lay": "beside",
+      "side": "village_station_street"
+    },
+    {
+      "id": "b03b_railway_fence",
+      "sections": ["village_square", "village_station_street"],
+      "line": [[47.0, 10.2], [47.0, 36.0]],
+      "kind": "fence",
+      "model": "split_rail_fence@walk",
+      "lay": "beside",
+      "side": "village_station_street"
+    },
+    {
+      "id": "b04_main_line_gates",
+      "sections": ["village_square", "village_station_street"],
+      "line": [[47.0, 36.0], [44.0, 36.0]],
+      "kind": "box_gate",
+      "posts": [[44.0, 36.0], [47.0, 36.0]]
+    },
+    {
+      "id": "b05_end_of_line",
+      "sections": ["village_square", "village_station_street"],
+      "line": [[47.0, -18.4], [47.0, -22.6]],
+      "kind": "rock_line",
+      "model": "boulder_set@walk",
+      "lay": "centre",
+      "shells": ["timber_crib.001", "boulder_set@0.008"]
+    },
+    {
+      "id": "b06a_mass_wall",
+      "sections": ["village_west_woods", "village_north_woods"],
+      "line": [[-49.1, 36.0], [-49.1, 51.3]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b06b_mass_wall",
+      "sections": ["village_west_woods", "village_north_woods"],
+      "line": [[-49.1, 55.7], [-49.1, 142.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b07_right_of_way_fence",
+      "sections": ["village_north_woods", "village_station_street"],
+      "line": [[44.0, 36.0], [44.0, 92.0]],
+      "kind": "fence",
+      "model": "split_rail_fence@walk",
+      "lay": "beside",
+      "side": "village_north_woods"
+    },
+    {
+      "id": "b08a_yard_limit_fence",
+      "sections": ["village_north_woods", "village_station_street"],
+      "line": [[44.0, 92.0], [45.0, 92.0]],
+      "kind": "box_post"
+    },
+    {
+      "id": "b08b_yard_limit_fence",
+      "sections": ["village_north_woods", "village_station_street"],
+      "line": [[50.0, 92.0], [56.0, 92.0]],
+      "kind": "fence",
+      "model": "split_rail_fence@walk",
+      "lay": "beside",
+      "side": "village_north_woods"
+    },
+    {
+      "id": "b09_cutting_wall",
+      "sections": ["village_north_woods", "village_east_hills"],
+      "line": [[56.0, 92.0], [56.0, 142.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b10a_company_wall",
+      "sections": ["village_station_street", "village_mill_lane"],
+      "line": [[70.0, -22.75], [70.0, -17.9]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b10b_company_wall",
+      "sections": ["village_station_street", "village_mill_lane"],
+      "line": [[70.0, -13.5], [70.0, 20.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b11a_hall_yard_wall",
+      "sections": ["village_station_street", "village_mill_lane"],
+      "line": [[70.0, 20.0], [91.0, 20.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b11b_hall_yard_wall",
+      "sections": ["village_station_street", "village_mill_lane"],
+      "line": [[91.0, 20.0], [91.0, 42.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b12a_hall_yard_wall",
+      "sections": ["village_station_street", "village_east_hills"],
+      "line": [[91.0, 42.0], [70.0, 42.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b12b_company_wall_north",
+      "sections": ["village_station_street", "village_east_hills"],
+      "line": [[70.0, 42.0], [70.0, 92.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b12c_company_wall_north",
+      "sections": ["village_station_street", "village_east_hills"],
+      "line": [[70.0, 92.0], [56.0, 92.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b13a_hill_wall",
+      "sections": ["village_mill_lane", "village_east_hills"],
+      "line": [[130.0, -21.55], [130.0, -3.2]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b13b_hill_wall",
+      "sections": ["village_mill_lane", "village_east_hills"],
+      "line": [[130.0, 1.2], [130.0, 18.6]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b13c_hill_wall",
+      "sections": ["village_mill_lane", "village_east_hills"],
+      "line": [[130.0, 20.6], [130.0, 42.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    },
+    {
+      "id": "b13d_hill_wall",
+      "sections": ["village_mill_lane", "village_east_hills"],
+      "line": [[130.0, 42.0], [91.0, 42.0]],
+      "kind": "drystone_wall",
+      "model": "drystone_wall@walk",
+      "lay": "centre"
+    }
+  ]
+}
