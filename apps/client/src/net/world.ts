@@ -143,6 +143,17 @@ export type WorldFeedEvents = {
   cutscene: { id: string; scope?: 'all' };
   /** Private, round 6 (6H, 6I): a station task's mini-game opened; answered with `minigameResult`. */
   minigameStart: { taskId: string; kind: string; public: unknown };
+  /** Private (GDD 3.35, A620): the server's word on a station board the seat has open or has just answered. */
+  minigameEnd: {
+    taskId: string;
+    kind: string;
+    done: boolean;
+    won: boolean;
+    reveal?: unknown;
+    scrip?: number;
+    items?: Array<{ item: string; qty: number }>;
+    line?: string;
+  };
   /** Private, round 8 (8B, GDD 3.22): what the eye read of the inspected avatar. */
   'inspect.result': S2CPayloads['inspect.result'];
   /** Private, round 8: a look of `lookId` looked this player over. */

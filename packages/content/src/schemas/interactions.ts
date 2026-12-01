@@ -32,6 +32,14 @@ export const ClassMatch = z
     kinds: z.array(PropKind).min(1).optional(),
     /** Stems of `dressing` and `decor` props (the census reads those two kinds by stem). */
     stems: z.array(Stem).min(1).optional(),
+    /**
+     * GDD 3.35 (A620): these placed props and no others, by id. A prop a class names by id belongs to that class
+     * alone, whatever its kind, stem or census decision would give it, so one bucket can be the well's.
+     */
+    ids: z
+      .array(z.string().regex(/^[a-z]{2}\.[a-z][a-z0-9_]*$/))
+      .min(1)
+      .optional(),
     /** A resource node of this resource (`resources.json`). */
     resource: Id.optional(),
     /** Every portal with a `lock`. */
@@ -205,10 +213,14 @@ export function decideProp(
 }
 
 /**
- * The ids of every class whose match takes this prop; a valid table gives at most one. A class matching by census
- * decision takes a stem prop only when no class names it.
+ * The ids of every class whose match takes this prop; a valid table gives at most one. A class that names the prop
+ * by id takes it alone; a class matching by census decision takes a stem prop only when no class names it.
  */
 export function classesOfProp(file: InteractionsFile, prop: { id: string; kind: string }): string[] {
+  const byId = Object.entries(file.classes)
+    .filter(([, c]) => c.match.ids?.includes(prop.id) ?? false)
+    .map(([id]) => id);
+  if (byId.length > 0) return byId;
   const stem = STEM_KINDS.has(prop.kind) ? propStem(prop.id) : undefined;
   const named = Object.entries(file.classes)
     .filter(

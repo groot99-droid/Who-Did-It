@@ -2328,6 +2328,64 @@ one answers `NEED_TOOL` with "It is locked. A pick or a bar would open it." and,
 An empty search is not a refusal: the searcher alone reads the system line "Only dregs and cobwebs."
 (`containers.empty`). What a container held shows only in the opener's inventory; no line names it.
 
+### 14.64 Station games (A620)
+
+GDD 3.35. A prop whose hold opens a mini-game through the logic table (a station game, the lock-pick, a jail game)
+shows the prompt `station-prompt` when it is in reach and no older verb holds the key (a body, a clue, the bell, a
+door, a task, a counter, a bed): "Press E: " and the interaction's label from `interactions.json` ("Throw dice"), with
+its `hint` as the tooltip. E, or a tap on the prompt, sends the `interact` hold; a refusal is the interaction's own
+line (14.43). The board is the mini-game dialog of 14.19.6, titled with the station's name
+(`minigames.json` `stations.<id>.name`). A wager and the well have no Done control and stay open until the server's
+last word (`minigameEnd`), which the status line shows for a moment before the dialog closes (`data-state` done,
+`data-won`); any other board closes when it sends, and its last word is a toast. Each kind's widget has the test ids
+`minigame-<kind>-hint` and `minigame-<kind>-act`; `?minigame=<kind>` opens any kind without a server.
+
+| Key | Text | Where |
+|---|---|---|
+| `station.prompt` | Press E: {label} | the prompt at a station prop |
+| `station.clean` | Clean work. | a right answer |
+| `station.base` | Done, well enough. | the Done control |
+| `station.lost` | Not this time. | a lost round |
+| `station.late` | Too slow. It is over. | a board past its time |
+| `station.empty` | Only dregs and cobwebs. | a picked chest that held nothing |
+| `station.paid` | {n} Scrip in your purse. | after the line, when Scrip was paid |
+| `station.got` | You pocket {what}. | after the line, when something went into the pockets |
+| `well.luck` | The water shivers. You feel lucky. | the well's luck band, the seat alone |
+| `well.coinBack` | The bucket brings your coin back up. | the coin-back band |
+| `well.rareItem` | Something glints in the bucket. | the rare-item band |
+| `well.nothing` | A bucket of cold water. | the nothing band |
+| `well.loitering` | You dawdled at the well. | the loitering band (the owner's line), the seat alone |
+| `minigame.dice.hint` | Lay {stake} Scrip and throw against the house. You cannot lose more than you lay. | the dice board |
+| `minigame.dice.act` | Throw the dice | the dice board's control |
+| `minigame.dice.won` | The house pays. | the dice board, at the end |
+| `minigame.dice.lost` | The house takes it. | the dice board, at the end |
+| `minigame.cards.hint` | Lay {stake} Scrip and turn against the house. You cannot lose more than you lay. | the cards board |
+| `minigame.cards.act` | Turn your hand | the cards board's control |
+| `minigame.cards.won` | The house pays. | the cards board, at the end |
+| `minigame.cards.lost` | The house takes it. | the cards board, at the end |
+| `minigame.well.hint` | Drop a coin and watch the meter. This one costs {price} Scrip. | the well's board |
+| `minigame.well.act` | Drop the coin | the well's control |
+| `minigame.well.won` | Something comes up with the bucket. | the well's board, at the end |
+| `minigame.well.lost` | The water keeps it. | the well's board, at the end |
+| `minigame.darts.hint` | Throw each {piece} at the {station} and reach the score. | the darts board |
+| `minigame.darts.act` | Throw | its control |
+| `minigame.knead.hint` | Push and fold the {piece} in the {station}. Rush it and it tears. | the kneading board |
+| `minigame.knead.act` | Push and fold | its control |
+| `minigame.rake.hint` | Rake the bed of the {station} flat, then set each billet on the glow. | the raking board |
+| `minigame.rake.act` | Rake and set | its control |
+| `minigame.peel.hint` | Slide each {piece} into the {station} and pull it before it burns. | the peel's board |
+| `minigame.peel.act` | Slide and pull | its control |
+| `minigame.fishing.hint` | Watch the {piece}. Strike when it dips, then reel without snapping the line. | the fishing board |
+| `minigame.fishing.act` | Strike and reel | its control |
+| `minigame.measure.hint` | Pour each {piece} onto the {station}, to the mark and no further. | the measuring board |
+| `minigame.measure.act` | Pour the dose | its control |
+| `minigame.bell.hint` | Pull the {piece} on the swing. A short pull is a weak clang. | the bell's board |
+| `minigame.bell.act` | Pull | its control |
+| `minigame.safe.hint` | Turn the {station} and feel each {piece} set. | the safe's board |
+| `minigame.safe.act` | Turn the dial | its control |
+| `minigame.cipher.hint` | Find the shift and send the word in clear, {piece} by {piece}. | the cipher's board |
+| `minigame.cipher.act` | Send in clear | its control |
+
 ### 14.62 The Medium's rite (story R7)
 
 Story R7 (GDD 3.20, DECISIONS A605; `docs/story/rite.md`). Only the martyr's shade sees any of it, and every line follows

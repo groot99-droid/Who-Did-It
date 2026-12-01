@@ -4,12 +4,23 @@ import quests from '@wdi/content/data/quests.json';
 import recipes from '@wdi/content/data/recipes.json';
 import resources from '@wdi/content/data/resources.json';
 import { TILE_PX } from '@wdi/shared/constants';
-import { generateMinigame, mulberry32, checkMinigame, type MinigameBases } from '@wdi/shared/rules';
+import {
+  generateMinigame,
+  mulberry32,
+  checkMinigame,
+  isServedKind,
+  isStationKind,
+  stationOutcome,
+  type MinigameBases,
+} from '@wdi/shared/rules';
 import type { MinigameKind } from '@wdi/shared/protocol';
 import type Phaser from 'phaser';
 import { REG_WORLD, type NodeSnap, type WorldFeed } from '../net/world';
 import { StatusBit } from '../view/animIds';
 import { openMinigame, type MinigameModal } from '../view/minigames/MinigameModal';
+import { endLine } from '../view/minigames/endLine';
+import { MINIGAMES, type MiniGameEnd } from '../view/minigames/registry';
+import { stationOfProp, stationRows } from '../view/minigames/stations';
 import { loadGivers, type GiverSpot } from '../view/GiverView';
 import { reachPx } from '../view/body/verbs'; // round 8, 8A
 import { nearestAvatar } from '../view/targets'; // round 8, 8A
@@ -142,11 +153,15 @@ export function blockedBy(t: Target | null, hasTool: (item: string) => boolean):
 export function devBoard(kind: MinigameKind, seed = 7) {
   const bases: MinigameBases = balance.minigames;
   const def = Object.values(minigames.minigames).find((m) => m.kind === kind);
+  // GDD 3.35: a station kind has no task; its first `stations` row gives the difficulty, the Done control and a name.
+  const station = isStationKind(kind) ? stationRows().find((m) => m.kind === kind) : undefined;
+  const difficulty = def?.difficulty ?? (station as { difficulty?: number } | undefined)?.difficulty ?? 1;
   return {
-    taskId: def?.task ?? 'devTask',
-    difficulty: def?.difficulty ?? 1,
-    assistS: def?.assistS ?? 20,
-    puzzle: generateMinigame(kind, def?.difficulty ?? 1, mulberry32(seed), bases),
+    taskId: def?.task ?? (station ? `dev.${kind}` : 'devTask'),
+    difficulty,
+    assistS: def?.assistS ?? station?.assistS ?? 20,
+    title: station?.name,
+    puzzle: generateMinigame(kind, difficulty, mulberry32(seed), bases),
   };
 }
 
@@ -281,6 +296,9 @@ class Layer implements M5bLayer {
     const onStart = (m: { taskId: string; kind: string; public: unknown }) =>
       this.openGame(m.taskId, m.kind as MinigameKind, m.public, this.assistOf(m.taskId));
     feed.bus.on('minigameStart', onStart);
+    const onEnd = (m: { taskId: string } & MiniGameEnd) => this.onGameEnd(m);
+    feed.bus.on('minigameEnd', onEnd);
+    this.offs.push(() => feed.bus.off('minigameEnd', onEnd));
     const onCoop = (m: { taskId: string; holders: number; progress: number }) => this.onCoop(m);
     feed.bus.on('coopHold', onCoop);
     this.offs.push(
@@ -322,21 +340,40 @@ class Layer implements M5bLayer {
   /** `?minigame=<kind>`: opens that kind's board at once and judges the answer in place (a demo and test hook). */
   private devMinigame(): void {
     const kind = new URLSearchParams(location.search).get('minigame') as MinigameKind | null;
-    if (!kind || !['crates', 'pour', 'slide', 'stoke', 'tap', 'lockpick'].includes(kind)) return;
+    if (!kind || !Object.hasOwn(MINIGAMES, kind)) return;
     const board = devBoard(kind);
     const verdict = (taskId: string, answer: unknown) => {
+      // A served kind (GDD 3.35) is answered here as the server would: the record is read and its word sent back.
+      if (isServedKind(kind) && isStationKind(kind)) {
+        const moves = (answer as { moves?: number[] } | null)?.moves ?? [];
+        const step = stationOutcome(kind, board.puzzle.solution, moves);
+        this.root.dataset.minigame = step ? (step.done ? 'ok' : 'step') : 'wrong';
+        if (step) this.onGameEnd({ taskId, done: step.done, won: step.payoutMult > 0, reveal: step.reveal });
+        return;
+      }
       const ok = checkMinigame(board.puzzle, answer);
       this.root.dataset.minigame = ok ? 'ok' : 'wrong';
       this.feed.minigameResult(taskId, answer);
     };
     window.setTimeout(() => {
-      if (!this.gone) this.openGame(board.taskId, kind, board.puzzle.public, board.assistS, verdict);
+      if (!this.gone)
+        this.openGame(board.taskId, kind, board.puzzle.public, board.assistS, verdict, board.title);
     }, 300);
   }
 
   private assistOf(taskId: string): number {
     const def = Object.values(minigames.minigames).find((m) => m.task === taskId);
-    return def?.assistS ?? 20;
+    return def?.assistS ?? stationOfProp(taskId)?.assistS ?? 20;
+  }
+
+  /**
+   * `S2C.minigameEnd` (GDD 3.35): a served board still open is told and closes itself; any other board has closed by
+   * now, so its last word is a toast. Only this seat is ever sent one.
+   */
+  private onGameEnd(m: { taskId: string } & MiniGameEnd): void {
+    if (this.modal?.served && this.modal.taskId === m.taskId) return this.modal.end(m);
+    const line = m.done ? endLine(m) : '';
+    if (line) this.say(line);
   }
 
   private openGame(
@@ -345,12 +382,13 @@ class Layer implements M5bLayer {
     pub: unknown,
     assistS: number,
     send: (taskId: string, answer: unknown) => void = (id, a) => this.feed.minigameResult(id, a),
+    title?: string,
   ): void {
     this.modal?.close();
     this.cancelHold(false);
     this.modal = openMinigame(
       this.root,
-      { taskId, kind, public: pub, assistS },
+      { taskId, kind, public: pub, assistS, ...(title !== undefined && { title }) },
       send,
       () => (this.modal = null),
     );

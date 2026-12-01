@@ -58,7 +58,8 @@
     { "id": "al.flour_sacks", "kind": "dressing", "x": 1, "y": 4 },
     { "id": "al.tin_crate", "kind": "dressing", "x": 1, "y": 5 },
     { "id": "al.barrel", "kind": "dressing", "x": 10, "y": 3 },
-    { "id": "al.bottle_crate", "kind": "dressing", "x": 4, "y": 7 }
+    { "id": "al.bottle_crate", "kind": "dressing", "x": 4, "y": 7 },
+    { "id": "al.mortar_table", "kind": "dressing", "x": 5, "y": 8 }
   ],
   "gates": [],
   "paths": [],
@@ -85,6 +86,6 @@
     "WPwwwwwwPwwW",
     "WwwwwwwwwwwW",
     "WwwwPwwwwwwW",
-    "WWWWWWWWWWWW"
+    "WWWWWPWWWWWW"
   ]
 }

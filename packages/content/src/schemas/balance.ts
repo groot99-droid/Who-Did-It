@@ -471,6 +471,148 @@ export const BalanceFile = z.strictObject({
       minAttemptS: Seconds,
       maxAttempts: Count,
     }),
+    /**
+     * GDD 3.35 (A620): the twelve station kinds, one block each, mirroring `@wdi/shared` `rules/minigames/bases.ts`
+     * (`StationBases`), where every field is described. A kind's builder may read every field of its block; a field
+     * that is missing is asked of the coordinator, who adds it here, in `bases.ts`, in `balance.json` and in the GDD.
+     * `stakes` are Scrip, payouts are multiples of the stake and never above `maxPayoutMult`.
+     */
+    dice: z.strictObject({
+      stakes: z.array(Count).min(1),
+      dice: Count,
+      sides: Count,
+      rerolls: z.number().int().nonnegative(),
+      payoutWin: z.number().positive(),
+      payoutBig: z.number().positive(),
+      payoutPush: z.number().nonnegative(),
+      maxPayoutMult: z.number().positive(),
+      playsPerDay: Count,
+      boardS: Seconds,
+    }),
+    cards: z.strictObject({
+      stakes: z.array(Count).min(1),
+      decks: Count,
+      target: Count,
+      dealerStandsAt: Count,
+      maxHits: Count,
+      payoutWin: z.number().positive(),
+      payoutBig: z.number().positive(),
+      payoutPush: z.number().nonnegative(),
+      maxPayoutMult: z.number().positive(),
+      playsPerDay: Count,
+      boardS: Seconds,
+    }),
+    darts: z.strictObject({
+      throws: Count,
+      swayPeriodS: Seconds,
+      bullFrac: Frac,
+      ringFrac: Frac,
+      bullScore: Count,
+      ringScore: Count,
+      boardScore: Count,
+      targetScore: Count,
+      timeLimitS: Seconds,
+    }),
+    /** The owner's table (A200): the five chances sum to 1; the price is `priceDay1`, then `priceGrowth` times the last. */
+    well: z
+      .strictObject({
+        priceDay1: Count,
+        priceGrowth: Count,
+        playsPerDay: Count,
+        bands: z.strictObject({
+          luck: Chance,
+          coinBack: Chance,
+          rareItem: Chance,
+          nothing: Chance,
+          loitering: Chance,
+        }),
+        loiterSuspicion: Count,
+        finds: z.array(Id).min(1),
+        cardFinds: z.record(Id, Id),
+        spinS: Seconds,
+      })
+      .refine(
+        (w) => Math.abs(Object.values(w.bands).reduce((a, x) => a + x, 0) - 1) < 1e-9,
+        'the well bands sum to 1',
+      ),
+    knead: z.strictObject({
+      folds: Count,
+      pushMinS: Seconds,
+      pushMaxS: Seconds,
+      tearBelowS: Seconds,
+      maxTears: z.number().int().nonnegative(),
+      timeLimitS: Seconds,
+    }),
+    rake: z.strictObject({
+      coals: Count,
+      timbers: Count,
+      flatTolerance: Frac,
+      glowFrac: Frac,
+      timeLimitS: Seconds,
+    }),
+    peel: z.strictObject({
+      loaves: Count,
+      bakeS: Seconds,
+      bandFrac: Frac,
+      burnAfterS: Seconds,
+      timeLimitS: Seconds,
+    }),
+    fishing: z.strictObject({
+      biteMinS: Seconds,
+      biteMaxS: Seconds,
+      strikeWindowS: Seconds,
+      reelTaps: Count,
+      tensionPerTap: Frac,
+      slackPerS: Frac,
+      tensionBandFrac: Frac,
+      snapAt: Frac,
+      timeLimitS: Seconds,
+    }),
+    measure: z.strictObject({
+      doses: Count,
+      ratePerS: Frac,
+      toleranceFrac: Frac,
+      weights: z.array(Count).min(1),
+      timeLimitS: Seconds,
+    }),
+    bell: z.strictObject({
+      pulls: Count,
+      periodS: Seconds,
+      bandFrac: Frac,
+      weakBelow: Frac,
+      maxWeak: z.number().int().nonnegative(),
+      timeLimitS: Seconds,
+    }),
+    safe: z.strictObject({
+      wheels: Count,
+      numbers: Count,
+      toleranceTicks: z.number().int().nonnegative(),
+      feelTicks: z.number().int().nonnegative(),
+      minTurnS: Seconds,
+      maxAttempts: Count,
+      timeLimitS: Seconds,
+    }),
+    cipher: z
+      .strictObject({
+        wordLen: Count,
+        shiftMax: Count,
+        hints: z.number().int().nonnegative(),
+        maxGuesses: Count,
+        words: z.array(z.string().regex(/^[A-Z]+$/)).min(4),
+        timeLimitS: Seconds,
+      })
+      .refine((c) => c.words.every((w) => w.length === c.wordLen), 'every cipher word is wordLen long'),
+    /**
+     * GDD 3.35: what the station rows' effects are worth. A won haggle makes the seat's purchases cost
+     * `haggleWinMult` of the ask until the day ends, a lost one `haggleLoseMult`; a clean temper gives each tool
+     * `temperBonusUses` uses before its wear starts; a picked or cracked container draws its loot at `lootTier`.
+     */
+    stations: z.strictObject({
+      haggleWinMult: Frac,
+      haggleLoseMult: z.number().min(1),
+      temperBonusUses: Count,
+      lootTier: z.number().int().min(1).max(3),
+    }),
   }),
   /**
    * Round 8 (GDD 3.26, 7M): the shelf reader. A shelf of books shows `spinesMin` to `spinesMax` spines (owner, A200

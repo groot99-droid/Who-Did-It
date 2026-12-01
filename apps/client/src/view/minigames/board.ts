@@ -39,6 +39,19 @@ export function drawsOf(kind: MinigameKind, pub: unknown): number[] {
     }
     case 'lockpick':
       return [0]; // drawn by its own board (round 10, D5b); no widget takes bands from the rng
+    case 'dice':
+    case 'cards':
+    case 'darts':
+    case 'well':
+    case 'knead':
+    case 'rake':
+    case 'peel':
+    case 'fishing':
+    case 'measure':
+    case 'bell':
+    case 'safe':
+    case 'cipher':
+      return [0]; // GDD 3.35: a station kind draws its board from `host.pub`, never from the rng
     case 'slide': {
       const order = (pub as SlidePublic).order;
       const work = order.map((_, i) => i);

@@ -133,6 +133,7 @@ export class ColyseusWorldFeed implements WorldFeed {
     room.onMessage('minigameStart', (m: WorldFeedEvents['minigameStart']) =>
       this.bus.emit('minigameStart', m),
     );
+    room.onMessage('minigameEnd', (m: WorldFeedEvents['minigameEnd']) => this.bus.emit('minigameEnd', m));
     // Round 8 (8B): inspect's three private messages.
     for (const type of ['inspect.result', 'inspect.noticed', 'inspect.hunch'] as const)
       room.onMessage(type, (m: never) => this.bus.emit(type, m));

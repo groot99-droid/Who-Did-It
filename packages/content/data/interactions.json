@@ -55,6 +55,18 @@
     "jailGym": { "name": "Jail weights", "match": { "stems": ["barbell"] } },
     "jailYard": { "name": "Sparring post", "match": { "stems": ["sparring_post"] } },
     "jailScrub": { "name": "Scrub pail", "match": { "stems": ["scrub_pail"] } },
+    "tavernTable": { "name": "Tavern table", "match": { "stems": ["tavern_table"] } },
+    "armTable": { "name": "Arm-wrestling table", "match": { "stems": ["tavern_table_b"] } },
+    "cardTable": { "name": "Card table", "match": { "stems": ["card_table"] } },
+    "wellBucket": { "name": "The well", "match": { "ids": ["ov.water_bucket"] } },
+    "doughTrough": { "name": "Dough trough", "match": { "stems": ["dough_trough"] } },
+    "fishingLine": { "name": "Fishing line", "match": { "ids": ["fc.rope", "se.rope"] } },
+    "apothBench": { "name": "Apothecary bench", "match": { "stems": ["mortar_table"] } },
+    "bellRope": { "name": "Bell rope", "match": { "ids": ["ch.rope"] } },
+    "telegraph": { "name": "Telegraph", "match": { "ids": ["mu.writing_desk", "bo.telephone"] } },
+    "votiveRack": { "name": "Votive rack", "match": { "stems": ["votive_rack"] } },
+    "marketBale": { "name": "Market bale", "match": { "ids": ["ov.hay_bale"] } },
+    "butcherBlock": { "name": "Butcher block", "match": { "ids": ["tk.shaping_table"] } },
     "crateNailed": {
       "name": "Nailed crate",
       "match": { "stems": ["crates", "crate", "tin_crate", "bottle_crate"] }
@@ -404,6 +416,250 @@
       },
       "ships": "V1.5"
     },
+    "playDice": {
+      "verb": "throw",
+      "label": "Throw dice",
+      "target": "tavernTable",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "tavernDice", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": {
+        "NOTHING_THERE": "The dice are put away for today.",
+        "NEED_SCRIP": "No stake, no dice."
+      },
+      "hint": "Lay a stake of Scrip and throw against the house. You can never lose more than the stake.",
+      "ships": "V1.5"
+    },
+    "playCards": {
+      "verb": "deal",
+      "label": "Sit in at cards",
+      "target": "cardTable",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "tavernCards", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": {
+        "NOTHING_THERE": "The table has had enough of you for today.",
+        "NEED_SCRIP": "No stake, no hand."
+      },
+      "hint": "Lay a stake of Scrip and play the house. You can never lose more than the stake.",
+      "ships": "V1.5"
+    },
+    "armWrestle": {
+      "verb": "wrestle",
+      "label": "Arm wrestle",
+      "target": "armTable",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "armWrestle", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": {
+        "NOTHING_THERE": "Nobody will take your arm again today.",
+        "NEED_SCRIP": "Two Scrip on the table first."
+      },
+      "hint": "Two Scrip on the table. Win and take four.",
+      "ships": "V1.5"
+    },
+    "throwDarts": {
+      "verb": "throw",
+      "label": "Throw darts",
+      "target": "dartboard",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "tavernDarts", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": {
+        "NOTHING_THERE": "The darts are put away for today.",
+        "NEED_SCRIP": "A Scrip on the board first."
+      },
+      "hint": "A Scrip a game. Reach the score and take two.",
+      "ships": "V1.5"
+    },
+    "dropCoin": {
+      "verb": "drop",
+      "label": "Drop a coin in the well",
+      "target": "wellBucket",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "wellLuck", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": {
+        "NOTHING_THERE": "The well has had its coin from you today.",
+        "NEED_SCRIP": "The well wants more than your purse holds."
+      },
+      "hint": "Once a day. The first coin costs 1 Scrip, each later one ten times the last.",
+      "ships": "V1.5"
+    },
+    "kneadDough": {
+      "verb": "knead",
+      "label": "Knead the dough",
+      "target": "doughTrough",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "kneadDough", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "The dough is resting." },
+      "hint": "A Scrip or two of wage. Twice a day.",
+      "ships": "V1.5"
+    },
+    "rakeCoals": {
+      "verb": "rake",
+      "label": "Rake the coals",
+      "target": "brickOven",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "rakeCoals", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "The bed is raked and set." },
+      "hint": "A Scrip or two of wage. Twice a day.",
+      "ships": "V1.5"
+    },
+    "workPeel": {
+      "verb": "slide",
+      "label": "Work the peel",
+      "target": "oven",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "peelLoaves", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "The oven is empty until tomorrow." },
+      "hint": "A loaf if you pull them in time. Once a day.",
+      "ships": "V1.5"
+    },
+    "castLine": {
+      "verb": "cast",
+      "label": "Cast a line",
+      "target": "fishingLine",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "fishLine", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "Nothing is biting any more today." },
+      "hint": "Scrip for the catch. Three casts a day.",
+      "ships": "V1.5"
+    },
+    "measureDose": {
+      "verb": "measure",
+      "label": "Measure a dose",
+      "target": "apothBench",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "measureDose", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "The day's doses are made up." },
+      "hint": "Measure true and keep a twist of Salts. Once a day.",
+      "ships": "V1.5"
+    },
+    "ringBell": {
+      "verb": "ring",
+      "label": "Ring the hours",
+      "target": "bellRope",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "ringBell", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "The hours are rung." },
+      "hint": "A wage and a little Faith. It calls no meeting. Once a day.",
+      "ships": "V1.5"
+    },
+    "wireCipher": {
+      "verb": "decode",
+      "label": "Read the wire",
+      "target": "telegraph",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "wireCipher", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "No more wires today." },
+      "hint": "Scrip for a wire sent in clear. Once a day.",
+      "ships": "V1.5"
+    },
+    "haggle": {
+      "verb": "haggle",
+      "label": "Haggle",
+      "target": "marketBale",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "haggle", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "The stallholders have heard enough from you today." },
+      "hint": "Win and the stalls ask a tenth less until the day ends. Lose and they ask a tenth more.",
+      "ships": "V1.5"
+    },
+    "altarOffering": {
+      "verb": "offer",
+      "label": "Make an offering",
+      "target": "votiveRack",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "altarOffering", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "Your light is already burning." },
+      "hint": "A little Faith, more for a steady hand. Once a day.",
+      "ships": "V1.5"
+    },
+    "temper": {
+      "verb": "temper",
+      "label": "Temper your tools",
+      "target": "forge",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "temper", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "The forge is banked for today." },
+      "hint": "Worn tools come back whole, and a clean heat gives each two spare uses. Once a day.",
+      "ships": "V1.5"
+    },
+    "butcher": {
+      "verb": "butcher",
+      "label": "Butcher the game",
+      "target": "butcherBlock",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [
+        {
+          "tool": null,
+          "minigame": "butcher",
+          "wear": 0,
+          "noise": null,
+          "consumes": [{ "item": "game", "qty": 1 }]
+        }
+      ],
+      "ownership": "public",
+      "fail": { "NEED_ITEM": "There is nothing to butcher. Bring game." },
+      "hint": "One Game makes one Game Filling, or two for clean cuts.",
+      "ships": "V1.5"
+    },
+    "fireKiln": {
+      "verb": "fire",
+      "label": "Fire the kiln",
+      "target": "kiln",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [{ "tool": null, "minigame": "fireKiln", "wear": 0, "noise": null }],
+      "ownership": "public",
+      "fail": { "NOTHING_THERE": "The kiln is burning down. Come back tomorrow." },
+      "hint": "A Scrip for the burn, and a Torch and another Scrip if it is held steady. Once a day.",
+      "ships": "V1.5"
+    },
     "searchContainer": {
       "verb": "search",
       "label": "Search",
@@ -423,11 +679,16 @@
       "label": "Pick the lock",
       "target": "containerLocked",
       "handler": "lock",
-      "status": "nfy",
-      "feature": "containers",
+      "status": "live",
       "phases": ["day", "night"],
       "modes": [
-        { "tool": { "tag": "pick", "tier": 1 }, "minigame": "lockpick", "noise": "lockpick" }
+        {
+          "tool": { "tag": "pick", "tier": 1 },
+          "minigame": "lockpick",
+          "noise": "lockpick",
+          "leaves": "scratch",
+          "only": ["footlocker", "blanket_chest", "tin_cabinet", "tin_cabinet_b"]
+        }
       ],
       "after": { "state": "open", "respawnS": null },
       "ownership": "owned",
@@ -436,7 +697,8 @@
         "NEED_TOOL": "It is locked. A pick or a bar would open it.",
         "NOTHING_THERE": "It stands open, and empty."
       },
-      "ships": "V1"
+      "ships": "V1",
+      "hint": "A picked chest gives up what it holds. Taking it is theft."
     },
     "pryContainer": {
       "verb": "pry",
@@ -446,7 +708,15 @@
       "status": "nfy",
       "feature": "containers",
       "phases": ["day", "night"],
-      "modes": [{ "tool": { "tag": "pry", "tier": 1 }, "holdS": 4, "wear": 1, "noise": "crowbar" }],
+      "modes": [
+        {
+          "tool": { "tag": "pry", "tier": 1 },
+          "holdS": 4,
+          "wear": 1,
+          "noise": "crowbar",
+          "only": ["footlocker", "blanket_chest", "tin_cabinet", "tin_cabinet_b"]
+        }
+      ],
       "after": { "state": "broken", "respawnS": null },
       "ownership": "owned",
       "crime": "vandalism",
@@ -455,6 +725,23 @@
         "NOTHING_THERE": "It stands open, and empty."
       },
       "ships": "V1"
+    },
+    "crackSafe": {
+      "verb": "crack",
+      "label": "Crack the safe",
+      "target": "containerLocked",
+      "handler": "task",
+      "status": "live",
+      "phases": ["day", "night"],
+      "modes": [
+        { "tool": null, "minigame": "crackSafe", "wear": 0, "noise": "lockpick", "only": ["safe"] }
+      ],
+      "after": { "state": "open", "respawnS": null },
+      "ownership": "owned",
+      "crime": "theft",
+      "fail": { "NOTHING_THERE": "It stands open, and empty." },
+      "hint": "Listen for each wheel. Taking what it holds is theft.",
+      "ships": "V1.5"
     }
   },
   "lootTables": {
@@ -597,7 +884,8 @@
         "stump log fallen_log firewood woodpile timber_set log_basket planks tree boulder",
         "rock_pile ore_pile rubble mushrooms berry_bush water_bucket bucket snare wheelbarrow",
         "drying_frame saw_horse grindstone workbench mortar_table still",
-        "shaping_table dough_trough peel_rack couche_rack head_saw barbell sparring_post scrub_pail"
+        "shaping_table dough_trough peel_rack couche_rack head_saw barbell sparring_post scrub_pail",
+        "tavern_table tavern_table_b card_table votive_rack"
       ],
       "container": [
         "barrel crates crate tin_crate bottle_crate footlocker blanket_chest wine_cask",
@@ -611,8 +899,8 @@
       "keep": [
         "fern leaf_litter cobweb rug wall_bulb draped_window window stained_glass",
         "stained_glass_e signpost lamp_table lamp_post lantern_hook lantern_pole wall_lamp",
-        "miners_lamp candle_stand votive_rack fireplace_e inglenook_e clock coat_stand",
-        "coat_rack armchair settle stool pew bench tavern_table tavern_table_b card_table",
+        "miners_lamp candle_stand fireplace_e inglenook_e clock coat_stand",
+        "coat_rack armchair settle stool pew bench",
         "dining_table tea_table side_table vane_portrait chalkboard tide_chart hymn_board",
         "memorial portrait photos pit_prop sawdust cart harness_rack boot_rack washstand",
         "wall_shelf shelf flower_stand feed_trough bar_counter bar_counter_lamp",

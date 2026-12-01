@@ -8,8 +8,8 @@ import { cutPay } from './fare';
 /**
  * Scrip (round 8, GDD 3.23; docs/round8/economy.md 2), Session 8C: every seat's purse and bank balance, and the one
  * function that moves Scrip, `movePurse`. A holder is a seat id or an account named with `@`:
- * - `@town` is where Scrip comes from and goes to: it pays out only as a stake, a wage, a sale or a fence, and takes
- *   in only a purchase, rent, a fine, a donation or an HQ tier;
+ * - `@town` is where Scrip comes from and goes to: it pays out only as a stake, a wage, a sale, a fence or a won
+ *   wager, and takes in only a purchase, rent, a fine, a donation, an HQ tier or a wager's stake (GDD 3.35);
  * - `@bank:<seat>` is that seat's `Private.bank`;
  * - any other `@` account (`@coins:<node>`, `@strongbox`, `@figure:<id>`) lives here in room memory.
  * Nothing else writes a purse (seams.md 4): 8D and 8E call `movePurse`, and `scripConserved` checks that.
@@ -28,13 +28,15 @@ export type PurseReason =
   | 'bank'
   | 'faith'
   | 'hq'
-  | 'fence';
+  | 'fence'
+  // GDD 3.35 (A620): a station game's stake to the town, and what the town pays back on it.
+  | 'wager';
 
 export const TOWN = '@town';
 export const bankAccount = (seat: string): string => `@bank:${seat}`;
 
-const MINT: ReadonlySet<PurseReason> = new Set(['stake', 'wage', 'sale', 'fence']);
-const BURN: ReadonlySet<PurseReason> = new Set(['buy', 'rent', 'fine', 'faith', 'hq']);
+const MINT: ReadonlySet<PurseReason> = new Set(['stake', 'wage', 'sale', 'fence', 'wager']);
+const BURN: ReadonlySet<PurseReason> = new Set(['buy', 'rent', 'fine', 'faith', 'hq', 'wager']);
 const U32_MAX = 0xffffffff;
 
 interface Ledger {

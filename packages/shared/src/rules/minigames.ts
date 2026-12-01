@@ -5,6 +5,17 @@
 // is a record of what the player did, which `checkMinigame` replays against the puzzle; it never trusts a bare "done".
 import type { MinigameKind } from '../protocol/index';
 import type { Rng } from './prng';
+import {
+  type StationBases,
+  type StationContext,
+  type StationKind,
+  checkStation,
+  generateStation,
+} from './minigames/index';
+
+// GDD 3.35 (A620): the twelve station kinds live one file each under `./minigames/`; the two switches below hand
+// them to that registry, so a kind's builder never edits this file.
+export * from './minigames/index';
 
 /** The per-kind numbers of `balance.json` `minigames` (GDD 3.16), passed in by the caller. */
 export interface MinigameBases {
@@ -23,6 +34,31 @@ export interface MinigameBases {
     minAttemptS: number;
     maxAttempts: number;
   };
+  /** GDD 3.35: the station kinds' blocks; a caller that deals none of a kind may leave its block out. */
+  dice?: StationBases['dice'];
+  cards?: StationBases['cards'];
+  darts?: StationBases['darts'];
+  well?: StationBases['well'];
+  knead?: StationBases['knead'];
+  rake?: StationBases['rake'];
+  peel?: StationBases['peel'];
+  fishing?: StationBases['fishing'];
+  measure?: StationBases['measure'];
+  bell?: StationBases['bell'];
+  safe?: StationBases['safe'];
+  cipher?: StationBases['cipher'];
+}
+
+function dealStation<K extends StationKind>(
+  kind: K,
+  difficulty: number,
+  rng: Rng,
+  bases: MinigameBases,
+  ctx?: StationContext,
+): MinigamePuzzle {
+  const b = bases[kind] as StationBases[K] | undefined;
+  if (!b) throw new Error(`the ${kind} numbers are missing`);
+  return { kind, ...generateStation(kind, difficulty, rng, b, ctx) };
 }
 
 export interface MinigamePuzzle {
@@ -125,6 +161,7 @@ export function generateMinigame(
   difficulty: number,
   rng: Rng,
   bases: MinigameBases,
+  ctx?: StationContext,
 ): MinigamePuzzle {
   const more = extraSteps(difficulty);
   switch (kind) {
@@ -177,6 +214,19 @@ export function generateMinigame(
       };
       return { kind, public: pub, solution: { ...pub } };
     }
+    case 'dice':
+    case 'cards':
+    case 'darts':
+    case 'well':
+    case 'knead':
+    case 'rake':
+    case 'peel':
+    case 'fishing':
+    case 'measure':
+    case 'bell':
+    case 'safe':
+    case 'cipher':
+      return dealStation(kind, difficulty, rng, bases, ctx);
   }
 }
 
@@ -311,6 +361,19 @@ export function checkMinigame(puzzle: MinigamePuzzle, answer: unknown): boolean 
     }
     case 'lockpick':
       return lockpickOutcome(puzzle.solution as LockpickPublic, a.trace) === 'open';
+    case 'dice':
+    case 'cards':
+    case 'darts':
+    case 'well':
+    case 'knead':
+    case 'rake':
+    case 'peel':
+    case 'fishing':
+    case 'measure':
+    case 'bell':
+    case 'safe':
+    case 'cipher':
+      return checkStation(puzzle.kind, puzzle.solution, answer);
   }
 }
 

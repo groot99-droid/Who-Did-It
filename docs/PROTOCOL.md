@@ -82,6 +82,7 @@ Every C->S message is queued and consumed inside the server step; nothing mutate
 | `shot` | `{ fromId: string; targetId: string; role: string }` | Public, only during a reveal: the ejected Gamekeeper shot `targetId`, whose role was `role` (GDD 3.2). |
 | `cutscene` | `{ id: string; scope?: 'all' }` | Round 6 (M5c, GDD 3.18): play the cutscene `id` of `packages/content/data/cutscenes/`. Broadcast once for a map's opening at `beginPlay`; `scope: 'all'` marks a memorial every client plays (round 7). The server never waits for a client to finish it. A death's cutscene travels on `killed.cutsceneId` instead. |
 | `minigameStart` | `{ taskId: string; kind: MinigameKind; public: unknown }` | Private, round 6 (M5b, GDD 3.16): a station task's hold opened its mini-game; `public` is the puzzle without its solution (`rules/minigames.ts generate`). Answered with `minigame.result`. |
+| `minigameEnd` | `{ taskId: string; kind: MinigameKind; done: boolean; won: boolean; reveal?: unknown; scrip?: number; items?: Array<{ item: string; qty: number }>; line?: string; }` | Private (GDD 3.35, A620): the server's word on a station game the seat has open, after a `minigame.result`. `done` false is a step of a served game (dice, cards): `reveal` is what the record so far has turned up and the board stays open. `done` true closes it: `won` is whether the answer checked (a wager: whether anything was paid), `scrip` the Scrip paid into the purse, `items` what went into the pockets, `line` a copy id of `ui/copy/stations.ts` for a line only this seat reads. Nothing in it names a role, and no other seat receives it. |
 | `inspect.result` | `{ targetId: string; lookId: string; signs: string[]; health: InspectHealth; purse: InspectPurse; light: boolean; tool?: string; }` | Private, round 8 (GDD 3.22): the inspected avatar's drawn look and what the eye reads of it. `signs` are copy ids of `ui/copy/inspect.ts` taken only from the avatar's public status bits; `light` is a burning light in hand. Never a card, a cover, a vendetta or an inventory. |
 | `inspect.noticed` | `{ lookId: string }` | Private, round 8: the look the inspector is drawn as. |
 | `inspect.hunch` | `{ copyId: string }` | Private, round 8: an `inspect.hunch.*` copy id. |
@@ -242,7 +243,25 @@ export type HoldAction =
 ```
 
 ```ts
-export type MinigameKind = 'crates' | 'pour' | 'slide' | 'stoke' | 'tap' | 'lockpick';
+export type MinigameKind =
+  | 'crates'
+  | 'pour'
+  | 'slide'
+  | 'stoke'
+  | 'tap'
+  | 'lockpick'
+  | 'dice'
+  | 'cards'
+  | 'darts'
+  | 'well'
+  | 'knead'
+  | 'rake'
+  | 'peel'
+  | 'fishing'
+  | 'measure'
+  | 'bell'
+  | 'safe'
+  | 'cipher';
 ```
 
 ```ts

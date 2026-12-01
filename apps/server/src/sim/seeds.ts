@@ -29,6 +29,9 @@ import { type Rng, sfc32 } from '@wdi/shared';
  * - `locks`: each lock's pin set points (round 10, D5, GDD 3.29), keyed by prop id; the picker's client is sent them.
  * - `barks`: an NPC seat's or a figure's idle gaps, reaction rolls and lines (round 10, M1, GDD 3.5), keyed by the
  *   actor's id, a seat's or a figure's alike; public-safe, and no secret draw shares it.
+ * - `stations`, `wager`, `well`: the station games (GDD 3.35, A620), each keyed by seat id: a skill game's board, a
+ *   wager's hidden dice and cards, the well's band. Only the seat's own client is ever sent anything drawn on them,
+ *   and nothing public or secret shares one.
  */
 export type StreamName =
   | 'deal'
@@ -57,7 +60,10 @@ export type StreamName =
   | 'trialTick' // round 10, B6d2: the tick an NPC presents or files on, keyed by seat id (card-blind)
   | 'trialChance' // round 10, B6d2: whether it does, keyed by seat id (card-blind)
   | 'barks' // round 10, M1: a bark's idle gap, reaction roll and line, keyed by actor id (public, seams.md 3 row 36)
-  | 'hardship'; // round 10, C4c: how many seats a delivery strikes, which, and the kind (secret)
+  | 'hardship' // round 10, C4c: how many seats a delivery strikes, which, and the kind (secret)
+  | 'stations' // GDD 3.35: a skill station game's board, keyed by seat
+  | 'wager' // GDD 3.35: the dice and the cards of a wager, keyed by seat, hidden until its record turns them
+  | 'well'; // GDD 3.35 (A200): the well's band and its find, keyed by seat
 
 /** Four 32-bit seed words of one sfc32 stream. */
 export type SeedWords = readonly [number, number, number, number];
