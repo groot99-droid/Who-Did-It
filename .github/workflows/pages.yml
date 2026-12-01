@@ -62,12 +62,30 @@ jobs:
           else
             echo "::warning::No hollowmere_walk.glb on the walk-glb release; the walk page will ask for a file."
           fi
+      # The whole 3D map in many files (docs/walk-areas.md): every asset of the release tagged walk-areas, that is
+      # walk-index.json and one walk-<areaId>.glb per village section, cave, room and wild area, written by
+      # tools/blender/walk_areas/walk_index.py. When the index is there the walk opens it by default (VITE_WALK_INDEX
+      # wins over VITE_WALK_GLB, apps/walk/src/config.ts); while the release is missing the single village file stays.
+      - name: Fetch the walk-through's areas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/walk-areas"
+          if gh release download walk-areas --repo "$GITHUB_REPOSITORY" --pattern 'walk-*' --dir "$RUNNER_TEMP/walk-areas" \
+            && [ -f "$RUNNER_TEMP/walk-areas/walk-index.json" ]; then
+            echo "VITE_WALK_INDEX=walk-index.json" >> "$GITHUB_ENV"
+            ls -l "$RUNNER_TEMP/walk-areas"
+          else
+            rm -rf "$RUNNER_TEMP/walk-areas"/*
+            echo "::notice::No walk-index.json on a walk-areas release; the walk page opens the single village file."
+          fi
       - name: Build the walk-through
         run: |
           pnpm --filter @wdi/walk build
           if [ -e apps/client/dist/walk ]; then echo "apps/client/dist/walk already exists" >&2; exit 1; fi
           cp -r apps/walk/dist apps/client/dist/walk
           if [ -f "$RUNNER_TEMP/walk-glb/hollowmere_walk.glb" ]; then cp "$RUNNER_TEMP/walk-glb/hollowmere_walk.glb" apps/client/dist/walk/; fi
+          if [ -f "$RUNNER_TEMP/walk-areas/walk-index.json" ]; then cp "$RUNNER_TEMP/walk-areas"/walk-* apps/client/dist/walk/; fi
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
