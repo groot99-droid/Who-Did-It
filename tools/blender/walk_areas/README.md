@@ -406,6 +406,73 @@ pass on the decoded triangles; `check_areas.mjs`: 250 pass, 0 fail. The single f
 (`hollowmere_walk_gates.glb`), both as before. The fixture: 190 pass (`walk_index.py --check`), 157 pass
 (`check_areas.mjs`), `mutants.py` 46 of 46, 3 of 3, 8 of 8, 37 of 37.
 
+## The whole map (2026-11-30)
+
+Every built area of HollowMere in one folder with one index: the six village sections, the 16 Undermere caves, the 18
+rooms and the five wild areas, 45 files. How it is made, in order (Blender one at a time, through `bl.sh`):
+
+```
+# the five wild areas (tools/blender/meshy_wild_walk.py; about 2 to 4.5 minutes each on the laptop)
+bash tools/blender/bl.sh -b tools/blender/build/<scene>_base.blend --factory-startup -P tools/blender/meshy_wild_walk.py \
+    -- --scene <scene> --out tools/blender/build/wild/walk-<scene>.glb --shell-px 1024 --bake-samples 32
+# one folder (copies; the rooms get their contract name and Area extras)
+python tools/blender/walk_areas/whole_map.py --out tools/blender/build/whole_map --village <village_cut folder> \
+    --caves <caves folder> --rooms <rooms folder> --wild tools/blender/build/wild
+python tools/blender/walk_areas/walk_index.py tools/blender/build/whole_map --scene-ids packages/content/data/scenes \
+    --decoded-collision tools/blender/build/whole_map
+node tools/blender/walk_areas/check_areas.mjs tools/blender/build/whole_map --src apps/walk/src \
+    --decoded-collision tools/blender/build/whole_map
+```
+
+**What the game's scenes are, and what is built.** `packages/content/data/scenes` has 32 scenes (the `.nav.json`
+files left out). 24 are HollowMere's and all 24 are built; the other 8 (`bp_*`) are BlackPine's, a second map that no
+HollowMere scene has a door into, and none of them has any 3D build.
+
+| Scene | What it is in the walk | Area file(s) | Built |
+|---|---|---|---|
+| `overworld` | the village, six sections | `walk-village_<key>.glb` x 6 | yes (the village cut, #605) |
+| 18 rooms: `apoth_loft`, `apoth_shop`, `bakery`, `barn`, `cellar`, `chapel`, `cj_cell`, `cottage_fisher`, `crumb_cold`, `crumb_mixing`, `crumb_oven`, `crumb_proofing`, `manor_hall`, `manor_upper`, `tavern_back`, `tavern_bar`, `widow_bedroom`, `widow_parlour` | rooms | `walk-room_<scene>.glb` | yes (the room builder, #595 to #602; named and tagged here by `whole_map.py`) |
+| `forest`, `forest_deep` | wild areas, outdoors | `walk-forest.glb`, `walk-forest_deep.glb` | yes (here) |
+| `cave_entry`, `cave_gallery`, `sea_exit` | wild areas, indoors (the 2.5D game's caves; lantern on) | `walk-<scene>.glb` | yes (here) |
+| `undermere` (walk-only) | the cave network, 16 caves | `walk-under_<key>.glb` x 16 | yes (`meshy_cave_build.py`) |
+| `bp_camp`, `bp_woods` | BlackPine's hub and wood: would be wild areas (or a sectioned hub) | none | no 3D build |
+| `bp_lodge`, `bp_mill`, `bp_office`, `bp_smithy` | BlackPine interiors: would be rooms | none | no 3D build, no room file |
+| `bp_mine`, `bp_deep` | BlackPine's mine levels: would be wild areas, indoors | none | no 3D build |
+
+**The wild areas** (`meshy_wild_walk.py`, measured on the files of 2026-11-30):
+
+| Area | Name | MB | Triangles loaded | Draw calls | GPU texture MB | Collision triangles | Lights | Spawns, portals |
+|---|---|---|---|---|---|---|---|---|
+| `forest` | Gallows Wood | 12.5 | 2,618,320 | 145 | 100.6 | 11,268 | 2 | 3, 4 |
+| `forest_deep` | The Fenwood | 11.2 | 2,731,650 | 159 | 124.4 | 15,864 | 8 | 2, 3 |
+| `cave_entry` | Tin Gallery mouth | 7.0 | 728,214 | 70 | 60.5 | 2,708 | 12 | 3, 3 |
+| `cave_gallery` | The Flooded Gallery | 5.7 | 1,501,345 | 76 | 48.5 | 10,376 | 13 | 3, 2 |
+| `sea_exit` | The sea door | 3.9 | 405,949 | 39 | 52.3 | 1,728 | 4 | 1, 1 |
+
+The two woods are over the 2 M planning target for triangles (a note, not a failure): about 1,000 trees each, at
+2,500 triangles inside the map. The sea door's second portal (`se.sea`) has no target in the game and is not written.
+
+**Rulings taken** (under the owner's "go with your judgment"): the wild areas are written from the saved base blends
+by an exporter of their own, not by `meshy_walk_export.py`'s village pipeline (whose wild-area hook was never written);
+collision follows the game's own grid (its solid tiles as 4 m blocks, the door tiles open) rather than the 3D props, so
+a wild area walks exactly as the 2.5D scene does; the three cave places are indoors with the walker's lantern, their
+shell's light baked into its vertices; a cave place is not `wdi_baked`, so its props keep their live lights.
+
+**The index of the whole map**: 45 areas, 26 seams, 66 doors (cave mouths and room and wild doors) all resolved,
+nothing pending. `walk_index.py` with `--decoded-collision`: 1,258 pass, 0 fail, 117 notes; `check_areas.mjs`: 1,325
+pass, 0 fail, 96 notes. 281 MB of area files in all.
+
+**Walked in the viewer** (`apps/walk` as on this branch, unchanged, `?index=` on a local dev server, headless Chrome
+with software WebGL; each leg opened at a spawn beside a door and took it with the use key, then took the way back):
+village square to Gallows Wood and back; Gallows Wood to the Tin Gallery mouth and back; the mouth to the Flooded
+Gallery and back, and to the sea door and back; the Flooded Gallery to the Fenwood and back; the Fenwood to Gallows Wood
+and back; the square to the Undercroft and back; the Undercroft to the chapel; the square to the widow's parlour and
+back; the North Woods into the Ice Rift by the Cutting mouth and back; Vane's Adit out to Mill Lane; and the station
+crossing seam from Station Street into the square (walking back into its row). Every crossing arrived at the spawn the
+index names, in the area it names. Two things seen and not changed: the Adit mouth's village arrival stands 2.55 m
+from its portal, beyond the use key's 2 m, so the way back in there is by walking, not by the key; and a cave-to-cave
+seam was not walked in the viewer (`check_areas.mjs` walks every seam with the viewer's own trigger).
+
 ## What was run, and on what
 
 **2026-11-19, version 1.1 (the caves).** Windows 11, Python 3.13.14, Node 26.13.0; the viewer's `spawn.ts` and
