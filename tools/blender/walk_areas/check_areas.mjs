@@ -883,7 +883,13 @@ for (const [id, L] of Object.entries(loaded)) {
         const a = j.accessors[p.indices ?? p.attributes.POSITION];
         return n + Math.floor(a.count / 3);
       }, 0);
-      if (check(`${id}.geometry_decoded`, f.length === want * 9, `${A.file}.collision.f32 holds ${f.length / 9} triangles, the file's collision ${want}`)) {
+      if (
+        check(
+          `${id}.geometry_decoded`,
+          f.length === want * 9,
+          `${A.file}.collision.f32 holds ${f.length / 9} triangles, the file's collision ${want}`,
+        )
+      ) {
         L.triangles = [];
         for (let k = 0; k + 8 < f.length; k += 9) L.triangles.push(Array.from(f.subarray(k, k + 9)));
       }
