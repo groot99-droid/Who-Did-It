@@ -318,6 +318,161 @@ checker must end with FAIL lines and exit code 1 (exit code 2 for the empty fold
 print no stack trace. It matters because a checker that stops with a trace, or with an exit code of 0 after an
 internal error, says nothing about the files.
 
+## The village cut (`village_cut.json`)
+
+`village_cut.json` is the HollowMere village cut into six sections joined by seven seams: the final design of
+2026-11-19 (repair rounds 3 and 4, rated READY by its critic), its `sections.json` written out as fields (the
+"format 1.1" fields of the design's build list, step 1). `tools/blender/walk_cut.py` reads it and works out, without
+Blender, the seam nodes, the barrier pieces, the collision walls of each edge and what each file holds;
+`tools/blender/meshy_walk_cut.py` writes the files (`meshy_walk_export.py --base-blend ... --gates ... --cut
+walk_areas/village_cut.json`, its docstring gives the command). Its plain-Python tests are
+`tools/blender/tests/test_walk_cut.py`.
+
+| Section id | File | Holds |
+|---|---|---|
+| `village_square` | `walk-village_square.glb` | the hub: the whole 2.5D map west of the tracks (every `Spawn_overworld_*` and `Portal_ov.*`) |
+| `village_west_woods` | `walk-village_west_woods.glb` | the shore trail, the Crypt, the chapels, the hermit's hut; the Swallow cave gate |
+| `village_north_woods` | `walk-village_north_woods.glb` | Up the Line, the north belt and hills, the waystation; the Cutting cave gate |
+| `village_station_street` | `walk-village_station_street.glb` | Station Street, the railyard and Company Row |
+| `village_mill_lane` | `walk-village_mill_lane.glb` | Mill Lane and the sawmill; the Adit cave gate |
+| `village_east_hills` | `walk-village_east_hills.glb` | the ridge, the hideout, the trestle; the Old Rising cave gate |
+
+Every section is scene `overworld` (no new scene id; `packages/content/data/scenes` is untouched), keeps the village's
+coordinates, and holds `Area_village_<key>` (with `wdi_walk_polygon`) and `HM_Collision_village_<key>`. The seams are
+`shore_trail_gate`, `station_crossing` (`level_crossing`), `mill_lane_gate`, `outlaws_trail_stile` (`stile`),
+`beck_gate`, `yard_limit_gate` and `mass_path_gate`, each with its nodes `Portal_seam_<id>_<a|b>_<n>` and
+`Spawn_overworld_seam_<id>_<a|b>_<n>` (section 6 of the contract). The single file (`hollowmere_walk.glb`) is
+unchanged: without `--cut` the exporter writes it byte for byte as before.
+
+**Checking the real files.** Section files are Draco-compressed, so the rules that need triangles (spawns stand on the
+ground, the closed edge, the seam walls) cannot read them. The section writer imports each file it wrote again in
+Blender (which decodes Draco) and writes its collision triangles beside it, `<file>.collision.f32` (float32, nine
+numbers a triangle, glTF axes). Both checkers take `--decoded-collision <folder>` and then run those rules on the real
+file; the decoded count must equal the file's own (`<area>.geometry_decoded`). Without the option nothing changes.
+
+```
+python tools/blender/walk_areas/walk_index.py tools/blender/build/village_cut --scene-ids packages/content/data/scenes \
+    --decoded-collision tools/blender/build/village_cut
+node tools/blender/walk_areas/check_areas.mjs tools/blender/build/village_cut --src apps/walk/src \
+    --decoded-collision tools/blender/build/village_cut
+```
+
+**Rulings taken for this build** (the coordinator's, under the owner's "go with your judgment"; the design's open
+owner calls take the design's recommended default):
+
+- The Village file too heavy (owner call 1): accepted as the design builds it; no lighter copies of the owner's Meshy
+  models (the diet needs the owner's word).
+- Station Street and the North Woods over the in-view ceiling (owner call 2): accepted; walls and fences are the
+  owner's models, not plain boxes.
+- How "in view" is judged (owner call 3): as the design suggests, the 1.0 M target facing and per object once the
+  groups are re-clustered, the 1.5 M ceiling at the worst turn. The figures this build reports are the exporter's
+  estimate at each spawn and arrival, facing, by node (70 degrees, 19.5:9).
+- Stand-ins (owner call 4): 5 % stand-ins (at least 500 triangles), each its own node, base colour at a quarter of the
+  side; trees beyond the ring as cards. Both wait for the owner's look before anything depends on them.
+- The crypt stile (owner call 5): not built (the design's option, not its default).
+- `gate_built_m` is built in its **plain form**: every building, vehicle, prop, wall, fence and gate within 30 m in
+  front of a crossing goes into both files at full detail, seen or not. The design's sight-test form is lighter but
+  rests on an approximate test that was wrong once; the plain form is the design's own fallback and needs no test.
+- Where a drystone wall stands on the edge, its collision face stands 0.28 m inside the edge (the stone's face is
+  0.4 m in), with the edge's own plane behind it; fences and boulders laid on a section's side get a box. The fence
+  at the yard limit (b08b) is laid wholly on the North Woods' side.
+- A closed collision piece under 5 m across (a trunk shell, a rock, a crate) within 1 m of a section's edge is left out
+  of that section's collision: the edge closes there, and the piece would stand in front of the edge wall.
+- The level crossing's decking stands 8 cm over the track bed (its collision too), the rails' heads showing through:
+  the ground at the seam line is then within the contract's 0.15 m of the street on Station Street's side.
+
+**Not built yet** (the design's build list, measured against what the files hold): the sight test of `gate_built_m`,
+the re-clustering of each file's instancing groups (step 5b), the culvert's blocks at the beck, stepped wall pieces on
+steep slopes (pieces are sunk to the lowest ground under them instead), the stand-ins' single material (each keeps its
+materials, each with a quarter-size base colour), the index for hosting, and any look in the viewer.
+
+**The first build, 2026-11-29** (Blender 5.2.1 on a Windows 11 laptop, about 11 minutes for the six with their seam
+stills; each section opens the export-ready blend afresh, adds the gates, cuts, exports, and decodes its collision):
+
+| Section | MB | Triangles loaded | In view, worst spawn or arrival facing (est.) | Draw calls | GPU texture MB | Collision triangles | Lights |
+|---|---|---|---|---|---|---|---|
+| `village_square` | 31.8 | 2,424,301 | 2,245,444 | 229 | 225.3 | 18,457 | 21 |
+| `village_west_woods` | 15.8 | 1,692,246 | 776,164 | 212 | 110.8 | 26,672 | 3 |
+| `village_north_woods` | 15.7 | 1,894,038 | 1,690,457 | 231 | 109.6 | 25,664 | 2 |
+| `village_station_street` | 25.2 | 1,914,308 | 1,830,807 | 228 | 171.5 | 10,182 | 6 |
+| `village_mill_lane` | 19.5 | 1,531,128 | 1,399,906 | 226 | 127.3 | 15,267 | 2 |
+| `village_east_hills` | 13.9 | 1,581,425 | 1,575,173 | 230 | 97.6 | 48,271 | 4 |
+
+121.9 MB in all, against the design's 104.2 MB estimate (the plain form of `gate_built_m`, and cards and stand-ins
+built rather than estimated). `walk_index.py` with `--decoded-collision`: 232 pass, 0 fail, 22 notes (planning targets,
+pending rooms, the Undermere pending in this folder), every section's closed edge and every seam's wall on both sides
+pass on the decoded triangles; `check_areas.mjs`: 250 pass, 0 fail. The single file without `--cut`: md5
+`1133926538754366c5c4968e485dc58c` (`hollowmere_walk.glb`) and, with `--gates`, `6c9666e5afffe0aeddd38d31dd194fd1`
+(`hollowmere_walk_gates.glb`), both as before. The fixture: 190 pass (`walk_index.py --check`), 157 pass
+(`check_areas.mjs`), `mutants.py` 46 of 46, 3 of 3, 8 of 8, 37 of 37.
+
+## The whole map (2026-11-30)
+
+Every built area of HollowMere in one folder with one index: the six village sections, the 16 Undermere caves, the 18
+rooms and the five wild areas, 45 files. How it is made, in order (Blender one at a time, through `bl.sh`):
+
+```
+# the five wild areas (tools/blender/meshy_wild_walk.py; about 2 to 4.5 minutes each on the laptop)
+bash tools/blender/bl.sh -b tools/blender/build/<scene>_base.blend --factory-startup -P tools/blender/meshy_wild_walk.py \
+    -- --scene <scene> --out tools/blender/build/wild/walk-<scene>.glb --shell-px 1024 --bake-samples 32
+# one folder (copies; the rooms get their contract name and Area extras)
+python tools/blender/walk_areas/whole_map.py --out tools/blender/build/whole_map --village <village_cut folder> \
+    --caves <caves folder> --rooms <rooms folder> --wild tools/blender/build/wild
+python tools/blender/walk_areas/walk_index.py tools/blender/build/whole_map --scene-ids packages/content/data/scenes \
+    --decoded-collision tools/blender/build/whole_map
+node tools/blender/walk_areas/check_areas.mjs tools/blender/build/whole_map --src apps/walk/src \
+    --decoded-collision tools/blender/build/whole_map
+```
+
+**What the game's scenes are, and what is built.** `packages/content/data/scenes` has 32 scenes (the `.nav.json`
+files left out). 24 are HollowMere's and all 24 are built; the other 8 (`bp_*`) are BlackPine's, a second map that no
+HollowMere scene has a door into, and none of them has any 3D build.
+
+| Scene | What it is in the walk | Area file(s) | Built |
+|---|---|---|---|
+| `overworld` | the village, six sections | `walk-village_<key>.glb` x 6 | yes (the village cut, #605) |
+| 18 rooms: `apoth_loft`, `apoth_shop`, `bakery`, `barn`, `cellar`, `chapel`, `cj_cell`, `cottage_fisher`, `crumb_cold`, `crumb_mixing`, `crumb_oven`, `crumb_proofing`, `manor_hall`, `manor_upper`, `tavern_back`, `tavern_bar`, `widow_bedroom`, `widow_parlour` | rooms | `walk-room_<scene>.glb` | yes (the room builder, #595 to #602; named and tagged here by `whole_map.py`) |
+| `forest`, `forest_deep` | wild areas, outdoors | `walk-forest.glb`, `walk-forest_deep.glb` | yes (here) |
+| `cave_entry`, `cave_gallery`, `sea_exit` | wild areas, indoors (the 2.5D game's caves; lantern on) | `walk-<scene>.glb` | yes (here) |
+| `undermere` (walk-only) | the cave network, 16 caves | `walk-under_<key>.glb` x 16 | yes (`meshy_cave_build.py`) |
+| `bp_camp`, `bp_woods` | BlackPine's hub and wood: would be wild areas (or a sectioned hub) | none | no 3D build |
+| `bp_lodge`, `bp_mill`, `bp_office`, `bp_smithy` | BlackPine interiors: would be rooms | none | no 3D build, no room file |
+| `bp_mine`, `bp_deep` | BlackPine's mine levels: would be wild areas, indoors | none | no 3D build |
+
+**The wild areas** (`meshy_wild_walk.py`, measured on the files of 2026-11-30):
+
+| Area | Name | MB | Triangles loaded | Draw calls | GPU texture MB | Collision triangles | Lights | Spawns, portals |
+|---|---|---|---|---|---|---|---|---|
+| `forest` | Gallows Wood | 12.5 | 2,618,320 | 145 | 100.6 | 11,268 | 2 | 3, 4 |
+| `forest_deep` | The Fenwood | 11.2 | 2,731,650 | 159 | 124.4 | 15,864 | 8 | 2, 3 |
+| `cave_entry` | Tin Gallery mouth | 7.0 | 728,214 | 70 | 60.5 | 2,708 | 12 | 3, 3 |
+| `cave_gallery` | The Flooded Gallery | 5.7 | 1,501,345 | 76 | 48.5 | 10,376 | 13 | 3, 2 |
+| `sea_exit` | The sea door | 3.9 | 405,949 | 39 | 52.3 | 1,728 | 4 | 1, 1 |
+
+The two woods are over the 2 M planning target for triangles (a note, not a failure): about 1,000 trees each, at
+2,500 triangles inside the map. The sea door's second portal (`se.sea`) has no target in the game and is not written.
+
+**Rulings taken** (under the owner's "go with your judgment"): the wild areas are written from the saved base blends
+by an exporter of their own, not by `meshy_walk_export.py`'s village pipeline (whose wild-area hook was never written);
+collision follows the game's own grid (its solid tiles as 4 m blocks, the door tiles open) rather than the 3D props, so
+a wild area walks exactly as the 2.5D scene does; the three cave places are indoors with the walker's lantern, their
+shell's light baked into its vertices; a cave place is not `wdi_baked`, so its props keep their live lights.
+
+**The index of the whole map**: 45 areas, 26 seams, 66 doors (cave mouths and room and wild doors) all resolved,
+nothing pending. `walk_index.py` with `--decoded-collision`: 1,258 pass, 0 fail, 117 notes; `check_areas.mjs`: 1,325
+pass, 0 fail, 96 notes. 281 MB of area files in all.
+
+**Walked in the viewer** (`apps/walk` as on this branch, unchanged, `?index=` on a local dev server, headless Chrome
+with software WebGL; each leg opened at a spawn beside a door and took it with the use key, then took the way back):
+village square to Gallows Wood and back; Gallows Wood to the Tin Gallery mouth and back; the mouth to the Flooded
+Gallery and back, and to the sea door and back; the Flooded Gallery to the Fenwood and back; the Fenwood to Gallows Wood
+and back; the square to the Undercroft and back; the Undercroft to the chapel; the square to the widow's parlour and
+back; the North Woods into the Ice Rift by the Cutting mouth and back; Vane's Adit out to Mill Lane; and the station
+crossing seam from Station Street into the square (walking back into its row). Every crossing arrived at the spawn the
+index names, in the area it names. Two things seen and not changed: the Adit mouth's village arrival stands 2.55 m
+from its portal, beyond the use key's 2 m, so the way back in there is by walking, not by the key; and a cave-to-cave
+seam was not walked in the viewer (`check_areas.mjs` walks every seam with the viewer's own trigger).
+
 ## What was run, and on what
 
 **2026-11-19, version 1.1 (the caves).** Windows 11, Python 3.13.14, Node 26.13.0; the viewer's `spawn.ts` and

@@ -5601,6 +5601,65 @@ def walk_state(X) -> str:
                       default=_json_default)
 
 
+def write_glb(out: str) -> None:
+    """The scene as one GLB: the single file's export settings, also used for every section file (meshy_walk_cut.py)."""
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with gltf_samplers_uncached() as uncached:
+        if not uncached:
+            log("WARNING export: the glTF exporter's gather_sampler is not the cached one this script knows; "
+                "a texture's sampler may vary from build to build")
+        bpy.ops.export_scene.gltf(
+            filepath=os.path.abspath(out), export_format="GLB", use_active_scene=True, use_renderable=True,
+            export_apply=False, export_gpu_instances=True, export_extras=True, export_yup=True,
+            export_image_format="WEBP", export_image_quality=80, export_lights=True,
+            export_import_convert_lighting_mode="COMPAT", export_animations=False, export_cameras=False,
+            export_vertex_color="MATERIAL", export_all_vertex_colors=False,
+            export_active_vertex_color_when_no_material=False, export_tangents=False, **DRACO)
+    log("exported", out, os.path.getsize(out))
+
+
+def guard_scene() -> list[str]:
+    """The guard over every material of the scene (gltf-shaped ones by guard(), the rooms' and gates' unlit ones by
+    room_guard()); returns the problems and the counts."""
+    bad, mats, room_mats = [], set(), set()
+    for o in bpy.context.scene.objects:
+        if o.type == "MESH":
+            for s in o.material_slots:
+                if s.material is None:
+                    bad.append(f"{o.name}: empty material slot")
+                elif o.get("wdi_room") or o.get("wdi_gate"):
+                    room_mats.add(s.material)
+                else:
+                    mats.add(s.material)
+    for m in sorted(mats, key=lambda m: m.name):
+        bad += guard(m)
+    for m in sorted(room_mats - mats, key=lambda m: m.name):
+        bad += room_guard(m)
+    return bad
+
+
+def open_base(X: Export, path: str) -> None:
+    """The short run's start: open an export-ready blend (a --keep-blend run's) and take its saved state."""
+    bpy.ops.wm.open_mainfile(filepath=os.path.abspath(path), load_ui=False)
+    st = bpy.context.scene.get("wdi_walk_state")
+    if not st:
+        raise SystemExit(f"{path}: no wdi_walk_state (save it with a v1.2 --keep-blend run)")
+    st = json.loads(st)
+    # v1.2b (contract check 2026-11-15: the short run wrote this state, 470,059 characters, into the GLB's
+    # scene extras): it is the blend's own, and leaves the scene before the export
+    del bpy.context.scene["wdi_walk_state"]
+    X.base_mode = True
+    for k in ("areas", "spawns", "portals", "lights", "notes", "collision", "cat"):
+        setattr(X, k, st.get(k) if st.get(k) is not None else getattr(X, k))
+    X.tex_fit = st.get("tex_fit")
+    X.near_meshes = set(st.get("near_meshes") or [])
+    X.base_state = dict(bakes=st.get("bakes"), steps=st.get("steps"))
+    for o in bpy.context.scene.objects:
+        if o.name.startswith("Area_") and not o.name.startswith("Area_room_") and o.parent is None:
+            X.roots[o.name[len("Area_"):]] = o
+    X.notes.append(f"short run on {path} (its village as exported then)")
+
+
 def finalize(X: Export) -> dict:
     args = X.args
     sc = bpy.context.scene
@@ -5677,19 +5736,7 @@ def finalize(X: Export) -> dict:
             raise RuntimeError(f"guard: {len(bad)} problems (first: {bad[0]})")
         log(f"guard: {len(mats)} materials pass, {len(room_mats)} room materials (unlit)")
     with X.step("export"):
-        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-        with gltf_samplers_uncached() as uncached:
-            if not uncached:
-                log("WARNING export: the glTF exporter's gather_sampler is not the cached one this script knows; "
-                    "a texture's sampler may vary from build to build")
-            bpy.ops.export_scene.gltf(
-                filepath=os.path.abspath(args.out), export_format="GLB", use_active_scene=True, use_renderable=True,
-                export_apply=False, export_gpu_instances=True, export_extras=True, export_yup=True,
-                export_image_format="WEBP", export_image_quality=80, export_lights=True,
-                export_import_convert_lighting_mode="COMPAT", export_animations=False, export_cameras=False,
-                export_vertex_color="MATERIAL", export_all_vertex_colors=False,
-                export_active_vertex_color_when_no_material=False, export_tangents=False, **DRACO)
-        log("exported", args.out, os.path.getsize(args.out))
+        write_glb(args.out)
     if getattr(args, "gates", None) and getattr(args, "gates_journey", None):
         with X.step("gates journey file"):
             import meshy_gates  # noqa: E402
@@ -6037,6 +6084,11 @@ def main() -> None:
                                                  "gates' surface side (meshy_gates.py); without it nothing changes")
     p.add_argument("--gates-journey", default=None, help="with --gates: also write the walker's file (collision, "
                                                          "spawns and portals, no Draco) for a controller journey")
+    p.add_argument("--cut", default=None, help="with --base-blend: write one GLB per village section from this cut "
+                                               "(walk_areas/village_cut.json) instead of the single file")
+    p.add_argument("--cut-out", default=os.path.join(BUILD, "village_cut"), help="the folder of the section files")
+    p.add_argument("--cut-sections", default="", help="comma-separated section ids (default: every section)")
+    p.add_argument("--cut-stills", action="store_true", help="with --cut: also render a look at each seam (Workbench)")
     a = p.parse_args(argv)
     if a.verify:
         verify(a.verify, a.report)
@@ -6044,26 +6096,16 @@ def main() -> None:
     if a.report is None:
         a.report = os.path.splitext(a.out)[0] + "_report.json"
     X = Export(a)
+    if a.cut:
+        # the village cut into section files (meshy_walk_cut.py); without --cut nothing here runs
+        if not a.base_blend:
+            raise SystemExit("--cut needs --base-blend: the sections are split from the export-ready blend")
+        import meshy_walk_cut  # noqa: E402
+        meshy_walk_cut.run(sys.modules[__name__], a)
+        return
     if a.base_blend:
         with X.step("base blend: load"):
-            bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a.base_blend), load_ui=False)
-            st = bpy.context.scene.get("wdi_walk_state")
-            if not st:
-                raise SystemExit(f"{a.base_blend}: no wdi_walk_state (save it with a v1.2 --keep-blend run)")
-            st = json.loads(st)
-            # v1.2b (contract check 2026-11-15: the short run wrote this state, 470,059 characters, into the GLB's
-            # scene extras): it is the blend's own, and leaves the scene before the export
-            del bpy.context.scene["wdi_walk_state"]
-            X.base_mode = True
-            for k in ("areas", "spawns", "portals", "lights", "notes", "collision", "cat"):
-                setattr(X, k, st.get(k) if st.get(k) is not None else getattr(X, k))
-            X.tex_fit = st.get("tex_fit")
-            X.near_meshes = set(st.get("near_meshes") or [])
-            X.base_state = dict(bakes=st.get("bakes"), steps=st.get("steps"))
-            for o in bpy.context.scene.objects:
-                if o.name.startswith("Area_") and not o.name.startswith("Area_room_") and o.parent is None:
-                    X.roots[o.name[len("Area_"):]] = o
-            X.notes.append(f"short run on {a.base_blend} (its village as exported then)")
+            open_base(X, a.base_blend)
         rep = finalize(X)
         log("WALK_EXPORT_DONE", rep["file"], rep["MB"], "MB")
         return

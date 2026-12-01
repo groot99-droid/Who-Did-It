@@ -291,8 +291,9 @@ Standard glTF 2.0 in a `.glb`, Y up, metres, as the exporter writes today.
 going down from the top of the collision mesh), and four rays at 0.25, 1, 2 and 2.95 m above that ground go outward;
 each must meet a wall 0.2 to 0.8 m from where it starts. Places within 0.3 m of a corner of the outline are left out:
 there a ray's start can lie inside the thickness of the next wall, and a gap that close to a corner is narrower than
-the walker. Real collision is Draco-compressed, so for real files the exporter's check in Blender has to do this; it
-is not written yet (section 11).
+the walker. Real collision is Draco-compressed: for the village's section files the exporter decodes it in Blender and
+writes the triangles beside each file (`<file>.collision.f32`, `tools/blender/meshy_walk_cut.py`), and both checkers
+run this rule on them with `--decoded-collision` (since 2026-11-29).
 
 - A section whose ground is not the whole rectangle (an oblique cut, a cut corner) has to write `wdi_walk_polygon`: the
   rule follows the outline, and without one it holds the walls to the rectangle. The test world has both: the variants
@@ -1064,9 +1065,10 @@ file's size and hash). These values come from the checker's journey through the 
   walls 4.5 m above it, and 10 % across the seam. (The scripted journey walks at one height and does not follow a
   slope across the seam; it is written for the unchanged test world.)
 - On real files the checkers cannot see inside Draco data. That spawns and portals stand on the ground, that a
-  seam's wall is closed and 3 m high, and that the rest of a village section's edge is closed, must be checked by the
-  exporter in Blender. That check is not written yet; the wall check and the closed-edge check of `walk_index.py`
-  (rays at heights counted from the ground under each ray) are the model for it.
+  seam's wall is closed and 3 m high, and that the rest of a village section's edge is closed, are checked on the
+  village's section files since 2026-11-29: the section writer (`tools/blender/meshy_walk_cut.py`) imports each file
+  it wrote in Blender, which decodes the Draco data, writes the collision's triangles beside it, and both checkers
+  run their own rules on them with `--decoded-collision`. The caves' builder does not write them yet.
 - **The caves** (version 1.1) were tried only on the test world, its variants and a few altered copies made by hand
   (not kept): box passages, uncompressed collision. No cave file exists, no cave was loaded in the viewer, and no
   cave's size, load time or frame time was measured. The cave figures of section 9 have no measurement behind them.

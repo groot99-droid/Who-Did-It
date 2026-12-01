@@ -10,6 +10,8 @@
 //          Draco-compressed are then also parsed by the real GLTFLoader and compared with the stand-in.
 // --walk-scenes  optional: the walk-only scenes (the caves, which the game does not have); by default walk_scenes.json
 //          beside this script.
+// --decoded-collision  optional: a folder of <file>.collision.f32, each Draco collision mesh decoded by the exporter in
+//          Blender (tools/blender/meshy_walk_cut.py); the rules that need triangles then run on real files too.
 //
 // How the viewer's TypeScript runs here: Node removes the types (node:module stripTypeScriptTypes). Node cannot
 // remove "constructor(private readonly x ...)", so that one form is first written out as "this.x = x" lines, and the
@@ -32,12 +34,15 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 // ------------------------------------------------------------------------------------------------ the command line
 const argv = process.argv.slice(2);
-const opts = { dir: null, src: null, three: null, json: null, walkScenes: null };
+const opts = { dir: null, src: null, three: null, json: null, walkScenes: null, decoded: null };
 for (let k = 0; k < argv.length; k++) {
   if (argv[k] === '--src') opts.src = argv[++k];
   else if (argv[k] === '--three') opts.three = argv[++k];
   else if (argv[k] === '--json') opts.json = argv[++k];
   else if (argv[k] === '--walk-scenes') opts.walkScenes = argv[++k];
+  // a folder of <file>.collision.f32: each Draco collision mesh decoded by the exporter in Blender (meshy_walk_cut.py;
+  // float32, 9 numbers a triangle, glTF axes), so that the rules needing triangles run on real files too
+  else if (argv[k] === '--decoded-collision') opts.decoded = argv[++k];
   else if (!argv[k].startsWith('--') && !opts.dir) opts.dir = argv[k];
 }
 const stop = (text) => {
@@ -870,7 +875,25 @@ for (const [id, L] of Object.entries(loaded)) {
         coll.userData.wdi_collision === true,
       `mesh ${cn.mesh !== undefined}, no transform ${!hasTransform(cn)}, no material ${prims.every((p) => p.material === undefined)}, no children ${coll.children.length === 0}, wdi_collision ${coll.userData.wdi_collision}`,
     );
-    if (cn.mesh !== undefined && !L.collDraco && g.bin) {
+    const decodedPath = opts.decoded && L.collDraco ? join(opts.decoded, `${A.file}.collision.f32`) : null;
+    if (decodedPath && existsSync(decodedPath)) {
+      const raw = readFileSync(decodedPath);
+      const f = new Float32Array(raw.buffer, raw.byteOffset, Math.floor(raw.length / 4));
+      const want = prims.reduce((n, p) => {
+        const a = j.accessors[p.indices ?? p.attributes.POSITION];
+        return n + Math.floor(a.count / 3);
+      }, 0);
+      if (
+        check(
+          `${id}.geometry_decoded`,
+          f.length === want * 9,
+          `${A.file}.collision.f32 holds ${f.length / 9} triangles, the file's collision ${want}`,
+        )
+      ) {
+        L.triangles = [];
+        for (let k = 0; k + 8 < f.length; k += 9) L.triangles.push(Array.from(f.subarray(k, k + 9)));
+      }
+    } else if (cn.mesh !== undefined && !L.collDraco && g.bin) {
       try {
         L.triangles = collisionTriangles(g, cn);
       } catch (e) {
