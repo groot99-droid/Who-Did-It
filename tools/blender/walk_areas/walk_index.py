@@ -442,6 +442,28 @@ def ray_first_hit(tris, o, d, tmax):
     return best
 
 
+# --decoded-collision: a folder that holds, for a Draco-compressed collision mesh, its triangles decoded by the exporter
+# in Blender (meshy_walk_cut.py writes `<file>.collision.f32` beside each section file: float32, 9 numbers a triangle,
+# glTF axes). With it the rules that need triangles (standing on the ground, the closed edge, the seam walls) run on
+# real files too. The decoded triangles are held to the file: their count must equal the file's own.
+DECODED = dict(dir=None)
+
+
+def decoded_triangles(folder, base, c):
+    path = os.path.join(folder, base + ".collision.f32")
+    if not os.path.isfile(path):
+        return None
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    n = len(raw) // 36
+    if n * 36 != len(raw) or n != c["tris"]:
+        c["decoded_mismatch"] = "%s holds %d triangles, the file's collision %d" % (os.path.basename(path), n, c["tris"])
+        return None
+    vals = struct.unpack("<%df" % (9 * n), raw)
+    c["decoded"] = os.path.basename(path)
+    return [vals[k:k + 9] for k in range(0, 9 * n, 9)]
+
+
 class TriGrid:
     """The triangles of a collision mesh sorted into 4 m cells of the ground plan (x, z), so that a ray tests only the
     triangles near it. It changes how long a rule takes, never what it finds: the closed-edge rule casts thousands of
@@ -702,6 +724,8 @@ class AreaFile:
                     c["hi"] = pa["max"] if c["hi"] is None else [max(a, b) for a, b in zip(c["hi"], pa["max"])]
             if not c["draco"] and self.bin is not None:
                 c["triangles"] = self._triangles(n["mesh"])
+            elif c["draco"] and DECODED["dir"]:
+                c["triangles"] = decoded_triangles(DECODED["dir"], self.base, c)
         self.coll = c
 
     def _accessor(self, idx):
@@ -1020,6 +1044,10 @@ def check_file(a, R, known_scenes, walk):
         R.check(i + ".stand_on_ground", not off, "%d spawns and portals stand 0 to 0.10 m above the collision floor" % len(a.spawns + a.portals) if not off else "off the ground: " + ", ".join(off))
         if a.kind == "section":
             check_edge(a, R)
+        if a.coll.get("decoded"):
+            R.note(i + ".geometry_decoded", "the collision mesh is Draco-compressed; its triangles were read from %s, decoded by the exporter in Blender" % a.coll["decoded"])
+    elif a.coll and a.coll.get("decoded_mismatch"):
+        R.check(i + ".geometry_decoded", False, a.coll["decoded_mismatch"])
     elif a.coll and a.coll["draco"]:
         R.note(i + ".geometry_not_checked", "the collision mesh is Draco-compressed: standing on the ground, the closed edge of a section and seam walls are not checked here (the exporter's Blender checks do that)")
     # a cave is not held to the closed-edge rule here: its first surface from the top is its roof, not its floor. That a
@@ -1857,7 +1885,10 @@ def main(argv=None):
     ap.add_argument("--strict-targets", action="store_true", help="count a file over a planning target as a failure")
     ap.add_argument("--json", help="also write the results as JSON here")
     ap.add_argument("--quiet", action="store_true", help="print only what is not a PASS")
+    ap.add_argument("--decoded-collision", help="a folder of <file>.collision.f32: the Draco collision of each file decoded "
+                                                "by the exporter in Blender, so that the rules needing triangles run on it")
     args = ap.parse_args(argv)
+    DECODED["dir"] = args.decoded_collision
 
     folder, paths = None, []
     for item in args.inputs:
