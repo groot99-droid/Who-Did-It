@@ -305,7 +305,9 @@ export async function standardParty(
   advance(party, STANDARD_START_TICK - lobbyTicks);
   const words = SEED_SETS[set];
   // Every stream a day of play can draw from, so two runs of a set are the same day (the node pool and the creatures
-  // are drawn from `nodes` and `mobs`; the rest keep crypto words).
+  // are drawn from `nodes` and `mobs`). The round-8 and round-10 streams are fixed too: a recorded day of S1 draws
+  // `homes`, `townsfolk`, `talk`, `barks`, `tasks`, `purse`, `hitman` and `hardship`, and with crypto words there a
+  // CI run of `npcTells` E1 once met an NPC that crossed 451 ticks after entering (T6) that no local run met.
   fixSeeds(party.room, {
     deal: words,
     npcTiming: words,
@@ -317,6 +319,15 @@ export async function standardParty(
     contract: words,
     vendetta: words,
     events: words,
+    npcNames: words,
+    homes: words,
+    townsfolk: words,
+    talk: words,
+    barks: words,
+    tasks: words,
+    purse: words,
+    hitman: words,
+    hardship: words,
   });
   for (const id of npcIdsOf(set)) addNpcSeat(party.room, party.room.seeds.get('npcNames'), id);
   party.room.lobbyCommands.push({ sessionId: party.humans[0]!.id } as Client, C2S.lobbyStart, {});
