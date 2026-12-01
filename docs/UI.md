@@ -2383,7 +2383,7 @@ last word (`minigameEnd`), which the status line shows for a moment before the d
 | `minigame.bell.act` | Pull | its control |
 | `minigame.safe.hint` | Turn the {station} and feel each {piece} set. | the safe's board |
 | `minigame.safe.act` | Turn the dial | its control |
-| `minigame.cipher.hint` | Find the shift and send the word in clear, {piece} by {piece}. | the cipher's board |
+| `minigame.cipher.hint` | Turn the wheels until the pencilled {piece} shows and the word reads true, then send it in clear. | the cipher's board |
 | `minigame.cipher.act` | Send in clear | its control |
 
 ### 14.62 The Medium's rite (story R7)

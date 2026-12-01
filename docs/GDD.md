@@ -1904,7 +1904,7 @@ what each kind's builder builds on.
 | `measure` | Pour each dose to its mark | `doses` 3, `ratePerS` 0.3, `toleranceFrac` 0.05, `weights` 1, 2, 5 and 10, `timeLimitS` 40 |
 | `bell` | Pull on the swing | `pulls` 6, `periodS` 2, `bandFrac` 0.2, a pull under `weakBelow` 0.4 is weak, `maxWeak` 1, `timeLimitS` 40 |
 | `safe` | Turn the dial, feel each wheel | `wheels` 3 on `numbers` 40, `toleranceTicks` 1, `feelTicks` 2, `minTurnS` 0.3, `maxAttempts` 60, `timeLimitS` 60 |
-| `cipher` | A telegraph word under a shift (autumn 1931: there are no computers) | `wordLen` 5, `shiftMax` 25, `hints` 1, `maxGuesses` 6, the `words` list, `timeLimitS` 90 |
+| `cipher` | A telegraph word in cipher (autumn 1931: there are no computers): each letter went under one of 1 to 3 numbered wheels, more by difficulty, every wheel with its own shift. Turn the wheels and send the word in clear; a pencilled letter (the crib) fixes one wheel, and a wrong send lights the letters that came through right | `wordLen` 5, `shiftMax` 25, `hints` 1 (the crib), `maxGuesses` 6 (the sends), the `words` list (no word names or hints at a role), `timeLimitS` 90 |
 
 **The well** (the owner's design, A200; `stations.md` 4). At the well's bucket on the square a seat drops a coin and a
 needle settles on one of five bands. The coin costs `well.priceDay1` (1) Scrip for the seat's first drop of the match

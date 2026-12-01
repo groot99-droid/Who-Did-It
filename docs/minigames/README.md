@@ -123,7 +123,9 @@ table). They are not yours to edit.
 - **In a browser, no server:** `pnpm --filter @wdi/client dev`, then `/Who-Did-It/?mock=1&minigame=<kind>`; start the
   party as the e2e does. The board opens at once and the hook judges the answer in place: the layer's root gets
   `data-minigame="ok"` or `"wrong"` (`"step"` for a served kind's step), and a served kind is answered by its own
-  `outcome`, as the server would.
+  `outcome`, as the server would. Under the same flag, and only there, `window.__wdiMinigame.solve()` answers the
+  open board with your `solve(solution)` record (a served kind's moves one at a time through `outcome`): the specs
+  finish every board with it, so your `solve` must stay a right record whose every prefix `outcome` reads.
 - **Unit tests:** `pnpm --filter @wdi/shared test` and `pnpm --filter @wdi/client test` (or `npx vitest run <file>`
   in the package). Both contract tests must stay green untouched.
 - **The server path** is covered for every row by `apps/server/test/stations.test.ts`, which answers a board with

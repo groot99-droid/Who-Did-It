@@ -10,6 +10,7 @@ import {
   checkMinigame,
   isServedKind,
   isStationKind,
+  solveStation,
   stationOutcome,
   type MinigameBases,
 } from '@wdi/shared/rules';
@@ -148,6 +149,16 @@ export function blockedBy(t: Target | null, hasTool: (item: string) => boolean):
   const tool = RES[t.resource]?.tool;
   return tool && !hasTool(tool) ? tool : null;
 }
+
+/**
+ * `window.__wdiMinigame`, set only by a `?minigame=<kind>` run (the dev hook below) for the specs: `solve()` answers
+ * the open board with the rule module's own `solve(solution)` record and says whether there was a board to answer.
+ */
+export interface DevMinigameHook {
+  solve(): boolean;
+}
+const devHook = (): { __wdiMinigame?: DevMinigameHook } =>
+  window as unknown as { __wdiMinigame?: DevMinigameHook };
 
 /** The board a `?minigame=<kind>` run opens (a dev flag, like the server's `minigameStart` without a server). */
 export function devBoard(kind: MinigameKind, seed = 7) {
@@ -337,7 +348,10 @@ class Layer implements M5bLayer {
     return b;
   }
 
-  /** `?minigame=<kind>`: opens that kind's board at once and judges the answer in place (a demo and test hook). */
+  /**
+   * `?minigame=<kind>`: opens that kind's board at once and judges the answer in place (a demo and test hook);
+   * `window.__wdiMinigame` (`DevMinigameHook`) exists only on such a run.
+   */
   private devMinigame(): void {
     const kind = new URLSearchParams(location.search).get('minigame') as MinigameKind | null;
     if (!kind || !Object.hasOwn(MINIGAMES, kind)) return;
@@ -355,6 +369,27 @@ class Layer implements M5bLayer {
       this.root.dataset.minigame = ok ? 'ok' : 'wrong';
       this.feed.minigameResult(taskId, answer);
     };
+    // The specs' way to the end of a board whatever its widget asks of a hand (e2e/stations.spec.ts): the rule's own
+    // right record, judged by the same `verdict` as a played one. A served kind's record is read move by move, as
+    // the server reads it, and the board closes on the last word; a skill board is answered once and closed.
+    const hook: DevMinigameHook = {
+      solve: () => {
+        if (this.gone || !isStationKind(kind) || this.modal?.taskId !== board.taskId) return false;
+        const record = solveStation(kind, board.puzzle.solution);
+        if (!isServedKind(kind)) {
+          verdict(board.taskId, record);
+          this.modal?.close();
+          return true;
+        }
+        const moves = (record as { moves?: number[] } | null)?.moves ?? [];
+        for (let n = 1; n <= moves.length; n++) verdict(board.taskId, { moves: moves.slice(0, n) });
+        return moves.length > 0;
+      },
+    };
+    devHook().__wdiMinigame = hook;
+    this.offs.push(() => {
+      if (devHook().__wdiMinigame === hook) delete devHook().__wdiMinigame;
+    });
     window.setTimeout(() => {
       if (!this.gone)
         this.openGame(board.taskId, kind, board.puzzle.public, board.assistS, verdict, board.title);

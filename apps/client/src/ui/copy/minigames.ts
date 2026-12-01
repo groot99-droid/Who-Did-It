@@ -58,7 +58,8 @@ export const MINIGAME_COPY = {
   'minigame.bell.act': 'Pull',
   'minigame.safe.hint': 'Turn the {station} and feel each {piece} set.',
   'minigame.safe.act': 'Turn the dial',
-  'minigame.cipher.hint': 'Find the shift and send the word in clear, {piece} by {piece}.',
+  'minigame.cipher.hint':
+    'Turn the wheels until the pencilled {piece} shows and the word reads true, then send it in clear.',
   'minigame.cipher.act': 'Send in clear',
 } as const;
 
