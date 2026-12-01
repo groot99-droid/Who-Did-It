@@ -98,7 +98,20 @@ TREE_TRIS, TREE_FAR_TRIS, TREE_FAR_M = 2500, 600, 6.0
 MODEL_TRIS, MODEL_SMALL_TRIS, OTHER_TRIS = 16000, 6000, 6000
 TEX_PX = 1024
 ALBEDO_TEXEL_M = 0.02
+BAKE_MARGIN = 16            # texels the bake extends each island by (4 left the gaps to the mip levels)
 SHELL_NAMES = ("HM_Ground", "HM_Rock")       # a cave's shell (the name, or the name and a suffix)
+# A cave place's other pieces baked like its shell (albedo map, light in the vertices, unlit): the sea door's frozen
+# lake and far shore, which the viewer otherwise lit with the cave's few lamps alone (owner, 2026-12-01: the arch's
+# view onto the ice was black).
+SHELL_EXTRA = {"sea_exit": ("HM_Mere", "HM_Water_pools", "HM_FarShore", "HM_LakeDrifts", "HM_LakeRidge")}
+# The look's moon (HM_Moon, a sun, set by meshy_village_look.apply_moon) takes part in these places' bakes; it is
+# never written to the file (a GLB's sun would light the cave's models through the rock).
+MOON_BAKE = {"sea_exit"}
+# The ambient floor added to a cave place's baked light (linear, before the viewer's exposure), cool like moonlight
+# off snow: where no lamp reaches, most of the shell baked to 0 and an 8-bit vertex colour cannot hold less than 1/255,
+# so the rock read as a void (owner, 2026-12-01).
+WALK_FILL = {"cave_entry": 0.08, "cave_gallery": 0.08, "sea_exit": 0.08}
+FILL_TINT = (0.90, 0.97, 1.10)   # the viewer cools dim baked light itself (lantern.ts fill.cool)
 FLOOR_NAMES = ("HM_Ground", "HM_Mere", "HM_GalleryBoards")
 FLOOR_PREFIX = ("HM_Water",)
 NOT_DRAWN_PREFIX = ("HM_Section", "HM_Cut", "HM_CaveHull", "HM_StillCam")
@@ -378,6 +391,22 @@ def planar_uv(o, layer: str, rect) -> None:
     uv.data.foreach_set("uv", np.stack([u, v], axis=1).ravel())
 
 
+def fill_unbaked(img) -> float:
+    """The texels no island covers (left black by the bake's clear) set to the mean of the baked ones; returns their
+    share. Black between the islands bled into them in the viewer's smaller mip levels, so far rock drew as black
+    patches with the islands' edges (owner, 2026-12-01: the sea door's vault)."""
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
+    empty = px[:, :3].max(axis=1) <= 0.0
+    share = float(empty.mean())
+    if 0.0 < share < 1.0:
+        px[empty, :3] = px[~empty, :3].mean(axis=0)
+        img.pixels.foreach_set(px.ravel())
+    return share
+
+
 def bake_object(o, img, uv: str, mats, light: bool, samples: int) -> float:
     """Cycles: bake `mats` of `o` into `img` on its UV set `uv`: the albedo, or with `light` the diffuse light
     (direct, indirect, colour)."""
@@ -398,7 +427,8 @@ def bake_object(o, img, uv: str, mats, light: bool, samples: int) -> float:
     vl.objects.active = o
     o.select_set(True)
     bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT", "COLOR"} if light else {"COLOR"},
-                        margin=4, margin_type="EXTEND", uv_layer=uv, use_clear=True, target="IMAGE_TEXTURES")
+                        margin=BAKE_MARGIN, margin_type="EXTEND", uv_layer=uv, use_clear=True, target="IMAGE_TEXTURES")
+    fill_unbaked(img)
     img.pack()
     return time.time() - t
 
@@ -421,6 +451,28 @@ def bake_vertex_light(o, mats, samples: int) -> float:
     o.select_set(True)
     bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, target="VERTEX_COLORS", use_clear=True)
     return time.time() - t
+
+
+def q_moon_on(look: dict) -> bool:
+    return bool(look.get("moon", {}).get("on", True))
+
+
+def add_fill(o, fill: float) -> tuple[float, float]:
+    """Add the ambient floor `fill` (luminance, FILL_TINT's hue) to `o`'s WalkLight; returns the share of corners
+    below 1/255 before and after."""
+    attr = o.data.color_attributes["WalkLight"]
+    n = len(attr.data)
+    c = np.empty(n * 4, dtype=np.float32)
+    attr.data.foreach_get("color", c)
+    c = c.reshape(-1, 4)
+    lum = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    tint = np.array(FILL_TINT, dtype=np.float32)
+    tint /= float(tint @ lum)
+    dark0 = float(((c[:, :3] @ lum) < 1.0 / 255.0).mean()) if n else 0.0
+    c[:, :3] += fill * tint
+    attr.data.foreach_set("color", c.ravel())
+    dark1 = float(((c[:, :3] @ lum) < 1.0 / 255.0).mean()) if n else 0.0
+    return dark0, dark1
 
 
 # ================================================================ the run
@@ -457,6 +509,8 @@ class Wild:
         lk.apply_ground(self.sc, q["snow"])
         lk.apply_water(self.sc, q["water"])
         lk.apply_roof_snow(self.sc, q["snow"])
+        if self.scene_id in MOON_BAKE:
+            lk.apply_moon(self.sc, q["moon"])
         for m in bpy.data.materials:
             if m.node_tree is not None and "P_cut_z" in m.node_tree.nodes:
                 m.node_tree.nodes["P_cut_z"].outputs[0].default_value = 1.0e4
@@ -474,6 +528,8 @@ class Wild:
         for o in sc.objects:
             if o.type != "LIGHT":
                 continue
+            if o.name == "HM_Moon" and self.scene_id in MOON_BAKE and q_moon_on(self.look):
+                continue        # in the bakes, not in the file (hierarchy() keeps only self.lights)
             tagged = bool(o.get("wdi_light"))
             if not tagged or o.hide_render or o.data.type == "SUN" or o.data.energy <= 0:
                 o.hide_render = True    # a still's own light (the cutaway's fill and moon) is in no bake and no file
@@ -563,8 +619,11 @@ class Wild:
         n_bakes, bake_s, light_s = 0, 0.0, 0.0
         if self.cave and not self.a.no_bake:
             # the shell's light first, while every material still is the build's own
+            shell = SHELL_NAMES + SHELL_EXTRA.get(self.scene_id, ())
+            fill = WALK_FILL.get(self.scene_id, 0.0)
+            fills = {}
             for o in self.objs:
-                if not o.name.startswith(SHELL_NAMES):
+                if not o.name.startswith(shell):
                     continue
                 if o.data.users > 1:
                     o.data = o.data.copy()
@@ -580,7 +639,10 @@ class Wild:
                 # to the baked light: apps/walk lantern.ts)
                 bake_s += bake_object(o, img, "WalkBake", mats, False, 4)
                 light_s += bake_vertex_light(o, mats, self.a.bake_samples)
-                nm = baked_material(f"WL_{o.name}", img, "WalkBake", unlit=True, light_attr="WalkLight")
+                if fill > 0.0:
+                    d0, d1 = add_fill(o, fill)
+                    fills[o.name] = dict(dark_before=round(d0, 4), dark_after=round(d1, 4))
+                nm =baked_material(f"WL_{o.name}", img, "WalkBake", unlit=True, light_attr="WalkLight")
                 me.materials.clear()
                 me.materials.append(nm)
                 for uvl in [u.name for u in me.uv_layers if u.name != "WalkBake"]:
@@ -588,6 +650,8 @@ class Wild:
                 o["wdi_shell_baked"] = True
                 n_bakes += 1
                 log(f"shell light bake {o.name}: {px} px, {light_s:.0f}s so far")
+            self.rep["fill"] = dict(luminance=fill, tint=list(FILL_TINT), objects=fills,
+                                    moon_in_bake=self.scene_id in MOON_BAKE and q_moon_on(self.look))
         for mname, users in by_mesh.items():
             o = users[0]
             if o.get("wdi_shell_baked"):

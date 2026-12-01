@@ -41,6 +41,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1698,8 +1699,9 @@ def water_grey(Lw: np.ndarray) -> np.ndarray:
 
 
 def water_colour(Lw: np.ndarray, look: dict, E: float, k: float) -> tuple:
-    """COLOR_0 for water (no texture: the colour is the light's grey (water_grey) times WATER, times k as the rock's
-    is), its display held at or over the ink floor; returns (rows, report)."""
+    """The water's light for COLOR_0 (the light's grey (water_grey) times k, as the rock's is; WATER itself is the
+    material's texture, water_image), its display held at or over the ink floor; returns (rows, report). The rows
+    are not yet scaled under 1: water_objects does that for the section's water together."""
     R = _rb()
     alb = np.tile(hex_lin(WATER), (len(Lw), 1))
     ink_t = (float(R.lum(np.array(INK, float))) + float(look["ink_lift"]["margin_luma"])) / 255.0
@@ -1714,7 +1716,7 @@ def water_colour(Lw: np.ndarray, look: dict, E: float, k: float) -> tuple:
     hot = want < d - 1e-6
     if hot.any():
         L2[hot] *= R.solve_display(E * alb[hot] * L2[hot], want[hot], lo=1e-4, hi=1.0, iters=40)[:, None]
-    c0, _f, _n = unit_colour(L2 * k * alb)
+    c0 = L2 * k
     disp = R.agx(E * alb * L2)
     rep = {"vertices": int(len(c0)), "display_luma": {f"p{q}": round(float(np.percentile(R.lum(disp), q)), 4)
                                                       for q in (5, 50, 95)} if len(c0) else {},
@@ -1723,22 +1725,22 @@ def water_colour(Lw: np.ndarray, look: dict, E: float, k: float) -> tuple:
     return c0, rep
 
 
-def water_tree(m) -> None:
-    """The water's export tree: an emission of its COLOR_0 alone (no texture), the unlit shape the glTF exporter
-    writes as KHR_materials_unlit (as the grille's iron)."""
-    nt = m.node_tree
-    nt.nodes.clear()
-    o_ = nt.nodes.new("ShaderNodeOutputMaterial")
-    em = nt.nodes.new("ShaderNodeEmission")
-    lp = nt.nodes.new("ShaderNodeLightPath")
-    mx = nt.nodes.new("ShaderNodeMixShader")
-    vc = nt.nodes.new("ShaderNodeVertexColor")
-    vc.layer_name = ATTR
-    nt.links.new(vc.outputs["Color"], em.inputs["Color"])
-    nt.links.new(lp.outputs["Is Camera Ray"], mx.inputs[0])
-    nt.links.new(nt.nodes.new("ShaderNodeBsdfTransparent").outputs[0], mx.inputs[1])
-    nt.links.new(em.outputs[0], mx.inputs[2])
-    nt.links.new(mx.outputs[0], o_.inputs["Surface"])
+def water_image(lin) -> "bpy.types.Image":
+    """A 4 x 4 texture of one linear colour (sRGB, packed): the water's albedo for the unlit export tree. With no
+    texture the water's base colour was white, and the viewer's lantern, which lights the base colour (apps/walk
+    lantern.ts), drew a lit stream as a pale beige slab (owner, 2026-12-01: the Drowned Reach)."""
+    lin = np.clip(np.asarray(lin, np.float64), 0.0, 1.0)
+    srgb = np.where(lin <= 0.0031308, 12.92 * lin, 1.055 * np.power(lin, 1 / 2.4) - 0.055)
+    img = bpy.data.images.new("cave_water_albedo", 4, 4, alpha=False)
+    img.colorspace_settings.name = "sRGB"
+    rgba = np.ones((16, 4), np.float32)
+    rgba[:, :3] = srgb
+    img.pixels.foreach_set(rgba.ravel())
+    img.filepath_raw = os.path.join(tempfile.mkdtemp(prefix="wdi_water_"), "cave_water_albedo.png")
+    img.file_format = "PNG"
+    img.save()
+    img.pack()
+    return img
 
 
 def water_objects(sec, look: dict, E: float, k: float, objs: list) -> tuple:
@@ -1762,19 +1764,30 @@ def water_objects(sec, look: dict, E: float, k: float, objs: list) -> tuple:
         m.use_nodes = True
         MATS["cave_water"] = {"mat": m, "scan": "water", "kind": "water"}
     mat = MATS["cave_water"]["mat"]
-    obs, rep = [], {}
+    obs, rep, rows = [], {}, []
     for s in surf:
-        ob = mesh_object(f"um_{sec.key}_water_{s['id']}", s["V"], s["F"], "cave", mats=[mat])
+        # one UV at the texture's corner for every corner: the albedo texture is one colour
+        ob = mesh_object(f"um_{sec.key}_water_{s['id']}", s["V"], s["F"], "cave", mats=[mat],
+                         uvs=np.full((len(s["F"]) * 3, 2), 0.5, np.float32))
         c0, r = water_colour(water_light(s["V"], P, L), look, E, k)
-        me = ob.data
-        a = me.color_attributes.new(ATTR, "FLOAT_COLOR", "POINT")
-        rgba = np.ones((len(me.vertices), 4), np.float32)
-        rgba[:, :3] = c0
-        a.data.foreach_set("color", rgba.ravel())
+        rows.append(c0)
         area = float(np.abs(np.cross(s["V"][s["F"][:, 1]] - s["V"][s["F"][:, 0]],
                                      s["V"][s["F"][:, 2]] - s["V"][s["F"][:, 0]])[:, 2]).sum() * 0.5)
         rep[s["id"]] = dict(r, kind=s["kind"], triangles=int(len(s["F"])), area_m2=round(area, 1))
         obs.append(ob)
+    # The light goes in COLOR_0 (clipped at 1 by the export) and WATER in the texture: where the light passes 1 the
+    # texture takes the excess (s), so texture x COLOR_0 is the light times WATER as before, s at most 1 / WATER.
+    alb = hex_lin(WATER)
+    top = max([float(c.max()) for c in rows if len(c)] or [1.0])
+    scale = float(min(max(1.0, top), 1.0 / float(alb.max())))
+    for ob, c0 in zip(obs, rows):
+        me = ob.data
+        a = me.color_attributes.new(ATTR, "FLOAT_COLOR", "POINT")
+        rgba = np.ones((len(me.vertices), 4), np.float32)
+        rgba[:, :3], _f, _n = unit_colour(c0 / scale)
+        a.data.foreach_set("color", rgba.ravel())
+    MATS["cave_water"]["image"] = water_image(alb * scale)
+    rep["_texture"] = dict(albedo_scale=round(scale, 4), light_max=round(top, 4))
     return obs, rep
 
 
@@ -3209,7 +3222,7 @@ def to_export(objs: list, look: dict) -> None:
         elif md["kind"] == "emit_raw":
             unlit_tree(m, image=None, colour=np.minimum(md["colour"], 1.0))
         elif md["kind"] == "water":
-            water_tree(m)
+            unlit_tree(m, image=md["image"], vertex=True)
     for o in objs:
         me = o.data
         if TINT_ATTR in me.color_attributes:
