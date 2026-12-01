@@ -10,8 +10,8 @@ export const DEFAULT_GLB_URL: string | null = WALK_GLB_FILE
   : null;
 
 /** The index a build opens when the address names no world (docs/walk-areas.md, section 2): `VITE_WALK_INDEX`, a
- * `walk-index.json` beside the page or a full address. It wins over `DEFAULT_GLB_URL`; `?glb=` wins over both. No
- * deploy sets it yet, so it is null in every build today. */
+ * `walk-index.json` beside the page or a full address. It wins over `DEFAULT_GLB_URL`; `?glb=` wins over both. The
+ * Pages deploy sets it to `walk-index.json` when the `walk-areas` release holds one; otherwise it is null. */
 const WALK_INDEX_FILE: string | undefined = import.meta.env.VITE_WALK_INDEX;
 export const DEFAULT_INDEX_URL: string | null = WALK_INDEX_FILE
   ? /^[a-z]+:/i.test(WALK_INDEX_FILE)

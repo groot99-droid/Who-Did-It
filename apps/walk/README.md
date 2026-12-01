@@ -13,7 +13,7 @@ pnpm --filter @wdi/walk fixture    # rebuild test/fixtures/walk-fixture.gltf, wa
 ## Opening a world
 
 In this order: `?glb=<url>`; a `.glb` (or `.gltf`) dropped on the page; `?index=<url>` (a world in many files,
-below); then `DEFAULT_INDEX_URL` (`VITE_WALK_INDEX`; no deploy sets it yet), then `DEFAULT_GLB_URL` in `src/config.ts`,
+below); then `DEFAULT_INDEX_URL` (`VITE_WALK_INDEX`; the Pages deploy sets it when the `walk-areas` release holds a `walk-index.json`), then `DEFAULT_GLB_URL` in `src/config.ts`,
 which the Pages deploy points at `/Who-Did-It/walk/hollowmere_walk.glb` (below), and which is null in any other build.
 `?glb=` wins over `?index=`, and opens one file exactly as before. `?spawn=<id>` starts at `Spawn_<id>`; `?debug`
 shows the FPS readout, the position and the collision source, and exposes `window.__walk` for the e2e spec. Draco,
@@ -69,7 +69,7 @@ files from another origin then).
 headless Chrome with software WebGL on a laptop (measured on 2026-11-21; no phone was measured). Nothing is fetched
 ahead, and the area just left is not kept. With `?cross=reload` a desktop loses the pointer lock at each crossing (a
 click takes it back) and a game pad may need a press before the new page sees it. Lights do not cross a seam: each
-file holds its own. The deploy fetches one file today; hosting an index is not set up.
+file holds its own. The Pages deploy downloads every `walk-*` asset of the release tagged `walk-areas` into the walk's folder and opens its `walk-index.json` by default; without that release it serves the single village file as before.
 
 ## Hosting the GLB
 
