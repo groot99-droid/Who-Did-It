@@ -268,7 +268,7 @@ export function generate(difficulty: number, rng: Rng, b: DiceBases): KindBoard<
     throw new Error('dice: the table is too big to tabulate');
   const hard = extraSteps(difficulty);
   const rules = {
-    houseExtra: 1,
+    houseExtra: b.houseExtra,
     houseTakesTies: hard >= 1,
     bigTopOnly: hard >= 2,
     payoutWin: b.payoutWin,

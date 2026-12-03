@@ -13,6 +13,8 @@ export interface StationRow {
   kind: string;
   name: string;
   assistS: number;
+  /** One round: a lost board closes and the row's `miss` lands; otherwise a lost board is dealt again. */
+  oneRound?: boolean;
   skin: { station: string; pieces: string[] };
 }
 

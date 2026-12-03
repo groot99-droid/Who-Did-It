@@ -25,6 +25,8 @@ export interface BellPublic {
   maxWeak: number;
   /** A held pull (a key, the button) draws the whole rope in this many seconds. */
   pullS: number;
+  /** The time one swing takes, before the board's unevenness: what the rope's rise and the bell's lean are drawn by. */
+  periodS: number;
   timeLimitS: number;
 }
 /** What the server keeps and `check` judges against: the board itself. */
@@ -47,18 +49,11 @@ export interface BellReading {
   weak: number;
 }
 
-/** Each level of difficulty above 1 makes the swing this much less even (a share of the period, either way). */
-const SPREAD_PER_LEVEL = 0.06;
-/** Each level above 1 takes this share off the moment a grab may land in. */
-const NARROW_PER_LEVEL = 0.1;
-/** A held pull draws the whole rope in this share of the period. */
-const PULL_FRAC = 0.25;
-
 const ms = (t: number): number => Math.round(t * 1000) / 1000;
 
 export function generate(difficulty: number, rng: Rng, b: BellBases): KindBoard<BellPublic, BellSolution> {
   const level = Math.max(1, Math.min(5, difficulty));
-  const spread = SPREAD_PER_LEVEL * (level - 1);
+  const spread = b.spreadPerLevel * (level - 1);
   const tops: number[] = [];
   // The first rise comes after most of a swing, so the ringer sees the rope travel before the first grab.
   let t = b.periodS * (0.75 + 0.5 * rng());
@@ -69,10 +64,11 @@ export function generate(difficulty: number, rng: Rng, b: BellBases): KindBoard<
   const pub: BellPublic = {
     strokes: b.pulls + extraSteps(level),
     tops,
-    bandS: ms(b.bandFrac * b.periodS * (1 - NARROW_PER_LEVEL * (level - 1))),
+    bandS: ms(b.bandFrac * b.periodS * (1 - b.narrowPerLevel * (level - 1))),
     weakBelow: b.weakBelow,
     maxWeak: b.maxWeak,
-    pullS: ms(b.periodS * PULL_FRAC),
+    pullS: ms(b.periodS * b.pullFrac),
+    periodS: b.periodS,
     timeLimitS: b.timeLimitS,
   };
   return { public: pub, solution: { ...pub, tops: [...tops] } };

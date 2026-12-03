@@ -5,7 +5,17 @@
 // One control plays the whole game: hold it to swing and let go to cast at the shoal, press it when the float goes
 // under, then press to reel while the tension stands in the band, let the fish run, and never let the line go slack.
 // The record is the time of every press and letting go; the server replays it (`rules/minigames/fishing.ts`).
-import type { FishingAnswer, FishingPublic } from '@wdi/shared/rules';
+import {
+  MAX_LIST,
+  fishingAct,
+  fishingAdvance,
+  fishingPower,
+  fishingRunning,
+  fishingStart,
+  type FishingAnswer,
+  type FishingPublic,
+  type FishingState,
+} from '@wdi/shared/rules';
 import { fill } from '../../ui/copy';
 import { MINIGAME_COPY as C } from '../../ui/copy/minigames';
 import { h } from '../../ui/dom';
@@ -14,148 +24,17 @@ import type { MiniGameFactory } from './registry';
 import { DEFAULT_SKINS } from './skin';
 import { ART_H, ART_W, box, COLORS, createStage, loop, type Rect } from './draw';
 
-// The lines the board says. They are the widget's own until the coordinator moves them into `ui/copy/minigames.ts`.
-const LINES = {
-  idle: 'Hold to swing. Let go to cast at the ripples. {left} left.',
-  swing: 'Let go over the ripples.',
-  wait: 'Watch the {piece}...',
-  bite: 'It is under. Strike!',
-  dead: 'Dead {station}. Press to pull the line in.',
-  early: 'Too soon: it is gone. Cast again. {left} left.',
-  missed: 'It took the bait and went. Cast again. {left} left.',
-  reel: 'Reel! {good} of {turns}.',
-  run: 'It runs. Let it. {good} of {turns}.',
-  tight: 'Too tight. Wait. {good} of {turns}.',
-  slack: 'Going slack. Reel it up. {good} of {turns}.',
-  landed: 'Landed.',
-  snapped: 'The line snaps.',
-  slipped: 'The line went slack. It is off.',
-  spent: 'No bait left.',
-  late: 'The light has gone.',
-} as const;
+/** The lines the board says, off the deck (`ui/copy/minigames.ts`, `minigame.fishing.<name>`). */
+const say = (name: string): string => (C as Record<string, string>)[`minigame.fishing.${name}`] ?? '';
 
-type Phase = 'idle' | 'swing' | 'wait' | 'reel';
-type Outcome = 'play' | 'landed' | 'snapped' | 'slipped' | 'spent' | 'late';
-type Last = 'none' | 'swing' | 'cast' | 'dead' | 'early' | 'missed' | 'hook' | 'turn' | 'idle-turn';
+/** Where the play stands: the rule's own state (`FishingState`). */
+export type FishingView = FishingState;
 
-/** Where the play stands; the same fields the rule's replay keeps. */
-export interface FishingView {
-  phase: Phase;
-  outcome: Outcome;
-  at: number;
-  cast: number;
-  swingT: number;
-  castT: number;
-  power: number;
-  inShoal: boolean;
-  hookT: number;
-  tension: number;
-  good: number;
-  last: Last;
-}
-
-/** A press this soon after the fish has gone is the strike that missed, not the next swing (the rule's own grace). */
-const GRACE_S = 0.5;
 /** A lost board holds this long before it reports, so the line can be read. */
 const LOST_HOLD_MS = 900;
-/** The longest record the rule reads (`MAX_LIST`). */
-const MAX_ACTS = 400;
-const inBand = (x: number, start: number, frac: number): boolean => x >= start && x <= start + frac;
 
-/** The cast's power `s` seconds into the swing: up to 1 and back, once per period. */
-export function castPower(s: number, periodS: number): number {
-  const x = (((s / periodS) % 1) + 1) % 1;
-  return x < 0.5 ? x * 2 : 2 - x * 2;
-}
-
-// The replay below repeats `rules/minigames/fishing.ts` step for step, in the same arithmetic, as the lock-pick's
-// model repeats its rule: `@wdi/shared/rules` hands the widgets the kind's types only. `fishing.test.ts` plays
-// boards through both and holds them to the same verdict.
-
-function tensionAt(p: FishingPublic, tension: number, from: number, to: number, hookT: number): number {
-  let t = from;
-  let x = tension;
-  for (let i = 0; i + 1 < p.runs.length && t < to; i += 2) {
-    const a = hookT + p.runs[i]!;
-    const b = hookT + p.runs[i + 1]!;
-    if (b <= t) continue;
-    if (a > t) {
-      const e = Math.min(a, to);
-      x -= p.slackPerS * (e - t);
-      if (x <= 0) return 0;
-      t = e;
-    }
-    if (t < to) {
-      const e = Math.min(b, to);
-      if (x < p.runCap) x = Math.min(p.runCap, x + p.runPerS * (e - t));
-      t = e;
-    }
-  }
-  if (t < to) x -= p.slackPerS * (to - t);
-  return x <= 0 ? 0 : x;
-}
-
-function spend(p: FishingPublic, s: FishingView): void {
-  s.cast += 1;
-  s.phase = 'idle';
-  if (s.cast >= p.casts) s.outcome = 'spent';
-}
-
-function advance(p: FishingPublic, s: FishingView, t: number): void {
-  if (s.outcome !== 'play' || t < s.at) return;
-  const to = Math.min(t, p.timeLimitS);
-  if (s.phase === 'wait' && s.inShoal && to > s.castT + p.bites[s.cast]! + p.strikeWindowS) {
-    s.last = 'missed';
-    spend(p, s);
-  } else if (s.phase === 'reel') {
-    s.tension = tensionAt(p, s.tension, s.at, to, s.hookT);
-    if (s.tension <= 0) s.outcome = 'slipped';
-  }
-  s.at = to;
-  if (s.outcome === 'play' && t > p.timeLimitS) s.outcome = 'late';
-}
-
-function act(p: FishingPublic, s: FishingView, t: number): void {
-  const waiting = s.phase === 'wait' && s.inShoal;
-  const goneAt = s.castT + (p.bites[s.cast] ?? 0) + p.strikeWindowS;
-  advance(p, s, t);
-  if (s.outcome !== 'play') return;
-  if (waiting && s.phase === 'idle' && t - goneAt < GRACE_S) return;
-  switch (s.phase) {
-    case 'idle':
-      s.phase = 'swing';
-      s.swingT = t;
-      s.last = 'swing';
-      return;
-    case 'swing':
-      s.phase = 'wait';
-      s.castT = t;
-      s.power = castPower(t - s.swingT, p.castPeriodS);
-      s.inShoal = inBand(s.power, p.shoal, p.shoalFrac);
-      s.last = 'cast';
-      return;
-    case 'wait':
-      if (!s.inShoal || t < s.castT + p.bites[s.cast]!) {
-        s.last = s.inShoal ? 'early' : 'dead';
-        spend(p, s);
-        return;
-      }
-      s.phase = 'reel';
-      s.hookT = t;
-      s.tension = p.startTension;
-      s.good = 0;
-      s.last = 'hook';
-      return;
-    case 'reel': {
-      const turned = inBand(s.tension, p.bandLo, p.bandFrac);
-      if (turned) s.good += 1;
-      s.last = turned ? 'turn' : 'idle-turn';
-      s.tension += p.tensionPerTap;
-      if (s.tension >= p.snapAt) s.outcome = 'snapped';
-      else if (s.good >= p.reelTaps) s.outcome = 'landed';
-    }
-  }
-}
+/** The cast's power `s` seconds into the swing: the rule's own curve. */
+export const castPower = fishingPower;
 
 /**
  * The board as the widget plays it. `sure` is the play as of the last press, moved only by presses at their recorded
@@ -166,20 +45,7 @@ export class FishingModel {
   /** Seconds since the first tick. */
   elapsed = 0;
   view: FishingView;
-  private readonly sure: FishingView = {
-    phase: 'idle',
-    outcome: 'play',
-    at: 0,
-    cast: 0,
-    swingT: 0,
-    castT: 0,
-    power: 0,
-    inShoal: false,
-    hookT: 0,
-    tension: 0,
-    good: 0,
-    last: 'none',
-  };
+  private readonly sure: FishingView = fishingStart();
 
   constructor(readonly pub: FishingPublic) {
     this.view = { ...this.sure };
@@ -195,15 +61,15 @@ export class FishingModel {
 
   private look(): void {
     this.view = { ...this.sure };
-    advance(this.pub, this.view, this.elapsed);
+    fishingAdvance(this.pub, this.view, this.elapsed);
   }
 
   private record(): void {
     // The time goes into the record as it stands: rounding it could put a strike on the far side of the bite.
     const t = this.elapsed;
-    if (this.acts.length >= MAX_ACTS) return;
+    if (this.acts.length >= MAX_LIST) return;
     this.acts.push(t);
-    act(this.pub, this.sure, t);
+    fishingAct(this.pub, this.sure, t);
     this.look();
   }
 
@@ -246,11 +112,7 @@ export class FishingModel {
 
   get running(): boolean {
     const v = this.view;
-    if (v.phase !== 'reel') return false;
-    const t = this.elapsed - v.hookT;
-    for (let i = 0; i + 1 < this.pub.runs.length; i += 2)
-      if (t >= this.pub.runs[i]! && t < this.pub.runs[i + 1]!) return true;
-    return false;
+    return v.phase === 'reel' && fishingRunning(this.pub, v.hookT, this.elapsed);
   }
 
   /** Where the tension stands against the band: under it, in it, over it. */
@@ -275,11 +137,11 @@ export function fishingLine(m: FishingModel, piece: string, station: string): st
     good: v.good,
     turns: m.pub.reelTaps,
   };
-  if (v.outcome !== 'play') return LINES[v.outcome];
-  if (v.phase === 'swing') return LINES.swing;
-  if (v.phase === 'reel') return fill(LINES[m.running ? 'run' : m.pull === 'band' ? 'reel' : m.pull], vals);
-  if (v.phase === 'wait') return fill(v.inShoal ? LINES[m.biting ? 'bite' : 'wait'] : LINES.dead, vals);
-  return fill(v.last === 'early' || v.last === 'missed' ? LINES[v.last] : LINES.idle, vals);
+  if (v.outcome !== 'play') return say(v.outcome);
+  if (v.phase === 'swing') return say('swing');
+  if (v.phase === 'reel') return fill(say(m.running ? 'run' : m.pull === 'band' ? 'reel' : m.pull), vals);
+  if (v.phase === 'wait') return fill(v.inShoal ? say(m.biting ? 'bite' : 'wait') : say('dead'), vals);
+  return fill(v.last === 'early' || v.last === 'missed' ? say(v.last) : say('idle'), vals);
 }
 
 export const fishingGame: MiniGameFactory = (host) => {
@@ -497,6 +359,8 @@ export const fishingGame: MiniGameFactory = (host) => {
   tell();
   return {
     answer: () => model.answer(),
+    // A lost board is dealt again by the dialog and not sent (GDD 3.35).
+    lost: () => model.done && !model.won,
     destroy() {
       window.clearTimeout(hold);
       halt();

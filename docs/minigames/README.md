@@ -4,6 +4,13 @@
 > placeholder. This file is the contract for the agent that builds one kind. The rules and numbers are `GDD.md` 3.35
 > and `balance.json` `minigames.<kind>`; this file restates none of them.
 
+> **Since A621 (the integration pass)** all twelve kinds are real games. What changed for a later builder: a widget
+> holds no line of its own (every line is in `ui/copy/minigames.ts` and `UI.md` 14.64); it imports its rule's replay
+> and maths from `@wdi/shared/rules` and repeats none of it; a skill widget may export `lost()` (the dialog deals a
+> lost board again and sends nothing, unless the row is one round) and a served one `endHoldMs()` (the dialog keeps
+> its last line back that long); `?minigame=<kind>&seed=<n>` names the deal; a kind's tuning numbers are in
+> `balance.json`, never constants of its rule file.
+
 ## 1. What you own
 
 For your kind `<kind>` you edit **four files and nothing else**:

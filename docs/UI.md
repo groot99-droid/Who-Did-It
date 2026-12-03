@@ -2337,8 +2337,14 @@ its `hint` as the tooltip. E, or a tap on the prompt, sends the `interact` hold;
 line (14.43). The board is the mini-game dialog of 14.19.6, titled with the station's name
 (`minigames.json` `stations.<id>.name`). A wager and the well have no Done control and stay open until the server's
 last word (`minigameEnd`), which the status line shows for a moment before the dialog closes (`data-state` done,
-`data-won`); any other board closes when it sends, and its last word is a toast. Each kind's widget has the test ids
-`minigame-<kind>-hint` and `minigame-<kind>-act`; `?minigame=<kind>` opens any kind without a server.
+`data-won`); a widget may ask the dialog to keep that line back first (`endHoldMs`: the well's needle swings its spin
+out and settles before the band is named). Any other board closes when it sends, and its last word is a toast. A
+skill board lost in the hands (torn dough, a burnt loaf, a snapped line) is not sent: the dialog says `mini.again`
+(`data-state` again) and deals the same board again, as the server keeps it open; a one-round board (darts, arm
+wrestling, the haggle) is sent and closes. Each kind's widget has the test ids `minigame-<kind>-hint` and
+`minigame-<kind>-act`; `?minigame=<kind>` opens any kind without a server, and `&seed=<n>` picks its deal. Every
+line a station board says is in `ui/copy/minigames.ts` and listed here; the words a board draws in its pixel type are
+kept in sentence case and drawn in capitals.
 
 | Key | Text | Where |
 |---|---|---|
@@ -2355,36 +2361,121 @@ last word (`minigameEnd`), which the status line shows for a moment before the d
 | `well.rareItem` | Something glints in the bucket. | the rare-item band |
 | `well.nothing` | A bucket of cold water. | the nothing band |
 | `well.loitering` | You dawdled at the well. | the loitering band (the owner's line), the seat alone |
+| `well.band.luck` | Luck | the well's dial, the band's short name |
+| `well.band.coinBack` | Coin back | the well's dial |
+| `well.band.rareItem` | A find | the well's dial |
+| `well.band.nothing` | Nothing | the well's dial |
+| `well.band.loitering` | Loitering | the well's dial |
+| `mini.again` | Spoiled. From the top. | the dialog, when a lost board is dealt again |
 | `minigame.dice.hint` | Lay {stake} Scrip and throw against the house. You cannot lose more than you lay. | the dice board |
 | `minigame.dice.act` | Throw the dice | the dice board's control |
+| `minigame.dice.stand` | Stand | the dice board's second control |
 | `minigame.dice.won` | The house pays. | the dice board, at the end |
 | `minigame.dice.lost` | The house takes it. | the dice board, at the end |
+| `minigame.dice.push` | Your stake comes back. | the dice board, at the end |
+| `minigame.dice.house` | House | the dice board, drawn in capitals |
+| `minigame.dice.hand.set` | Set | the dice board, a hand's name, drawn in capitals |
+| `minigame.dice.hand.run` | Run | the dice board, a hand's name, drawn in capitals |
+| `minigame.dice.hand.pair` | Pair | the dice board, a hand's name, drawn in capitals |
+| `minigame.dice.hand.pips` | Pips | the dice board, a hand's name, drawn in capitals |
+| `minigame.dice.result.big` | Set pays | the dice board, drawn in capitals |
+| `minigame.dice.result.win` | Win | the dice board, drawn in capitals |
+| `minigame.dice.result.push` | Push | the dice board, drawn in capitals |
+| `minigame.dice.result.loss` | Lost | the dice board, drawn in capitals |
 | `minigame.cards.hint` | Lay {stake} Scrip and turn against the house. You cannot lose more than you lay. | the cards board |
 | `minigame.cards.act` | Turn your hand | the cards board's control |
+| `minigame.cards.hit` | Another card | the cards board's control once the hand is dealt |
+| `minigame.cards.stand` | Stand | the cards board's second control |
 | `minigame.cards.won` | The house pays. | the cards board, at the end |
 | `minigame.cards.lost` | The house takes it. | the cards board, at the end |
+| `minigame.cards.push` | Your stake comes back. | the cards board, at the end |
+| `minigame.cards.house` | House | the cards board, drawn in capitals |
+| `minigame.cards.soft` | Soft | the cards board, drawn in capitals |
+| `minigame.cards.bust` | Bust | the cards board, drawn in capitals |
+| `minigame.cards.result.big` | Natural | the cards board, drawn in capitals |
+| `minigame.cards.result.win` | Win | the cards board, drawn in capitals |
+| `minigame.cards.result.push` | Push | the cards board, drawn in capitals |
+| `minigame.cards.result.loss` | Lost | the cards board, drawn in capitals |
 | `minigame.well.hint` | Drop a coin and watch the meter. This one costs {price} Scrip. | the well's board |
-| `minigame.well.act` | Drop the coin | the well's control |
+| `minigame.well.act` | Drop the coin | the well's board's control |
 | `minigame.well.won` | Something comes up with the bucket. | the well's board, at the end |
 | `minigame.well.lost` | The water keeps it. | the well's board, at the end |
-| `minigame.darts.hint` | Throw each {piece} at the {station} and reach the score. | the darts board |
-| `minigame.darts.act` | Throw | its control |
+| `minigame.darts.hint` | Drag to steady your hand over the {station}, then tap to let a {piece} go. Reach the score. | the darts board |
+| `minigame.darts.act` | Throw | the darts board's control |
+| `minigame.darts.progress` | {total} of {target}, {left} to throw | the darts board's status line |
+| `minigame.darts.won` | {total} of {target}. That is the score. | the darts board's status line |
+| `minigame.darts.lost` | {total} of {target}. Short of the score. | the darts board's status line |
 | `minigame.knead.hint` | Push and fold the {piece} in the {station}. Rush it and it tears. | the kneading board |
-| `minigame.knead.act` | Push and fold | its control |
+| `minigame.knead.act` | Push and fold | the kneading board's control |
+| `minigame.knead.progress` | {folded} of {folds} folded | the kneading board's status line |
+| `minigame.knead.fold` | {folded} of {folds} folded. Fold it back over. | the kneading board's status line |
+| `minigame.knead.kneaded` | Kneaded smooth. | the kneading board's status line |
+| `minigame.knead.torn` | It has torn through. | the kneading board's status line |
+| `minigame.knead.late` | Too slow. It has dried. | the kneading board's status line |
 | `minigame.rake.hint` | Rake the bed of the {station} flat, then set each billet on the glow. | the raking board |
-| `minigame.rake.act` | Rake and set | its control |
+| `minigame.rake.act` | Rake and set | the raking board's control |
+| `minigame.rake.raking` | Rake the bed flat. | the raking board's status line |
+| `minigame.rake.progress` | {set} of {timbers} set, {spare} to spare | the raking board's status line |
+| `minigame.rake.won` | Set and burning. | the raking board's status line |
+| `minigame.rake.spent` | No billets left. | the raking board's status line |
+| `minigame.rake.worn` | The bed will not lie flat. | the raking board's status line |
+| `minigame.rake.late` | Too slow. The glow has died. | the raking board's status line |
 | `minigame.peel.hint` | Slide each {piece} into the {station} and pull it before it burns. | the peel's board |
-| `minigame.peel.act` | Slide and pull | its control |
+| `minigame.peel.act` | Slide and pull | the peel's board's control |
+| `minigame.peel.progress` | {baked} of {loaves} baked | the peel's board's status line |
+| `minigame.peel.baked` | Baked through. | the peel's board's status line |
+| `minigame.peel.spoiled` | Too dark. The batch is lost. | the peel's board's status line |
+| `minigame.peel.late` | Too slow. The fire is down. | the peel's board's status line |
 | `minigame.fishing.hint` | Watch the {piece}. Strike when it dips, then reel without snapping the line. | the fishing board |
-| `minigame.fishing.act` | Strike and reel | its control |
+| `minigame.fishing.act` | Strike and reel | the fishing board's control |
+| `minigame.fishing.idle` | Hold to swing. Let go to cast at the ripples. {left} left. | the fishing board's status line |
+| `minigame.fishing.swing` | Let go over the ripples. | the fishing board's status line |
+| `minigame.fishing.wait` | Watch the {piece}... | the fishing board's status line |
+| `minigame.fishing.bite` | It is under. Strike. | the fishing board's status line |
+| `minigame.fishing.dead` | Dead {station}. Press to pull the line in. | the fishing board's status line |
+| `minigame.fishing.early` | Too soon: it is gone. Cast again. {left} left. | the fishing board's status line |
+| `minigame.fishing.missed` | It took the bait and went. Cast again. {left} left. | the fishing board's status line |
+| `minigame.fishing.reel` | Reel. {good} of {turns}. | the fishing board's status line |
+| `minigame.fishing.run` | It runs. Let it. {good} of {turns}. | the fishing board's status line |
+| `minigame.fishing.tight` | Too tight. Wait. {good} of {turns}. | the fishing board's status line |
+| `minigame.fishing.slack` | Going slack. Reel it up. {good} of {turns}. | the fishing board's status line |
+| `minigame.fishing.landed` | Landed. | the fishing board's status line |
+| `minigame.fishing.snapped` | The line snaps. | the fishing board's status line |
+| `minigame.fishing.slipped` | The line went slack. It is off. | the fishing board's status line |
+| `minigame.fishing.spent` | No bait left. | the fishing board's status line |
+| `minigame.fishing.late` | The light has gone. | the fishing board's status line |
 | `minigame.measure.hint` | Pour each {piece} onto the {station}, to the mark and no further. | the measuring board |
-| `minigame.measure.act` | Pour the dose | its control |
+| `minigame.measure.act` | Pour the dose | the measuring board's control |
+| `minigame.measure.need` | {n} of {doses}: {drams} of {jar}. | the measuring board's status line |
+| `minigame.measure.take` | Take it down from the shelf. | the measuring board's status line |
+| `minigame.measure.weigh` | Set the weights, then hold to pour. | the measuring board's status line |
+| `minigame.measure.pouring` | Pouring... | the measuring board's status line |
+| `minigame.measure.short` | Short. Pour on. | the measuring board's status line |
+| `minigame.measure.level` | Level. Tip it in. | the measuring board's status line |
+| `minigame.measure.over` | Too much. Empty the pan. | the measuring board's status line |
+| `minigame.measure.mixed` | {remedy}: mixed, and to the measure. | the measuring board's status line |
+| `minigame.measure.spoiled` | Spoiled: that is not what the card asks. | the measuring board's status line |
+| `minigame.measure.late` | Too slow. It has set. | the measuring board's status line |
+| `minigame.measure.empty` | Empty | the measuring board, a control |
+| `minigame.measure.tip` | Tip in | the measuring board, a control |
+| `minigame.measure.left` | {w} left | the measuring board, a weight's label or a tooltip |
+| `minigame.measure.right` | {w} right | the measuring board, a weight's label or a tooltip |
+| `minigame.measure.weightTitle` | Weight of {w}: on the bench, on the left pan, or on the right pan beside the powder | the measuring board, a weight's label or a tooltip |
+| `minigame.measure.keys` | Space pours. Left and Right choose a vessel, 1 to {n} move a weight, Backspace empties, Enter tips in. | the measuring board, a weight's label or a tooltip |
 | `minigame.bell.hint` | Pull the {piece} on the swing. A short pull is a weak clang. | the bell's board |
-| `minigame.bell.act` | Pull | its control |
-| `minigame.safe.hint` | Turn the {station} and feel each {piece} set. | the safe's board |
-| `minigame.safe.act` | Turn the dial | its control |
+| `minigame.bell.act` | Pull | the bell's board's control |
+| `minigame.bell.progress` | {strokes} of {hour} rung | the bell's board's status line |
+| `minigame.bell.weak` | {strokes} of {hour} rung. A weak clang. | the bell's board's status line |
+| `minigame.bell.rung` | The hour is rung. | the bell's board's status line |
+| `minigame.bell.spoiled` | A clang too many. The ring is spoiled. | the bell's board's status line |
+| `minigame.bell.late` | Too slow. The hour has passed. | the bell's board's status line |
+| `minigame.safe.hint` | Turn the {station} and feel for each {piece}. Turning back sets it; a wrong stop drops them all. | the safe's board |
+| `minigame.safe.act` | Turn the dial | the safe's board's control |
+| `minigame.safe.progress` | On {mark}. {set} of {wheels} set. | the safe's board's status line |
+| `minigame.safe.open` | The door gives. | the safe's board's status line |
+| `minigame.safe.shut` | It stays shut. | the safe's board's status line |
 | `minigame.cipher.hint` | Turn the wheels until the pencilled {piece} shows and the word reads true, then send it in clear. | the cipher's board |
-| `minigame.cipher.act` | Send in clear | its control |
+| `minigame.cipher.act` | Send in clear | the cipher's board's control |
 
 ### 14.62 The Medium's rite (story R7)
 

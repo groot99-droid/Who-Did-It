@@ -29,9 +29,6 @@ const HOUSE_BEAT_S = 0.3;
 /** The dialog closes a moment after the last word (`END_HOLD_MS`), so the house's whole turn is shown inside this. */
 const HOUSE_SHOW_S = 0.9;
 
-/** Lines the deck does not hold yet (asked of the coordinator); the fallback is what the control says until it does. */
-const line = (id: string, fallback: string): string => (C as Record<string, string>)[id] ?? fallback;
-
 export type DicePhase = 'stake' | 'wait' | 'play' | 'done';
 
 /** The record the server has answered, the one on its way, and what the seat has marked to keep. */
@@ -175,8 +172,10 @@ const PIPS: Record<number, number[]> = {
   6: [0, 2, 3, 5, 6, 8],
 };
 
-const HAND_NAME: Record<string, string> = { set: 'SET', run: 'RUN', pair: 'PAIR', pips: 'PIPS' };
-const RESULT_NAME: Record<string, string> = { big: 'SET PAYS', win: 'WIN', push: 'PUSH', loss: 'LOST' };
+/** A hand's and a result's name off the deck, in the capitals the board's pixel type is drawn in. */
+const deckWord = (id: string): string => ((C as Record<string, string>)[id] ?? '').toUpperCase();
+const handName = (hand: string | undefined): string => deckWord(`minigame.dice.hand.${hand ?? ''}`);
+const resultName = (result: string | undefined): string => deckWord(`minigame.dice.result.${result ?? ''}`);
 
 export const diceGame: MiniGameFactory = (host) => {
   const pub = host.pub as DicePublic;
@@ -202,7 +201,7 @@ export const diceGame: MiniGameFactory = (host) => {
   const stand = h(
     'button',
     { type: 'button', class: 'wdi-btn', 'data-testid': 'minigame-dice-stand' },
-    line('minigame.dice.stand', 'Stand'),
+    C['minigame.dice.stand'],
   );
   const row = h('div', { 'data-testid': 'minigame-dice-controls' }, ...stakes, act, stand);
   row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center';
@@ -248,7 +247,7 @@ export const diceGame: MiniGameFactory = (host) => {
     stand.hidden = model.moves.length === 0;
     const r = model.last;
     status.textContent = r
-      ? `${r.mine.map((d, i) => (model.isHeld(i) ? `[${d}]` : String(d))).join(' ')}  ${HAND_NAME[r.hand] ?? ''}  ${r.left}/${pub.rerolls}  x${model.houseThrows}`
+      ? `${r.mine.map((d, i) => (model.isHeld(i) ? `[${d}]` : String(d))).join(' ')}  ${handName(r.hand)}  ${r.left}/${pub.rerolls}  x${model.houseThrows}`
       : pub.stakes.map((s, i) => (i === model.stake ? `[${s}]` : String(s))).join(' ');
     stage.canvas.dataset.phase = phase;
     stage.canvas.dataset.held = String(model.held);
@@ -309,7 +308,7 @@ export const diceGame: MiniGameFactory = (host) => {
     g.fillStyle = COLORS.slate;
     g.fillRect(2, 2, ART_W - 4, 36);
     g.fillRect(2, 40, ART_W - 4, ART_H - 46);
-    text('HOUSE', 5, 4, COLORS.fog, 'left', 8);
+    text(deckWord('minigame.dice.house'), 5, 4, COLORS.fog, 'left', 8);
 
     // The house: cups until the last word, then its throws one after another.
     const house = r?.house;
@@ -342,7 +341,7 @@ export const diceGame: MiniGameFactory = (host) => {
       g.fillStyle = k < taken ? COLORS.moon : COLORS.fog;
       g.fillRect(ART_W - 10 - (marks - 1 - k) * 6, 15, 4, 8);
     }
-    if (settled && r?.houseHand) text(HAND_NAME[r.houseHand] ?? '', ART_W - 5, 4, COLORS.moon, 'right');
+    if (settled && r?.houseHand) text(handName(r.houseHand), ART_W - 5, 4, COLORS.moon, 'right');
 
     // The seat's dice.
     for (let i = 0; i < n; i++) {
@@ -372,7 +371,7 @@ export const diceGame: MiniGameFactory = (host) => {
 
     // The foot: the hand's name and the throws left, or the stake before the first throw.
     if (r) {
-      text(HAND_NAME[r.hand] ?? '', 5, 84, COLORS.bone);
+      text(handName(r.hand), 5, 84, COLORS.bone);
       for (let k = 0; k < pub.rerolls; k++) {
         g.fillStyle = k < r.left ? COLORS.lantern : COLORS.fog;
         g.fillRect(ART_W - 10 - k * 7, 84, 5, 8);
@@ -384,7 +383,7 @@ export const diceGame: MiniGameFactory = (host) => {
     // The verdict, in the foot between the hand and the marks.
     if (settled && r?.result) {
       const won = r.result === 'big' || r.result === 'win';
-      const label = RESULT_NAME[r.result] ?? '';
+      const label = resultName(r.result);
       text(label, 86, 84, won ? COLORS.teal : r.result === 'push' ? COLORS.mustard : COLORS.blood, 'center');
     }
     // The table's clock: the board is lost when it runs out.
@@ -478,7 +477,7 @@ export const diceGame: MiniGameFactory = (host) => {
         const result = (end.reveal as Partial<DiceReveal> | undefined)?.result;
         told.textContent =
           result === 'push'
-            ? line('minigame.dice.push', 'Your stake comes back.')
+            ? C['minigame.dice.push']
             : C[
                 result === 'big' || result === 'win' || (!result && end.won)
                   ? 'minigame.dice.won'

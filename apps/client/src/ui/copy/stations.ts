@@ -16,6 +16,12 @@ export const STATION_COPY = {
   'well.rareItem': 'Something glints in the bucket.',
   'well.nothing': 'A bucket of cold water.',
   'well.loitering': 'You dawdled at the well.',
+  // The five bands as the well's dial names them (the lines above are read only once the needle rests).
+  'well.band.luck': 'Luck',
+  'well.band.coinBack': 'Coin back',
+  'well.band.rareItem': 'A find',
+  'well.band.nothing': 'Nothing',
+  'well.band.loitering': 'Loitering',
 } as const;
 
 export type StationCopyId = keyof typeof STATION_COPY;

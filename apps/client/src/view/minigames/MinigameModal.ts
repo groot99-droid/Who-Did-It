@@ -42,6 +42,8 @@ export interface MinigameModal {
 
 /** How long a served board shows its last line before it closes, so the line is read. */
 export const END_HOLD_MS = 1800;
+/** How long a lost skill board says so before the same board is dealt again. */
+export const AGAIN_MS = 1200;
 
 /** The task's own name (`tasks.json`), so the board says which work it is. */
 const taskName = (taskId: string): string =>
@@ -105,10 +107,22 @@ export function openMinigame(
   parent.append(root);
 
   const served = isServedKind(open.kind);
+  // A one-round row's lost board is sent: the server closes it and its `miss` lands (GDD 3.35).
+  const oneRound = stationOfProp(open.taskId)?.oneRound === true;
   let widget: MiniGame | null = null;
   let finished = false;
+  let again = 0;
   const finish = (assisted = false) => {
     if (finished) return;
+    // A lost skill board is not an answer: the server would keep the board open on it, so the same board is dealt
+    // again here and nothing is sent. The Done control and Step away stay what they were.
+    if (!assisted && !served && !oneRound && widget?.lost?.() === true) {
+      status.textContent = C['mini.again'];
+      root.dataset.state = 'again';
+      window.clearTimeout(again);
+      again = window.setTimeout(deal, AGAIN_MS);
+      return;
+    }
     finished = true;
     root.dataset.state = 'sent';
     status.textContent = C['mini.sent'];
@@ -118,12 +132,22 @@ export function openMinigame(
   };
   const close = () => {
     window.clearInterval(timer);
+    window.clearTimeout(again);
+    window.clearTimeout(held);
     widget?.destroy();
     widget = null;
     root.remove();
     onClose();
   };
-  if (factory)
+  /** Builds the widget on the server's board; called again for the same board after a lost one. */
+  const deal = () => {
+    if (finished || !factory) return;
+    widget?.destroy();
+    stage.replaceChildren();
+    if (root.dataset.state === 'again') {
+      root.dataset.state = 'play';
+      status.textContent = '';
+    }
     widget = factory({
       root: stage,
       spec: specOf(open.kind),
@@ -136,6 +160,8 @@ export function openMinigame(
       onDone: () => (served ? undefined : finish()),
       ...(served && { submit: (answer: unknown) => (finished ? undefined : send(open.taskId, answer)) }),
     });
+  };
+  deal();
   const born = now();
   const timer = window.setInterval(() => {
     assist.hidden = open.assistS <= 0 || (now() - born) / 1000 < open.assistS || finished;
@@ -144,16 +170,27 @@ export function openMinigame(
   cancel.addEventListener('click', () => {
     if (!finished) close();
   });
+  let held = 0;
   const end = (msg: MiniGameEnd) => {
     if (finished && !served) return;
     widget?.reveal?.(msg);
     const line = endLine(msg);
-    if (line) status.textContent = line;
-    if (!msg.done || finished) return;
+    const last = () => {
+      if (line) status.textContent = line;
+      root.dataset.state = 'done';
+      root.dataset.won = String(msg.won);
+      held = window.setTimeout(close, END_HOLD_MS);
+    };
+    if (!msg.done) {
+      if (line && !finished) status.textContent = line;
+      return;
+    }
+    if (finished) return;
     finished = true;
-    root.dataset.state = 'done';
-    root.dataset.won = String(msg.won);
-    window.setTimeout(close, END_HOLD_MS);
+    // The widget may ask for its last line to wait (the well's needle is still swinging); every other kind is told at once.
+    const waitMs = Math.max(0, widget?.endHoldMs?.() ?? 0);
+    if (waitMs > 0) held = window.setTimeout(last, waitMs);
+    else last();
   };
   return { root, taskId: open.taskId, served, end, close };
 }

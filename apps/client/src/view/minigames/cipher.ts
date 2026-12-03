@@ -8,7 +8,14 @@
 // operator already knows: turn that wheel until the glass agrees, read what the word is becoming, and turn the other
 // wheels until it is a word. The key sends it: a send is one guess (the lamps), and a wrong send leaves the letters
 // that came through right lit and their wheel set. The record is every send with the wheels as they stood.
-import type { CipherAnswer, CipherPublic } from '@wdi/shared/rules';
+import {
+  CIPHER_LETTERS as LETTERS,
+  cipherDecode,
+  cipherLetter as letter,
+  cipherWheelOf,
+  type CipherAnswer,
+  type CipherPublic,
+} from '@wdi/shared/rules';
 import { fill } from '../../ui/copy';
 import { MINIGAME_COPY as C } from '../../ui/copy/minigames';
 import { h } from '../../ui/dom';
@@ -17,10 +24,7 @@ import { ART_H, ART_W, COLORS, createStage, inside, loop, type Rect } from './dr
 import type { MiniGameFactory } from './registry';
 import { DEFAULT_SKINS } from './skin';
 
-/** Letters on a wheel. */
-const LETTERS = 26;
 const mod = (n: number): number => ((n % LETTERS) + LETTERS) % LETTERS;
-const letter = (n: number): string => String.fromCharCode(65 + mod(n));
 
 export type SendResult = 'wait' | 'right' | 'wrong';
 
@@ -57,12 +61,12 @@ export class CipherModel {
   }
 
   wheelOf(i: number): number {
-    return i % this.pub.wheels;
+    return cipherWheelOf(i, this.pub.wheels);
   }
 
   /** What the word reads now. */
   read(): number[] {
-    return this.pub.cipher.map((c, i) => mod(c - this.wheels[this.wheelOf(i)]!));
+    return cipherDecode(this.pub.cipher, this.wheels);
   }
 
   /** Whether letter `i` reads its clear letter now. The widget shows it only for a crib or after a send. */
@@ -397,6 +401,8 @@ export const cipherGame: MiniGameFactory = (host) => {
   draw();
   return {
     answer: () => model.answer(),
+    // A lost board is dealt again by the dialog and not sent (GDD 3.35).
+    lost: () => model.done && !model.solved,
     destroy() {
       window.clearTimeout(hold);
       halt();

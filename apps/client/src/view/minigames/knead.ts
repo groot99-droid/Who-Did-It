@@ -5,9 +5,9 @@
 // Push and fold. Hold the dough (the board, the control or Space) and it stretches to one side; let go while the
 // tongue's tip stands in the marked stretch, then fold the flap back over (a swipe on the board or an arrow key, the
 // way opposite to the stretch). A push let go at once tears the dough.
-import type { KneadAnswer, KneadPublic } from '@wdi/shared/rules';
+import { foldBack, type KneadAnswer, type KneadPublic } from '@wdi/shared/rules';
 import { fill } from '../../ui/copy';
-import { MINIGAME_COPY as C } from '../../ui/copy/minigames';
+import { MINIGAME_COPY as C, type MinigameCopyId } from '../../ui/copy/minigames';
 import { h } from '../../ui/dom';
 import { reducedMotion } from '../vfx/motion';
 import type { MiniGameFactory } from './registry';
@@ -27,8 +27,8 @@ const FAIL_HOLD_MS = 900;
 const SWIPE_PX = 6;
 
 const round3 = (x: number): number => Math.round(x * 1000) / 1000;
-/** The way a flap stretched to `side` folds back (0 up, 1 right, 2 down, 3 left). */
-export const foldBack = (side: number): number => (side + 2) % 4;
+/** The way a flap stretched to `side` folds back (0 up, 1 right, 2 down, 3 left): the rule's own. */
+export { foldBack };
 
 /**
  * The board as the widget plays it: built from the server's `public`, it keeps the record `check` replays and repeats
@@ -239,7 +239,16 @@ export const kneadGame: MiniGameFactory = (host) => {
             : model.awaitingFold
               ? 'fold'
               : 'push';
-    const text = `${model.folded} / ${pub.folds}`;
+    const text = fill(
+      C[
+        phase === 'kneaded' || phase === 'torn' || phase === 'late'
+          ? (`minigame.knead.${phase}` as MinigameCopyId)
+          : phase === 'fold'
+            ? 'minigame.knead.fold'
+            : 'minigame.knead.progress'
+      ],
+      { folded: model.folded, folds: pub.folds },
+    );
     if (status.textContent !== text) status.textContent = text;
     const set = (key: string, value: string) => {
       if (status.dataset[key] !== value) status.dataset[key] = value;
@@ -439,6 +448,8 @@ export const kneadGame: MiniGameFactory = (host) => {
   draw();
   return {
     answer: () => model.answer(),
+    // A lost board is dealt again by the dialog and not sent (GDD 3.35).
+    lost: () => model.done && !model.kneaded,
     destroy() {
       window.clearTimeout(hold);
       halt();

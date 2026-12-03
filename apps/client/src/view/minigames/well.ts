@@ -8,10 +8,11 @@
 // tells nothing: the widget knows no band until the server's word comes back through `reveal`, and only then does the
 // needle settle, on that band. It never rolls or guesses anything.
 //
-// When the record is sent: the dialog shows the last line and closes a moment after a `done` word, so the needle's
-// `spinS` runs before the coin is paid, not after. The drop starts the swing; the record (`moves: [0]`) goes out
-// `SETTLE_S` before `spinS` is up, and the settle fills the rest. Stepping away during the swing sends nothing and
-// costs nothing. Reduced motion: no fall and no swing; the record goes at once and the needle fades in on its band.
+// When the record is sent: at the drop (`moves: [0]`), with the tick that follows it. The coin is paid there and the
+// server's word comes back while the needle still swings; the widget keeps it to itself until `spinS` is up (the
+// settle is the last `SETTLE_S` of it) and asks the dialog to hold its last line as long (`endHoldMs`), so the
+// needle always finishes. Stepping away after the drop changes nothing: the coin is spent and what the band gave has
+// landed. Reduced motion: no fall and no swing; the record goes at once and the needle fades in on its band.
 import { WELL_BANDS, type WellAnswer, type WellBand, type WellPublic } from '@wdi/shared/rules';
 import { fill } from '../../ui/copy';
 import { MINIGAME_COPY as C } from '../../ui/copy/minigames';
@@ -55,6 +56,8 @@ export class WellModel {
   private inPhase = 0;
   private sentAt = -1;
   private settleFrom = 0;
+  /** The server has spoken and the needle has not settled yet: it swings on until the spin is up. */
+  private toSettle = false;
 
   constructor(
     readonly pub: WellPublic,
@@ -117,6 +120,29 @@ export class WellModel {
     return this.answer();
   }
 
+  /** When the needle starts its settle, in seconds after the drop: the spin is `spinS` long with the settle in it. */
+  private get settleAt(): number {
+    return Math.max(FALL_S, this.pub.spinS - SETTLE_S);
+  }
+
+  /**
+   * How long until the needle rests on the band the server named, in seconds: what the dialog holds its last line
+   * for. Zero before the word and once the needle is down.
+   */
+  get restInS(): number {
+    if (this.last?.done !== true) return 0;
+    if (this.phase === 'rest') return this.still ? Math.max(0, FADE_S - this.inPhase) : 0;
+    if (this.phase === 'settle') return Math.max(0, SETTLE_S - this.inPhase);
+    return Math.max(0, this.settleAt - this.sinceDrop) + SETTLE_S;
+  }
+
+  private settle(): void {
+    this.toSettle = false;
+    this.settleFrom = this.phase === 'spin' ? this.needle : 0;
+    this.phase = 'settle';
+    this.inPhase = 0;
+  }
+
   /** The coin is let go over the well. Returns the record when it goes out at once (reduced motion). */
   drop(): WellAnswer | null {
     if (!this.canDrop) return null;
@@ -126,9 +152,10 @@ export class WellModel {
     return this.still ? this.act() : null;
   }
 
-  /** Advances the clock. Returns the record on the tick it is due to go out, once. */
+  /** Advances the clock. Returns the record on the tick it is due to go out, once: the first after the drop. */
   tick(dt: number): WellAnswer | null {
     if (this.phase === 'hand') return null;
+    const due = this.sent ? null : this.act();
     this.sinceDrop += dt;
     this.inPhase += dt;
     if (this.phase === 'fall' && this.sinceDrop >= FALL_S) {
@@ -139,8 +166,8 @@ export class WellModel {
       this.phase = 'rest';
       this.inPhase -= SETTLE_S;
     }
+    if (this.toSettle && this.phase === 'spin' && this.sinceDrop >= this.settleAt) this.settle();
     if (this.phase === 'spin') {
-      if (!this.sent && this.sinceDrop >= Math.max(FALL_S, this.pub.spinS - SETTLE_S)) return this.act();
       // No word: the coin was not taken. It is back in hand and may be dropped again.
       if (this.sent && this.last === null && this.sinceDrop - this.sentAt >= NO_WORD_S) {
         this.phase = 'hand';
@@ -148,7 +175,7 @@ export class WellModel {
         this.sentAt = -1;
       }
     }
-    return null;
+    return due;
   }
 
   /** The server's word. Only a `done` word names the band; the needle then settles on it. */
@@ -157,9 +184,12 @@ export class WellModel {
     if (!end.done) return;
     const band = (end.reveal as { band?: unknown } | null | undefined)?.band;
     this.band = isBand(band) ? band : null;
-    this.settleFrom = this.phase === 'spin' ? this.needle : 0;
-    this.phase = this.still || this.phase === 'hand' ? 'rest' : 'settle';
-    this.inPhase = 0;
+    if (this.still || this.phase === 'hand') {
+      this.phase = 'rest';
+      this.inPhase = 0;
+    } else if (this.phase === 'spin' && this.sinceDrop >= this.settleAt) this.settle();
+    // The coin still falls, or the needle has swing left: the word waits for the spin to be up.
+    else this.toSettle = true;
   }
 
   answer(): WellAnswer {
@@ -203,7 +233,7 @@ export const wellGame: MiniGameFactory = (host) => {
   act.style.minHeight = '48px';
   act.style.minWidth = '50%';
   const told = h('p', { class: 'wdi-hint', 'data-testid': 'minigame-well-told', role: 'status' });
-  // The five bands in words: each one's share and the line the seat reads when the needle rests on it.
+  // The five bands in words: each one's share and its short name (the line the seat reads is the dialog's).
   const rows = new Map<WellBand, HTMLElement>();
   const legend = h('ul', { class: 'wdi-hint', 'data-testid': 'minigame-well-bands' });
   Object.assign(legend.style, {
@@ -227,7 +257,7 @@ export const wellGame: MiniGameFactory = (host) => {
       'li',
       { 'data-testid': `minigame-well-band-${arc.band}` },
       swatch,
-      `${Math.round(arc.chance * 100)}% ${STATION_COPY[`well.${arc.band}`]}`,
+      `${Math.round(arc.chance * 100)}% ${STATION_COPY[`well.band.${arc.band}`]}`,
     );
     rows.set(arc.band, row);
     legend.append(row);
@@ -262,6 +292,7 @@ export const wellGame: MiniGameFactory = (host) => {
     g.fill();
   };
 
+  const wordOf = (won: boolean): string => C[won ? 'minigame.well.won' : 'minigame.well.lost'];
   const draw = () => {
     const g = stage.ctx;
     g.globalAlpha = 1;
@@ -361,6 +392,9 @@ export const wellGame: MiniGameFactory = (host) => {
 
     stage.canvas.dataset.phase = model.phase;
     if (told_ !== null) stage.canvas.dataset.band = told_;
+    // The widget's own last line waits for the needle too.
+    const word = model.phase === 'rest' && model.last?.done === true ? wordOf(model.last.won) : '';
+    if (told.textContent !== word) told.textContent = word;
     for (const [band, row] of rows) {
       const on = told_ === band;
       row.dataset.on = String(on);
@@ -444,9 +478,10 @@ export const wellGame: MiniGameFactory = (host) => {
     answer: () => model.answer(),
     reveal(end) {
       model.reveal(end);
-      told.textContent = end.done ? C[end.won ? 'minigame.well.won' : 'minigame.well.lost'] : '';
       draw();
     },
+    // The dialog keeps the server's last line back until the needle is down.
+    endHoldMs: () => Math.ceil(model.restInS * 1000),
     destroy() {
       halt();
       window.removeEventListener('keydown', keydown);

@@ -30,6 +30,8 @@ export interface FishingPublic {
   /** Per cast: the nibbles before the bite, after the float lands. They only tempt. */
   nibbles: number[][];
   strikeWindowS: number;
+  /** A press this soon after the fish has gone is the strike that missed, not the next swing. */
+  graceS: number;
   reelTaps: number;
   tensionPerTap: number;
   slackPerS: number;
@@ -74,10 +76,6 @@ export interface FishingState {
   last: 'none' | 'swing' | 'cast' | 'dead' | 'early' | 'missed' | 'hook' | 'turn' | 'idle-turn';
 }
 
-const CASTS = 3;
-const CAST_PERIOD_S = 1.8;
-/** A press this soon after the fish has gone is the strike that missed, not the next swing. */
-export const FISHING_GRACE_S = 0.5;
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
 
 /** The cast's power `s` seconds into the swing: up to 1 and back down, once per period. */
@@ -162,7 +160,7 @@ export function fishingAct(p: FishingPublic, s: FishingState, t: number): void {
   fishingAdvance(p, s, t);
   if (s.outcome !== 'play') return;
   // The strike that came just too late is that, not the start of the next swing.
-  if (waiting && s.phase === 'idle' && t - goneAt < FISHING_GRACE_S) return;
+  if (waiting && s.phase === 'idle' && t - goneAt < p.graceS) return;
   switch (s.phase) {
     case 'idle':
       s.phase = 'swing';
@@ -213,11 +211,11 @@ export function generate(
   b: FishingBases,
 ): KindBoard<FishingPublic, FishingSolution> {
   const d = Math.max(1, Math.min(5, Math.round(difficulty)));
-  const shoalFrac = r3(0.36 - 0.04 * (d - 1));
+  const shoalFrac = r3(b.shoalFrac - b.shoalNarrowPerLevel * (d - 1));
   const shoal = r3(0.2 + rng() * (0.75 - shoalFrac));
   const bites: number[] = [];
   const nibbles: number[][] = [];
-  for (let c = 0; c < CASTS; c++) {
+  for (let c = 0; c < b.casts; c++) {
     // The first wait is the long one; a fish roused by a spent cast comes sooner, so three casts fit the light.
     const max = c === 0 ? b.biteMaxS : (b.biteMinS + b.biteMaxS) / 2;
     const bite = r3(b.biteMinS + rng() * (max - b.biteMinS));
@@ -242,13 +240,14 @@ export function generate(
     t += len + (1.2 + rng() * 1.2) * quick;
   }
   const pub: FishingPublic = {
-    casts: CASTS,
-    castPeriodS: CAST_PERIOD_S,
+    casts: b.casts,
+    castPeriodS: b.castPeriodS,
     shoal,
     shoalFrac,
     bites,
     nibbles,
-    strikeWindowS: r3(b.strikeWindowS * (1 - 0.08 * (d - 1))),
+    strikeWindowS: r3(b.strikeWindowS * (1 - b.strikeNarrowPerLevel * (d - 1))),
+    graceS: b.graceS,
     reelTaps: b.reelTaps + extraSteps(d),
     tensionPerTap: b.tensionPerTap,
     slackPerS: b.slackPerS,
@@ -256,7 +255,7 @@ export function generate(
     bandFrac,
     snapAt: b.snapAt,
     startTension: r3(bandLo + bandFrac / 2),
-    runPerS: r3(0.3 + 0.06 * d),
+    runPerS: r3(b.runPerS + b.runPerLevel * d),
     runCap: r3(b.snapAt - 0.04),
     runs,
     timeLimitS: b.timeLimitS,

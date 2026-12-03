@@ -6,9 +6,9 @@
 // bakes at that place's heat, its gauge climbing beside it. Drag it back out while the gauge stands in the marked
 // band: sooner and it goes back to the bench pale, later and the batch is lost. Several can bake at once. Keys: left
 // and right pick a place, up slides a loaf in, down pulls it, Space does whichever the place wants.
-import type { PeelAnswer, PeelPublic } from '@wdi/shared/rules';
+import { loafState, type LoafState, type PeelAnswer, type PeelPublic } from '@wdi/shared/rules';
 import { fill } from '../../ui/copy';
-import { MINIGAME_COPY as C } from '../../ui/copy/minigames';
+import { MINIGAME_COPY as C, type MinigameCopyId } from '../../ui/copy/minigames';
 import { h } from '../../ui/dom';
 import { reducedMotion } from '../vfx/motion';
 import type { MiniGameFactory } from './registry';
@@ -17,7 +17,7 @@ import { ART_H, ART_W, box, COLORS, createStage, loop } from './draw';
 
 type Act = PeelAnswer['acts'][number];
 
-export type LoafState = 'pale' | 'baked' | 'dark' | 'burnt';
+export type { LoafState };
 /** What the peel's last move came to. */
 export type PeelResult = 'none' | 'wait' | 'slid' | 'pale' | 'baked' | 'spoiled';
 
@@ -26,12 +26,8 @@ const FAIL_HOLD_MS = 900;
 
 const round3 = (x: number): number => Math.round(x * 1000) / 1000;
 
-/** What a loaf is at an age in oven-seconds: the rule's own reading (`rules/minigames/peel.ts` `loafState`). */
-export function loafState(pub: Pick<PeelPublic, 'bakeS' | 'bandS' | 'burnAfterS'>, age: number): LoafState {
-  if (age < pub.bakeS) return 'pale';
-  if (age <= pub.bakeS + pub.bandS) return 'baked';
-  return age <= pub.burnAfterS ? 'dark' : 'burnt';
-}
+/** What a loaf is at an age in oven-seconds: the rule's own reading. */
+export { loafState };
 
 /**
  * The board as the widget plays it: built from the server's `public`, it keeps the record `check` replays and repeats
@@ -233,7 +229,13 @@ export const peelGame: MiniGameFactory = (host) => {
 
   const sync = () => {
     const phase = model.won ? 'baked' : model.spoiled ? 'spoiled' : model.late ? 'late' : 'play';
-    const text = `${model.baked} / ${pub.loaves}`;
+    const text = fill(
+      C[phase === 'play' ? 'minigame.peel.progress' : (`minigame.peel.${phase}` as MinigameCopyId)],
+      {
+        baked: model.baked,
+        loaves: pub.loaves,
+      },
+    );
     if (status.textContent !== text) status.textContent = text;
     const set = (key: string, value: string) => {
       if (status.dataset[key] !== value) status.dataset[key] = value;
@@ -384,6 +386,8 @@ export const peelGame: MiniGameFactory = (host) => {
   draw();
   return {
     answer: () => model.answer(),
+    // A lost board is dealt again by the dialog and not sent (GDD 3.35).
+    lost: () => model.done && !model.won,
     destroy() {
       window.clearTimeout(hold);
       halt();

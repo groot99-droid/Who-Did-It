@@ -47,14 +47,14 @@ describe('the well widget', () => {
     expect(m.phase).toBe('fall');
     // A second drop is no drop.
     expect(m.drop()).toBeNull();
+    // The record goes out at the drop, with the first tick after it, once (A621: the dialog holds for the needle).
+    const sent = m.tick(0.02);
+    expect(sent).toEqual({ moves: [0] });
+    expect(m.sent).toBe(true);
     expect(run(m, FALL_S + 0.05)).toBeNull();
     expect(m.phase).toBe('spin');
     expect(m.fall).toBe(1);
-    // The record goes out `SETTLE_S` before the spin is up, once.
-    const sent = run(m, spec.spinS - SETTLE_S - FALL_S);
-    expect(sent).toEqual({ moves: [0] });
-    expect(m.sent).toBe(true);
-    expect(run(m, 0.5)).toBeNull();
+    expect(run(m, spec.spinS)).toBeNull();
     expect(stationOutcome('well', puzzle.solution, sent!.moves)?.done).toBe(true);
   });
 
@@ -134,8 +134,31 @@ describe('the well widget', () => {
     expect(m.phase).toBe('spin');
     m.reveal({ done: true, won: false, reveal: { band: 'jackpot' } });
     expect(m.band).toBeNull();
-    run(m, SETTLE_S + 0.05);
+    // The word came a second into the spin: the needle swings the spin out before it comes down.
+    run(m, spec.spinS + 0.05);
     expect(m.needle).toBe(0);
     expect(m.canDrop).toBe(false);
+  });
+
+  it('keeps an early word to itself until the spin is up, and tells the dialog how long to hold', () => {
+    const puzzle = deal();
+    const m = new WellModel(puzzle.public as WellPublic);
+    m.drop();
+    const sent = m.tick(0.02)!;
+    expect(m.restInS).toBe(0);
+    const end = stationOutcome('well', puzzle.solution, sent.moves)!;
+    m.reveal({ done: true, won: end.payoutMult > 0, reveal: end.reveal });
+    // Still falling, then swinging: the hold is what is left of the spin.
+    expect(m.phase).toBe('fall');
+    expect(m.restInS).toBeCloseTo(spec.spinS - 0.02, 5);
+    run(m, 1);
+    expect(m.phase).toBe('spin');
+    expect(m.restInS).toBeCloseTo(spec.spinS - 1.02, 5);
+    run(m, spec.spinS - SETTLE_S - 1.02 + 0.05);
+    expect(m.phase).toBe('settle');
+    run(m, SETTLE_S);
+    expect(m.phase).toBe('rest');
+    expect(m.restInS).toBe(0);
+    expect(m.needle).toBe(m.restOf(m.band));
   });
 });

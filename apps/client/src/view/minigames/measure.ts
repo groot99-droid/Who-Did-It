@@ -6,7 +6,19 @@
 // the vessel down, set the weights (left pan; a weight on the right pan, beside the powder, counts against it), hold
 // to pour until the beam stands level, and tip the pan in. The record is every move with its time; the server
 // replays it (`rules/minigames/measure.ts`). The remedies are invented: nothing here is a real drug or dose.
-import type { MeasureAnswer, MeasurePublic } from '@wdi/shared/rules';
+import {
+  MAX_LIST,
+  MEASURE_OP as OP,
+  measureLevel,
+  measureMove,
+  measureNet,
+  measurePoured,
+  measureStart,
+  type MeasureAnswer,
+  type MeasureOutcome,
+  type MeasurePublic,
+  type MeasureState,
+} from '@wdi/shared/rules';
 import { fill } from '../../ui/copy';
 import { MINIGAME_COPY as C } from '../../ui/copy/minigames';
 import { h } from '../../ui/dom';
@@ -15,59 +27,47 @@ import type { MiniGameFactory } from './registry';
 import { DEFAULT_SKINS } from './skin';
 import { ART_H, ART_W, box, COLORS, createStage, loop, type Rect } from './draw';
 
-// The lines the board says. They are the widget's own until the coordinator moves them into `ui/copy/minigames.ts`.
-const LINES = {
-  need: '{n} of {doses}: {drams} of {jar}.',
-  take: 'Take it down from the shelf.',
-  weigh: 'Set the weights, then hold to pour.',
-  pouring: 'Pouring...',
-  short: 'Short. Pour on.',
-  level: 'Level. Tip it in.',
-  over: 'Too much. Empty the pan.',
-  mixed: '{remedy}: mixed, and to the measure.',
-  spoiled: 'Spoiled: that is not what the card asks.',
-  late: 'Too slow. It has set.',
-  empty: 'Empty',
-  tip: 'Tip in',
-  left: '{w} left',
-  right: '{w} right',
-  weightTitle: 'Weight of {w}: on the bench, on the left pan, or on the right pan beside the powder',
-  keys: 'Space pours. Left and Right choose a vessel, 1 to {n} move a weight, Backspace empties, Enter tips in.',
-} as const;
+/** The lines the board says, off the deck (`ui/copy/minigames.ts`, `minigame.measure.<name>`). */
+const say = (name: string): string => (C as Record<string, string>)[`minigame.measure.${name}`] ?? '';
 
-/** The moves of a record, as the rule numbers them (`MEASURE_OP`). */
-const OP = { jar: 0, weight: 1, pour: 2, stop: 3, empty: 4, tip: 5 } as const;
-/** The longest record the rule reads (`MAX_LIST`). */
-const MAX_MOVES = 400;
 /** A lost board holds this long before it reports, so the line can be read. */
 const LOST_HOLD_MS = 900;
 /** How many drams off level put the beam hard over. */
 const FULL_TILT_DRAMS = 3;
 
-export type MeasureOutcome = 'play' | 'mixed' | 'spoiled' | 'late';
+export type { MeasureOutcome };
 
 /**
- * The board as the widget plays it. It repeats the rule's replay move for move, in the same arithmetic, as the
- * lock-pick's model repeats its rule (`@wdi/shared/rules` hands the widgets the kind's types only); `measure.test.ts`
- * plays boards through both and holds them to the same verdict. A move the bench does not allow is not recorded.
+ * The board as the widget plays it. Every move goes through the rule's own `measureMove`, at the model's clock, so
+ * the bench on the screen is the bench the server replays; a move the bench does not allow is not recorded.
  */
 export class MeasureModel {
   readonly log: number[][] = [];
   /** Seconds since the first tick. */
   elapsed = 0;
-  outcome: MeasureOutcome = 'play';
-  /** Lines of the card done. */
-  dose = 0;
-  /** The vessel in hand, or -1. */
-  jar = -1;
-  /** Where each weight is: 0 the bench, 1 the left pan, 2 the right pan with the powder. */
-  readonly places: number[];
-  /** The powder on the pan at the last stop, as a share of the pan. */
-  private settled = 0;
-  private pouringSince = -1;
+  private readonly state: MeasureState;
 
   constructor(readonly pub: MeasurePublic) {
-    this.places = pub.weights.map(() => 0);
+    this.state = measureStart(pub);
+  }
+
+  get outcome(): MeasureOutcome {
+    return this.state.outcome;
+  }
+
+  /** Lines of the card done. */
+  get dose(): number {
+    return this.state.dose;
+  }
+
+  /** The vessel in hand, or -1. */
+  get jar(): number {
+    return this.state.jar;
+  }
+
+  /** Where each weight is: 0 the bench, 1 the left pan, 2 the right pan with the powder. */
+  get places(): readonly number[] {
+    return this.state.places;
   }
 
   get done(): boolean {
@@ -79,7 +79,7 @@ export class MeasureModel {
   }
 
   get pouring(): boolean {
-    return this.pouringSince >= 0;
+    return this.state.pouringSince >= 0;
   }
 
   /** The line of the card in hand. */
@@ -89,21 +89,12 @@ export class MeasureModel {
 
   /** What the weights ask of the powder, in drams. */
   get net(): number {
-    let net = 0;
-    for (let i = 0; i < this.pub.weights.length; i++)
-      net += this.places[i] === 1 ? this.pub.weights[i]! : this.places[i] === 2 ? -this.pub.weights[i]! : 0;
-    return net;
-  }
-
-  private pouredAt(t: number): number {
-    return this.pouringSince < 0
-      ? this.settled
-      : Math.min(1, this.settled + this.pub.ratePerS * Math.max(0, t - this.pouringSince));
+    return measureNet(this.pub, this.state.places);
   }
 
   /** The powder on the pan now, as a share of the pan. */
   get poured(): number {
-    return this.pouredAt(this.elapsed);
+    return measurePoured(this.pub, this.state, this.elapsed);
   }
 
   /** How far the powder outweighs the weights, in shares of the pan: under 0 short, over 0 too much. */
@@ -113,7 +104,7 @@ export class MeasureModel {
 
   /** Whether the beam stands level with powder on the pan. */
   get level(): boolean {
-    return this.poured > 0 && Math.abs(this.off) <= this.pub.toleranceFrac;
+    return measureLevel(this.pub, this.state, this.poured);
   }
 
   /** The beam's lean, -1 (the weights' pan down) to 1 (the powder's pan down). */
@@ -123,51 +114,9 @@ export class MeasureModel {
   }
 
   private move(op: number, a = 0, b = 0): boolean {
-    if (this.done || this.log.length >= MAX_MOVES) return false;
+    if (this.done || this.log.length >= MAX_LIST) return false;
     const t = this.elapsed;
-    const p = this.pub;
-    if (t > p.timeLimitS) {
-      this.outcome = 'late';
-      return false;
-    }
-    const pouring = this.pouring;
-    switch (op) {
-      case OP.jar:
-        if (pouring || this.settled > 0 || !Number.isInteger(a) || a < 0 || a >= p.jars.length) return false;
-        this.jar = a;
-        break;
-      case OP.weight:
-        if (pouring || !Number.isInteger(a) || a < 0 || a >= p.weights.length) return false;
-        if (b !== 0 && b !== 1 && b !== 2) return false;
-        this.places[a] = b;
-        break;
-      case OP.pour:
-        if (pouring || this.jar < 0) return false;
-        this.pouringSince = t;
-        break;
-      case OP.stop:
-        if (!pouring) return false;
-        this.settled = this.pouredAt(t);
-        this.pouringSince = -1;
-        break;
-      case OP.empty:
-        if (pouring || this.settled <= 0) return false;
-        this.settled = 0;
-        break;
-      case OP.tip: {
-        if (pouring || !this.level) return false;
-        const want = p.doses[this.dose]!;
-        const right =
-          this.jar === want.jar && Math.abs(this.settled - want.drams / p.capacity) <= p.toleranceFrac;
-        this.settled = 0;
-        this.jar = -1;
-        if (!right) this.outcome = 'spoiled';
-        else if (++this.dose >= p.doses.length) this.outcome = 'mixed';
-        break;
-      }
-      default:
-        return false;
-    }
+    if (!measureMove(this.pub, this.state, t, op, a, b)) return false;
     this.log.push(op === OP.jar ? [t, op, a] : op === OP.weight ? [t, op, a, b] : [t, op]);
     return true;
   }
@@ -205,7 +154,7 @@ export class MeasureModel {
   tick(dt: number): void {
     if (this.done) return;
     this.elapsed += dt;
-    if (this.elapsed > this.pub.timeLimitS) this.outcome = 'late';
+    if (this.elapsed > this.pub.timeLimitS) this.state.outcome = 'late';
     // A pan filled to the brim takes no more.
     else if (this.pouring && this.poured >= 1) this.stop();
   }
@@ -217,8 +166,8 @@ export class MeasureModel {
 
 /** The line the board says now. */
 export function measureLine(m: MeasureModel): string {
-  if (m.outcome !== 'play') return fill(LINES[m.outcome], { remedy: m.pub.remedy });
-  const need = fill(LINES.need, {
+  if (m.outcome !== 'play') return fill(say(m.outcome), { remedy: m.pub.remedy });
+  const need = fill(say('need'), {
     n: m.dose + 1,
     doses: m.pub.doses.length,
     drams: m.need.drams,
@@ -227,16 +176,16 @@ export function measureLine(m: MeasureModel): string {
   const tol = m.pub.toleranceFrac;
   const what =
     m.jar < 0
-      ? LINES.take
+      ? say('take')
       : m.pouring
-        ? LINES.pouring
+        ? say('pouring')
         : m.poured <= 0
-          ? LINES.weigh
+          ? say('weigh')
           : m.off > tol
-            ? LINES.over
+            ? say('over')
             : m.off < -tol
-              ? LINES.short
-              : LINES.level;
+              ? say('short')
+              : say('level');
   return `${need} ${what}`;
 }
 
@@ -259,7 +208,7 @@ export const measureGame: MiniGameFactory = (host) => {
     {
       class: 'wdi-hint',
       'data-testid': 'minigame-measure-hint',
-      title: fill(LINES.keys, { n: pub.weights.length }),
+      title: fill(say('keys'), { n: pub.weights.length }),
     },
     fill(C['minigame.measure.hint'], { station: skin.station, piece }),
   );
@@ -276,7 +225,7 @@ export const measureGame: MiniGameFactory = (host) => {
       type: 'button',
       class: 'wdi-btn wdi-btn--sm',
       'data-testid': `minigame-measure-weight-${i}`,
-      title: fill(LINES.weightTitle, { w }),
+      title: fill(say('weightTitle'), { w }),
     }),
   );
   const pourBtn = h(
@@ -290,12 +239,12 @@ export const measureGame: MiniGameFactory = (host) => {
   const emptyBtn = h(
     'button',
     { type: 'button', class: 'wdi-btn wdi-btn--sm', 'data-testid': 'minigame-measure-empty' },
-    LINES.empty,
+    say('empty'),
   );
   const tipBtn = h(
     'button',
     { type: 'button', class: 'wdi-btn wdi-btn--sm', 'data-testid': 'minigame-measure-tip' },
-    LINES.tip,
+    say('tip'),
   );
   const shelf = h('div', { style: ROW, 'data-testid': 'minigame-measure-jars' }, ...jarBtns);
   const bench = h('div', { style: ROW, 'data-testid': 'minigame-measure-weights' }, ...weightBtns);
@@ -413,7 +362,7 @@ export const measureGame: MiniGameFactory = (host) => {
     weightBtns.forEach((btn, i) => {
       const w = pub.weights[i]!;
       const at = model.places[i];
-      const label = at === 1 ? fill(LINES.left, { w }) : at === 2 ? fill(LINES.right, { w }) : String(w);
+      const label = at === 1 ? fill(say('left'), { w }) : at === 2 ? fill(say('right'), { w }) : String(w);
       if (btn.textContent !== label) btn.textContent = label;
       btn.disabled = model.done || model.pouring;
     });
@@ -508,6 +457,8 @@ export const measureGame: MiniGameFactory = (host) => {
   tell();
   return {
     answer: () => model.answer(),
+    // A lost board is dealt again by the dialog and not sent (GDD 3.35).
+    lost: () => model.done && !model.won,
     destroy() {
       window.clearTimeout(hold);
       halt();

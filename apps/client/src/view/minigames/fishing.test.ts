@@ -112,7 +112,7 @@ describe('the fishing widget', () => {
     expect(fishingLine(model, 'float', 'water')).toMatch(/^Too soon/);
     castAtShoal(model);
     wait(model, () => model.biting);
-    expect(fishingLine(model, 'float', 'water')).toBe('It is under. Strike!');
+    expect(fishingLine(model, 'float', 'water')).toBe('It is under. Strike.');
     model.tick(pub.strikeWindowS + 0.1);
     expect([model.view.outcome, model.done, model.won]).toEqual(['spent', true, false]);
     expect(fishingLine(model, 'float', 'water')).toBe('No bait left.');

@@ -8,7 +8,7 @@
 // place off the bull, so every throw is brought in and timed afresh. The record is each throw's time and held aim,
 // which the server replays (`rules/minigames/darts.ts`); this model repeats that replay so the board can show the
 // score, and `darts.test.ts` holds the two to the same verdict.
-import type { DartsAnswer, DartsPublic } from '@wdi/shared/rules';
+import { dartsScoreAt, dartsSwayAt, type DartsAnswer, type DartsPublic } from '@wdi/shared/rules';
 import { fill } from '../../ui/copy';
 import { MINIGAME_COPY as C } from '../../ui/copy/minigames';
 import { h } from '../../ui/dom';
@@ -33,25 +33,9 @@ const POP_S = 0.9;
 const round3 = (n: number): number => Math.round(n * 1000) / 1000;
 const clamp = (n: number, lim: number): number => Math.max(-lim, Math.min(lim, n));
 
-function wavesAt(waves: Sway['x'], t: number): number {
-  let sum = 0;
-  for (const w of waves) sum += w.amp * Math.sin(2 * Math.PI * (t / w.periodS + w.phase));
-  return sum;
-}
-
-/** Where the sway stands at `t`, as the rule reads it (`dartsSwayAt`). */
-export const swayAt = (sway: Sway, t: number): { x: number; y: number } => ({
-  x: wavesAt(sway.x, t),
-  y: wavesAt(sway.y, t),
-});
-
-/** What a dart at (`x`, `y`) scores, as the rule reads it (`dartsScoreAt`). */
-export function scoreAt(pub: DartsPublic, x: number, y: number): number {
-  const r = Math.hypot(x, y);
-  if (r <= pub.bullFrac) return pub.bullScore;
-  if (r <= pub.ringFrac) return pub.ringScore;
-  return r <= 1 ? pub.boardScore : 0;
-}
+/** Where the sway stands at `t` and what a dart scores: the rule's own readings. */
+export const swayAt: (sway: Sway, t: number) => { x: number; y: number } = dartsSwayAt;
+export const scoreAt: (pub: DartsPublic, x: number, y: number) => number = dartsScoreAt;
 
 export interface Landed {
   x: number;
@@ -179,7 +163,12 @@ export const dartsGame: MiniGameFactory = (host) => {
   const px = (p: { x: number; y: number }) => ({ x: CX + p.x * R, y: CY + p.y * R });
 
   const say = () => {
-    status.textContent = `${model.total} / ${pub.targetScore}`;
+    const figures = { total: model.total, target: pub.targetScore, left: model.left };
+    const line = fill(
+      C[model.done ? (model.won ? 'minigame.darts.won' : 'minigame.darts.lost') : 'minigame.darts.progress'],
+      figures,
+    );
+    if (status.textContent !== line) status.textContent = line;
     status.dataset.total = String(model.total);
     status.dataset.left = String(model.left);
     status.dataset.state = model.done ? (model.won ? 'won' : 'lost') : model.ready ? 'ready' : 'wait';

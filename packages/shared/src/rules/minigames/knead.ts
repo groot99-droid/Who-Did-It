@@ -39,8 +39,6 @@ export interface KneadAnswer {
 
 export type KneadOutcome = 'kneaded' | 'torn' | 'incomplete' | 'invalid';
 
-/** Each level of difficulty above 1 takes this share off the ready window. */
-const NARROW_PER_LEVEL = 0.15;
 /** Slack for the three-decimal rounding of a record's times. */
 const EPS = 0.005;
 /** The pause the solved record leaves between two pushes: the fold. */
@@ -55,7 +53,7 @@ export function generate(difficulty: number, rng: Rng, b: KneadBases): KindBoard
   const d = Math.max(1, Math.min(5, Math.round(difficulty)));
   const folds = b.folds + Math.floor((d - 1) / 2);
   const span = b.pushMaxS - b.pushMinS;
-  const readyLenS = round3(span * (1 - NARROW_PER_LEVEL * (d - 1)));
+  const readyLenS = round3(span * (1 - b.narrowPerLevel * (d - 1)));
   const sides: number[] = [];
   const readyS: number[] = [];
   for (let i = 0; i < folds; i++) {

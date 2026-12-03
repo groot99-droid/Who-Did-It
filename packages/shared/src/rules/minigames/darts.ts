@@ -57,21 +57,14 @@ export interface DartsAnswer {
   throws: DartsThrow[];
 }
 
-const GAP_S = 0.5;
-const REACH = 1.2;
-/** The slow sway's reach at difficulty 1 and what each level adds, in board radii. */
-const SWAY_BASE = 0.3;
-const SWAY_PER_LEVEL = 0.07;
-/** Each level shortens the sway's period by this share. */
-const QUICKEN_PER_LEVEL = 0.07;
-/** The tremor: nothing at difficulty 1, this much more per level, at about a fifth of the sway's period. */
-const TREMOR_PER_LEVEL = 0.015;
+// The tunable sizes of the sway (its reach, its quickening, the tremor, the rest place, the arm's gap and the aim's
+// reach) are `balance.json` `minigames.darts`. What follows is the figure's fixed shape.
 /** The second axis runs at one of these multiples of the first's period, so the figure never just circles. */
 const AXIS_RATIOS = [0.62, 0.77, 1.31, 1.45];
 /** The second axis reaches this share of the first. */
 const SECOND_AXIS = 0.8;
-/** The hand rests this far from the bull between darts (a ring the rest place is drawn on). */
-const REST_AT = 0.7;
+/** The tremor runs at these shares of the sway's period on the first and the second axis. */
+const TREMOR_PERIODS = [0.21, 0.17] as const;
 
 const round3 = (n: number): number => Math.round(n * 1000) / 1000;
 const level = (difficulty: number): number => Math.max(1, Math.min(5, Math.round(difficulty))) - 1;
@@ -97,9 +90,9 @@ export function dartsScoreAt(s: DartsPublic, x: number, y: number): number {
 
 export function generate(difficulty: number, rng: Rng, b: DartsBases): KindBoard<DartsPublic, DartsSolution> {
   const lv = level(difficulty);
-  const amp = SWAY_BASE + SWAY_PER_LEVEL * lv;
-  const periodS = b.swayPeriodS * (1 - QUICKEN_PER_LEVEL * lv);
-  const tremor = TREMOR_PER_LEVEL * lv;
+  const amp = b.swayAmp + b.swayAmpPerLevel * lv;
+  const periodS = b.swayPeriodS * (1 - b.quickenPerLevel * lv);
+  const tremor = b.tremorPerLevel * lv;
   const sways: DartsSway[] = [];
   for (let i = 0; i < b.throws; i++) {
     const ratio = AXIS_RATIOS[pick(rng, AXIS_RATIOS.length)]!;
@@ -110,14 +103,18 @@ export function generate(difficulty: number, rng: Rng, b: DartsBases): KindBoard
       { amp: round3(amp * SECOND_AXIS), periodS: round3(periodS * ratio), phase: round3(rng()) },
     ];
     if (tremor > 0) {
-      first.push({ amp: round3(tremor), periodS: round3(periodS * 0.21), phase: round3(rng()) });
-      second.push({ amp: round3(tremor), periodS: round3(periodS * 0.17), phase: round3(rng()) });
+      first.push({ amp: round3(tremor), periodS: round3(periodS * TREMOR_PERIODS[0]), phase: round3(rng()) });
+      second.push({
+        amp: round3(tremor),
+        periodS: round3(periodS * TREMOR_PERIODS[1]),
+        phase: round3(rng()),
+      });
     }
     const turn = rng() * 2 * Math.PI;
     sways.push({
       x: flip ? second : first,
       y: flip ? first : second,
-      rest: { x: round3(Math.cos(turn) * REST_AT), y: round3(Math.sin(turn) * REST_AT) },
+      rest: { x: round3(Math.cos(turn) * b.restAt), y: round3(Math.sin(turn) * b.restAt) },
     });
   }
   const pub: DartsPublic = {
@@ -129,8 +126,8 @@ export function generate(difficulty: number, rng: Rng, b: DartsBases): KindBoard
     bullScore: b.bullScore,
     ringScore: b.ringScore,
     boardScore: b.boardScore,
-    gapS: GAP_S,
-    reach: REACH,
+    gapS: b.gapS,
+    reach: b.reach,
     sways,
   };
   return { public: pub, solution: cloneBoard(pub) };

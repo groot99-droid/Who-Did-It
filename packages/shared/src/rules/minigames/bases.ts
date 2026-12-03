@@ -10,6 +10,8 @@ export interface DiceBases {
   dice: number;
   sides: number;
   rerolls: number;
+  /** The house takes this many throws more than the seat took: the house's edge. */
+  houseExtra: number;
   /** What a win, a big win (the best hand) and a tie return, as multiples of the stake. A loss returns nothing. */
   payoutWin: number;
   payoutBig: number;
@@ -49,6 +51,19 @@ export interface DartsBases {
   ringScore: number;
   boardScore: number;
   targetScore: number;
+  /** The least time between two throws, and before the first: the arm draws back. */
+  gapS: number;
+  /** How far from the bull an aim may be held on each axis, in board radii. */
+  reach: number;
+  /** The slow sway's reach at difficulty 1 and what each level adds, in board radii. */
+  swayAmp: number;
+  swayAmpPerLevel: number;
+  /** Each level shortens the sway's period by this share. */
+  quickenPerLevel: number;
+  /** The tremor on top of the sway: nothing at difficulty 1, this much more per level, in board radii. */
+  tremorPerLevel: number;
+  /** The hand rests this far from the bull before each dart, in board radii. */
+  restAt: number;
   timeLimitS: number;
 }
 
@@ -74,6 +89,8 @@ export interface KneadBases {
   pushMaxS: number;
   tearBelowS: number;
   maxTears: number;
+  /** Each level of difficulty above 1 takes this share off a stroke's ready window. */
+  narrowPerLevel: number;
   timeLimitS: number;
 }
 
@@ -85,6 +102,15 @@ export interface RakeBases {
   flatTolerance: number;
   /** How wide the glow a timber must land on is, as a fraction of the bed. */
   glowFrac: number;
+  /** Each level of difficulty above 1 takes this share off `flatTolerance`. */
+  tolerancePerLevel: number;
+  /** Billets that may miss the glow. */
+  spares: number;
+  /** The glow travels the bed and back once in `glowPeriodS` at difficulty 1, `glowFasterPerLevelS` less per level. */
+  glowPeriodS: number;
+  glowFasterPerLevelS: number;
+  /** The least time between two drops. */
+  dropGapS: number;
   timeLimitS: number;
 }
 
@@ -94,6 +120,13 @@ export interface PeelBases {
   bakeS: number;
   bandFrac: number;
   burnAfterS: number;
+  /** Each level of difficulty above 1 takes this share off the baked band. */
+  bandNarrowPerLevel: number;
+  /** A place's heat lies within `heatSpread` of 1 at difficulty 1, `heatSpreadPerLevel` wider per level. */
+  heatSpread: number;
+  heatSpreadPerLevel: number;
+  /** The least time between two moves of the peel. */
+  gapS: number;
   timeLimitS: number;
 }
 
@@ -107,6 +140,19 @@ export interface FishingBases {
   slackPerS: number;
   tensionBandFrac: number;
   snapAt: number;
+  /** Casts a board gives, and how long the swing's power takes to run up and back. */
+  casts: number;
+  castPeriodS: number;
+  /** The shoal's width on the cast's reach at difficulty 1, and what each level takes off it. */
+  shoalFrac: number;
+  shoalNarrowPerLevel: number;
+  /** Each level of difficulty above 1 takes this share off `strikeWindowS`. */
+  strikeNarrowPerLevel: number;
+  /** How fast a running fish tightens the line: `runPerS` plus `runPerLevel` for each level of difficulty. */
+  runPerS: number;
+  runPerLevel: number;
+  /** A press this soon after the fish has gone is the strike that missed, not the next swing. */
+  graceS: number;
   timeLimitS: number;
 }
 
@@ -117,6 +163,8 @@ export interface MeasureBases {
   toleranceFrac: number;
   /** The weights on the pan, in drams. */
   weights: number[];
+  /** Each level of difficulty above 1 takes this share off `toleranceFrac`. */
+  narrowPerLevel: number;
   timeLimitS: number;
 }
 
@@ -127,6 +175,12 @@ export interface BellBases {
   bandFrac: number;
   weakBelow: number;
   maxWeak: number;
+  /** Each level of difficulty above 1 makes the swing this much less even (a share of the period, either way). */
+  spreadPerLevel: number;
+  /** Each level above 1 takes this share off the moment a grab may land in. */
+  narrowPerLevel: number;
+  /** A held pull draws the whole rope in this share of the period. */
+  pullFrac: number;
   timeLimitS: number;
 }
 

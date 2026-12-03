@@ -7,16 +7,20 @@
 // lightly for a shallow notch and hard where the true gate sits deep. Turning back the other way is the stop: on the
 // true gate the wheel sets and the next is in hand, anywhere else every wheel drops. The record is the dial's
 // movements, which the server replays (`rules/minigames/safe.ts`, `safeRead`); `SafeModel` repeats that replay.
-import type { SafeAnswer, SafePublic } from '@wdi/shared/rules';
+import {
+  SAFE_MAX_LAPS as MAX_LAPS,
+  safeDist,
+  safeFeel,
+  type SafeAnswer,
+  type SafePublic,
+} from '@wdi/shared/rules';
 import { fill } from '../../ui/copy';
-import { MINIGAME_COPY as C } from '../../ui/copy/minigames';
+import { MINIGAME_COPY as C, type MinigameCopyId } from '../../ui/copy/minigames';
 import { h } from '../../ui/dom';
 import type { MiniGameFactory } from './registry';
 import { DEFAULT_SKINS } from './skin';
 import { ART_H, ART_W, box, COLORS, createStage, loop, type Rect } from './draw';
 
-/** No single movement is longer than this many whole turns of the dial (the rule's own bound). */
-const MAX_LAPS = 8;
 /** A dragged dial turns back only after this many marks the other way, so a shaking finger is no stop. */
 const BACK_MARKS = 1.5;
 /** A held control turns one mark, waits, then one mark every `REPEAT_MS`. */
@@ -65,20 +69,9 @@ export class SafeModel {
     return Math.sign(this.turned);
   }
 
-  private dist(a: number, b: number): number {
-    const d = mod(a - b, this.pub.numbers);
-    return Math.min(d, this.pub.numbers - d);
-  }
-
   /** What the hand feels now: 2 the true gate sitting deep, 1 a shallow notch, 0 smooth metal. */
   get feel(): 0 | 1 | 2 {
-    const p = this.pub;
-    const gate = p.gates[this.set];
-    if (this.opened || gate === undefined) return 0;
-    const d = this.dist(this.pos, gate);
-    if (d <= p.toleranceTicks) return 2;
-    if (d <= p.feelTicks) return 1;
-    return (p.falseGates[this.set] ?? []).some((f) => this.dist(this.pos, f) <= p.toleranceTicks) ? 1 : 0;
+    return this.opened ? 0 : safeFeel(this.pub, this.set, this.pos);
   }
 
   /** Turns the dial one mark, clockwise for 1. Turning back from a movement is its stop. */
@@ -96,7 +89,7 @@ export class SafeModel {
     this.stops.push({ t, turn: this.turned });
     this.lastStop = t;
     this.turned = 0;
-    const hit = this.dist(this.pos, p.gates[this.set]!) <= p.toleranceTicks;
+    const hit = safeDist(this.pos, p.gates[this.set]!, p.numbers) <= p.toleranceTicks;
     this.set = hit ? this.set + 1 : 0;
     if (this.set >= p.wheels) {
       this.opened = true;
@@ -182,7 +175,18 @@ export const safeGame: MiniGameFactory = (host) => {
   let lastFeel = 0;
 
   const say = () => {
-    mark.textContent = String(model.pos);
+    const line = fill(
+      C[
+        model.state === 'play' ? 'minigame.safe.progress' : (`minigame.safe.${model.state}` as MinigameCopyId)
+      ],
+      {
+        mark: model.pos,
+        set: model.set,
+        wheels: pub.wheels,
+      },
+    );
+    if (mark.textContent !== line) mark.textContent = line;
+    mark.dataset.mark = String(model.pos);
     mark.dataset.state = model.state;
     mark.dataset.feel = String(model.feel);
     mark.dataset.set = String(model.set);
@@ -397,6 +401,8 @@ export const safeGame: MiniGameFactory = (host) => {
   draw();
   return {
     answer: () => model.answer(),
+    // A lost board is dealt again by the dialog and not sent (GDD 3.35).
+    lost: () => model.done && !model.opened,
     destroy() {
       window.clearTimeout(hold);
       stopRepeat();

@@ -243,7 +243,7 @@ export function generate(
     capacity,
     doses: order.map((o, i) => ({ jar: from[i]!, drams: drams[o]! })),
     ratePerS: b.ratePerS,
-    toleranceFrac: r3(b.toleranceFrac * (1 - 0.1 * (d - 1))),
+    toleranceFrac: r3(b.toleranceFrac * (1 - b.narrowPerLevel * (d - 1))),
     timeLimitS: b.timeLimitS,
   };
   return {

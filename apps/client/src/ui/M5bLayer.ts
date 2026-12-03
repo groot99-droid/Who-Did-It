@@ -349,13 +349,17 @@ class Layer implements M5bLayer {
   }
 
   /**
-   * `?minigame=<kind>`: opens that kind's board at once and judges the answer in place (a demo and test hook);
+   * `?minigame=<kind>` (with an optional `&seed=<n>`): opens that kind's board at once and judges the answer in place (a demo and test hook);
    * `window.__wdiMinigame` (`DevMinigameHook`) exists only on such a run.
    */
   private devMinigame(): void {
-    const kind = new URLSearchParams(location.search).get('minigame') as MinigameKind | null;
+    const query = new URLSearchParams(location.search);
+    const kind = query.get('minigame') as MinigameKind | null;
     if (!kind || !Object.hasOwn(MINIGAMES, kind)) return;
-    const board = devBoard(kind);
+    // `&seed=<n>` picks the deal (a whole number; the specs name one so a hand-played board is the same every run).
+    const seed = Number(query.get('seed') ?? '');
+    const board =
+      query.has('seed') && Number.isInteger(seed) && seed >= 0 ? devBoard(kind, seed) : devBoard(kind);
     const verdict = (taskId: string, answer: unknown) => {
       // A served kind (GDD 3.35) is answered here as the server would: the record is read and its word sent back.
       if (isServedKind(kind) && isStationKind(kind)) {

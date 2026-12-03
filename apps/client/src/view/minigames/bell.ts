@@ -6,9 +6,9 @@
 // it down: drag it on the board, or hold the control or Space. A grab on the swing rings a stroke of the hour; a short
 // draw is a weak clang, and so is a grab off the swing. The record is every pull, which the server replays
 // (`rules/minigames/bell.ts`, `bellRead`); `BellModel` repeats that replay so the board knows when the ring is over.
-import type { BellAnswer, BellPublic } from '@wdi/shared/rules';
+import { bellTopNear, type BellAnswer, type BellPublic } from '@wdi/shared/rules';
 import { fill } from '../../ui/copy';
-import { MINIGAME_COPY as C } from '../../ui/copy/minigames';
+import { MINIGAME_COPY as C, type MinigameCopyId } from '../../ui/copy/minigames';
 import { h } from '../../ui/dom';
 import type { MiniGameFactory } from './registry';
 import { DEFAULT_SKINS } from './skin';
@@ -61,18 +61,12 @@ export class BellModel {
 
   /** The time a swing takes, as the board was dealt it. */
   private get swingS(): number {
-    return this.pub.pullS * 4;
+    return this.pub.periodS;
   }
 
-  /** The index of the top nearest `t`. */
+  /** The index of the top nearest `t`: the rule's own reading. */
   private near(t: number): number {
-    const { tops } = this.pub;
-    let best = -1;
-    for (let i = 0; i < tops.length; i++) {
-      if (best < 0 || Math.abs(tops[i]! - t) < Math.abs(tops[best]! - t)) best = i;
-      else if (tops[i]! > t) break;
-    }
-    return best;
+    return bellTopNear(this.pub.tops, t);
   }
 
   /** Whether a grab at `t` would be on the swing. */
@@ -222,7 +216,17 @@ export const bellGame: MiniGameFactory = (host) => {
   let last: BellClang | null = null;
 
   const say = () => {
-    count.textContent = `${model.strokes} / ${pub.strokes}`;
+    const line = fill(
+      C[
+        model.state !== 'play'
+          ? (`minigame.bell.${model.state}` as MinigameCopyId)
+          : last !== null && last !== 'full'
+            ? 'minigame.bell.weak'
+            : 'minigame.bell.progress'
+      ],
+      { strokes: model.strokes, hour: pub.strokes },
+    );
+    if (count.textContent !== line) count.textContent = line;
     count.dataset.state = model.state;
     count.dataset.swing = model.onSwing() ? '1' : '0';
     count.dataset.weak = String(model.weak);
@@ -368,6 +372,8 @@ export const bellGame: MiniGameFactory = (host) => {
   draw();
   return {
     answer: () => model.answer(),
+    // A lost board is dealt again by the dialog and not sent (GDD 3.35).
+    lost: () => model.done && !(model.state === 'rung'),
     destroy() {
       window.clearTimeout(hold);
       halt();

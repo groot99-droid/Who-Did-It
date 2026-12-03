@@ -28,9 +28,6 @@ const SLIDE_S = 0.22;
 const NATURAL_HOLD_MS = 700;
 const HOUSE_BEAT_S = 0.28;
 
-/** Lines the deck does not hold yet (asked of the coordinator); the fallback is what the control says until it does. */
-const line = (id: string, fallback: string): string => (C as Record<string, string>)[id] ?? fallback;
-
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const SUITS = ['♠', '♥', '♦', '♣'];
 /** A card as the rule numbers it (rank `card % 13`, suit `floor(card / 13) % 4`), in letters. */
@@ -141,7 +138,8 @@ const SUIT_MARKS: number[][] = [
   [0b01110, 0b10101, 0b11111, 0b10101, 0b01110],
 ];
 
-const RESULT_NAME: Record<string, string> = { big: 'NATURAL', win: 'WIN', push: 'PUSH', loss: 'LOST' };
+/** A word off the deck, in the capitals the table's pixel type is drawn in. */
+const deckWord = (id: string): string => ((C as Record<string, string>)[id] ?? '').toUpperCase();
 
 export const cardsGame: MiniGameFactory = (host) => {
   const pub = host.pub as CardsPublic;
@@ -167,7 +165,7 @@ export const cardsGame: MiniGameFactory = (host) => {
   const stand = h(
     'button',
     { type: 'button', class: 'wdi-btn', 'data-testid': 'minigame-cards-stand' },
-    line('minigame.cards.stand', 'Stand'),
+    C['minigame.cards.stand'],
   );
   const row = h('div', { 'data-testid': 'minigame-cards-controls' }, ...stakes, act, stand);
   row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center';
@@ -207,8 +205,7 @@ export const cardsGame: MiniGameFactory = (host) => {
       b.setAttribute('aria-pressed', String(i === model.stake));
       b.classList.toggle('wdi-btn--ghost', i !== model.stake);
     });
-    act.textContent =
-      model.moves.length === 0 ? C['minigame.cards.act'] : line('minigame.cards.hit', 'Another card');
+    act.textContent = model.moves.length === 0 ? C['minigame.cards.act'] : C['minigame.cards.hit'];
     act.disabled = phase === 'wait' || phase === 'done' || model.natural;
     stand.disabled = phase !== 'play';
     stand.hidden = model.moves.length === 0;
@@ -280,7 +277,7 @@ export const cardsGame: MiniGameFactory = (host) => {
     g.fillRect(2, 2, ART_W - 4, ART_H - 8);
     g.fillStyle = COLORS.ink;
     g.fillRect(2, 47, ART_W - 4, 1);
-    text('HOUSE', 5, 3, COLORS.fog);
+    text(deckWord('minigame.cards.house'), 5, 3, COLORS.fog);
 
     // The deck: where the cards come from, and a tap on it turns one.
     drawBack(DECK.x + 2, DECK.y - 1);
@@ -311,7 +308,7 @@ export const cardsGame: MiniGameFactory = (host) => {
       });
       const over = r.total > pub.target;
       text(String(r.total), 5, 86, over ? COLORS.blood : r.total === pub.target ? COLORS.teal : COLORS.bone);
-      if (r.soft) text('SOFT', 26, 86, COLORS.fog);
+      if (r.soft) text(deckWord('minigame.cards.soft'), 26, 86, COLORS.fog);
       for (let k = 0; k < pub.maxHits; k++) {
         g.fillStyle = k < r.hitsLeft ? COLORS.lantern : COLORS.fog;
         g.fillRect(ART_W - 10 - k * 6, 86, 4, 7);
@@ -322,7 +319,8 @@ export const cardsGame: MiniGameFactory = (host) => {
     }
     // The verdict, in the foot between the hand and the marks.
     if (settled && r?.result) {
-      const label = r.bust === 'mine' ? 'BUST' : (RESULT_NAME[r.result] ?? '');
+      const label =
+        r.bust === 'mine' ? deckWord('minigame.cards.bust') : deckWord(`minigame.cards.result.${r.result}`);
       const won = r.result === 'big' || r.result === 'win';
       text(label, 92, 86, won ? COLORS.teal : r.result === 'push' ? COLORS.mustard : COLORS.blood, 'center');
     }
@@ -403,7 +401,7 @@ export const cardsGame: MiniGameFactory = (host) => {
         const result = (end.reveal as Partial<CardsReveal> | undefined)?.result;
         told.textContent =
           result === 'push'
-            ? line('minigame.cards.push', 'Your stake comes back.')
+            ? C['minigame.cards.push']
             : C[
                 result === 'big' || result === 'win' || (!result && end.won)
                   ? 'minigame.cards.won'

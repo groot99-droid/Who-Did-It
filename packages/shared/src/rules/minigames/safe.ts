@@ -53,7 +53,7 @@ export interface SafeReading {
 }
 
 /** No single movement is longer than this many whole turns of the dial. */
-const MAX_LAPS = 8;
+export const SAFE_MAX_LAPS = 8;
 
 const mod = (n: number, m: number): number => ((n % m) + m) % m;
 
@@ -134,7 +134,7 @@ export function safeRead(s: SafeSolution, stops: unknown): SafeReading {
     if (typeof stop !== 'object' || stop === null) return bad;
     const { t, turn } = stop;
     if (!isNum(t) || !isNum(turn) || !Number.isInteger(turn) || turn === 0) return bad;
-    if (Math.abs(turn) > s.numbers * MAX_LAPS || Math.sign(turn) === way) return bad;
+    if (Math.abs(turn) > s.numbers * SAFE_MAX_LAPS || Math.sign(turn) === way) return bad;
     if (t - last < s.minTurnS || t > s.timeLimitS || set >= s.wheels) return bad;
     last = t;
     way = Math.sign(turn);

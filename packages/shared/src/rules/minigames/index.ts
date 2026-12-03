@@ -29,6 +29,44 @@ export type { MeasureAnswer, MeasurePublic } from './measure';
 export type { PeelAnswer, PeelPublic } from './peel';
 export type { RakeAnswer, RakePublic } from './rake';
 export type { SafeAnswer, SafePublic } from './safe';
+// The replay and the maths a widget shares with its rule, so the board on the screen is read by the same code that
+// judges the record (the integration pass of A621): a widget imports these and repeats nothing.
+export { bellRead, bellTopNear } from './bell';
+export type { BellOutcome, BellReading } from './bell';
+export { cardPips, cardsAdvice, cardsTotal } from './cards';
+export { CIPHER_LETTERS, cipherDecode, cipherLetter, cipherWheelOf } from './cipher';
+export { dartsScoreAt, dartsScores, dartsSwayAt } from './darts';
+export type { DartsSway, DartsThrow, DartsWave } from './darts';
+export { diceHand, diceHouseOdds, diceScore } from './dice';
+export type { DiceHand, DiceResult } from './dice';
+export {
+  fishingAct,
+  fishingAdvance,
+  fishingPower,
+  fishingReplay,
+  fishingRunning,
+  fishingStart,
+} from './fishing';
+export type { FishingOutcome, FishingPhase, FishingState } from './fishing';
+export { foldBack, kneadOutcome } from './knead';
+export type { KneadOutcome, KneadStroke } from './knead';
+export {
+  MEASURE_OP,
+  measureLevel,
+  measureMove,
+  measureNet,
+  measurePoured,
+  measureReplay,
+  measureStart,
+} from './measure';
+export type { MeasureDose, MeasureOutcome, MeasureState } from './measure';
+export { loafState, peelOutcome } from './peel';
+export type { LoafState, PeelAct, PeelOutcome } from './peel';
+export { bedFlat, glowStartAt, rakeOutcome, rakeStroke } from './rake';
+export type { RakeDrop, RakeOutcome, RakeStroke } from './rake';
+export { SAFE_MAX_LAPS, safeDist, safeFeel, safeRead } from './safe';
+export type { SafeOutcome, SafeReading, SafeStop } from './safe';
+export { MAX_LIST } from './util';
 export { WELL_BANDS, wellBand, wellPrice } from './well';
 export type { WellAnswer, WellBand, WellPublic, WellReveal, WellSolution } from './well';
 

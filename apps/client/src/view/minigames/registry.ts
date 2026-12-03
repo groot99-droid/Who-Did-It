@@ -83,6 +83,17 @@ export interface MiniGame {
   answer?(): unknown;
   /** A served kind: what the server answered to the last `submit`. After a `done` reveal the dialog closes itself. */
   reveal?(end: MiniGameEnd): void;
+  /**
+   * A served kind, read right after a `done` reveal: how long the dialog keeps the server's last line back, in
+   * milliseconds, where the board has something to finish first (the well's needle). Absent or 0: at once.
+   */
+  endHoldMs?(): number;
+  /**
+   * A skill kind, read when `onDone` fires: whether the board in hand was lost. The server keeps a board open on a
+   * wrong record unless its row is one round (GDD 3.35), so the dialog then sends nothing and deals the same board
+   * again. Absent: every finished board is sent.
+   */
+  lost?(): boolean;
 }
 
 export type MiniGameFactory = (host: MiniGameHost) => MiniGame;

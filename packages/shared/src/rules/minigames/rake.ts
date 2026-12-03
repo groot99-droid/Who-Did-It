@@ -54,11 +54,7 @@ export interface RakeAnswer {
 
 export type RakeOutcome = 'set' | 'spent' | 'incomplete' | 'invalid';
 
-const TOLERANCE_PER_LEVEL = 0.1;
-const GLOW_PERIOD_S = 7;
-const GLOW_FASTER_PER_LEVEL = 0.9;
-const SPARES = 2;
-const DROP_GAP_S = 0.4;
+/** The longest record of rake strokes the server reads: a bound on the payload, not a number of the game. */
 const MAX_STROKES = 200;
 const EPS = 0.005;
 
@@ -97,13 +93,13 @@ export function generate(difficulty: number, rng: Rng, b: RakeBases): KindBoard<
   const pub: RakePublic = {
     heaps,
     level: heaps.reduce((a, x) => a + x, 0) / n,
-    flatTolerance: round3(b.flatTolerance * (1 - TOLERANCE_PER_LEVEL * (d - 1))),
+    flatTolerance: round3(b.flatTolerance * (1 - b.tolerancePerLevel * (d - 1))),
     timbers: b.timbers,
-    spares: SPARES,
+    spares: b.spares,
     glowFrac: b.glowFrac,
-    glowPeriodS: round3(GLOW_PERIOD_S - GLOW_FASTER_PER_LEVEL * (d - 1)),
+    glowPeriodS: round3(b.glowPeriodS - b.glowFasterPerLevelS * (d - 1)),
     glowPhase: round3(rng()),
-    dropGapS: DROP_GAP_S,
+    dropGapS: b.dropGapS,
     maxStrokes: MAX_STROKES,
     timeLimitS: b.timeLimitS,
   };

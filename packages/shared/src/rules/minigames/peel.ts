@@ -42,10 +42,6 @@ export type PeelOutcome = 'baked' | 'spoiled' | 'incomplete' | 'invalid';
 /** What a loaf is at an age in oven-seconds. */
 export type LoafState = 'pale' | 'baked' | 'dark' | 'burnt';
 
-const BAND_NARROW_PER_LEVEL = 0.12;
-const HEAT_SPREAD = 0.1;
-const HEAT_SPREAD_PER_LEVEL = 0.05;
-const GAP_S = 0.25;
 const EPS = 0.005;
 
 const round3 = (x: number): number => Math.round(x * 1000) / 1000;
@@ -59,14 +55,14 @@ export function loafState(s: Pick<PeelPublic, 'bakeS' | 'bandS' | 'burnAfterS'>,
 export function generate(difficulty: number, rng: Rng, b: PeelBases): KindBoard<PeelPublic, PeelSolution> {
   const d = Math.max(1, Math.min(5, Math.round(difficulty)));
   const loaves = b.loaves + extraSteps(d);
-  const spread = HEAT_SPREAD + HEAT_SPREAD_PER_LEVEL * (d - 1);
+  const spread = b.heatSpread + b.heatSpreadPerLevel * (d - 1);
   const pub: PeelPublic = {
     loaves,
     heats: Array.from({ length: loaves }, () => round3(1 + spread * (rng() * 2 - 1))),
     bakeS: b.bakeS,
-    bandS: round3(b.bandFrac * b.burnAfterS * (1 - BAND_NARROW_PER_LEVEL * (d - 1))),
+    bandS: round3(b.bandFrac * b.burnAfterS * (1 - b.bandNarrowPerLevel * (d - 1))),
     burnAfterS: b.burnAfterS,
-    gapS: GAP_S,
+    gapS: b.gapS,
     timeLimitS: b.timeLimitS,
   };
   return { public: pub, solution: { ...pub, heats: [...pub.heats] } };

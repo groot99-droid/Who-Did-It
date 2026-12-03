@@ -6,9 +6,9 @@
 // and down lift and lower the head); whatever stands above the head is dragged onto the next heap, until every heap
 // lies in the marked level. Then the billets: carry each one over the bed and let it go on the glow, which breathes
 // along the bed (a drag and a release, or left and right and Space).
-import type { RakeAnswer, RakePublic } from '@wdi/shared/rules';
+import { bedFlat, glowStartAt, rakeStroke, type RakeAnswer, type RakePublic } from '@wdi/shared/rules';
 import { fill } from '../../ui/copy';
-import { MINIGAME_COPY as C } from '../../ui/copy/minigames';
+import { MINIGAME_COPY as C, type MinigameCopyId } from '../../ui/copy/minigames';
 import { h } from '../../ui/dom';
 import { reducedMotion } from '../vfx/motion';
 import type { MiniGameFactory } from './registry';
@@ -30,13 +30,8 @@ const FAIL_HOLD_MS = 900;
 const round3 = (x: number): number => Math.round(x * 1000) / 1000;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
-/** Where the glow's band starts at `t` seconds: the rule's own curve (`rules/minigames/rake.ts` `glowStartAt`). */
-export function glowStartAt(
-  pub: Pick<RakePublic, 'glowFrac' | 'glowPeriodS' | 'glowPhase'>,
-  t: number,
-): number {
-  return (1 - pub.glowFrac) * (0.5 - 0.5 * Math.cos(2 * Math.PI * (t / pub.glowPeriodS + pub.glowPhase)));
-}
+/** Where the glow's band starts at `t` seconds: the rule's own curve. */
+export { glowStartAt };
 
 /**
  * The board as the widget plays it: built from the server's `public`, it keeps the record `check` replays and repeats
@@ -66,7 +61,7 @@ export class RakeModel {
   }
 
   get flat(): boolean {
-    return this.heaps.every((v) => Math.abs(v - this.pub.level) <= this.pub.flatTolerance + 1e-9);
+    return bedFlat(this.heaps, this.pub.level, this.pub.flatTolerance);
   }
 
   get phase(): RakePhase {
@@ -120,10 +115,7 @@ export class RakeModel {
     const to = Math.min(this.heaps.length - 1, Math.max(0, Math.round(col)));
     while (this.col !== to && !this.done && this.phase === 'rake') {
       const next = this.col + Math.sign(to - this.col);
-      const moved = Math.max(0, this.heaps[this.col]! - this.head);
-      if (moved > 0) {
-        this.heaps[this.col] = this.heaps[this.col]! - moved;
-        this.heaps[next] = this.heaps[next]! + moved;
+      if (rakeStroke(this.heaps, this.col, next, this.head) > 0) {
         this.strokes.push({ t: round3(this.elapsed), from: this.col, to: next, h: this.head });
       }
       this.facing = Math.sign(to - this.col);
@@ -216,7 +208,20 @@ export const rakeGame: MiniGameFactory = (host) => {
           : model.worn
             ? 'worn'
             : model.phase;
-    const text = `${model.placed.length} / ${pub.timbers}`;
+    const text = fill(
+      C[
+        phase === 'rake'
+          ? 'minigame.rake.raking'
+          : phase === 'set'
+            ? 'minigame.rake.progress'
+            : (`minigame.rake.${phase}` as MinigameCopyId)
+      ],
+      {
+        set: model.placed.length,
+        timbers: pub.timbers,
+        spare: Math.max(0, pub.spares - model.missed),
+      },
+    );
     if (status.textContent !== text) status.textContent = text;
     const set = (key: string, value: string) => {
       if (status.dataset[key] !== value) status.dataset[key] = value;
@@ -391,6 +396,8 @@ export const rakeGame: MiniGameFactory = (host) => {
   draw();
   return {
     answer: () => model.answer(),
+    // A lost board is dealt again by the dialog and not sent (GDD 3.35).
+    lost: () => model.done && !model.won,
     destroy() {
       window.clearTimeout(hold);
       halt();
