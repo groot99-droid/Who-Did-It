@@ -95,6 +95,8 @@ GRID_M = S / 2              # the floor's collision grid: tile edges and centres
 SPAWN_LIFT = 0.05
 MAX_LIGHTS = 24
 TREE_TRIS, TREE_FAR_TRIS, TREE_FAR_M = 2500, 600, 6.0
+TREE_CLOSE_M = 12.0          # trees this near a spawn or a door keep their master mesh: Blender's collapse decimate
+                             # cut the pines' needle sheets into shards at walking distance (owner, 2026-12-03)
 MODEL_TRIS, MODEL_SMALL_TRIS, OTHER_TRIS = 16000, 6000, 6000
 TEX_PX = 1024
 ALBEDO_TEXEL_M = 0.02
@@ -569,6 +571,9 @@ class Wild:
         for o in self.objs:
             by_mesh[o.data.name].append(o)
         before = after = 0
+        # where the walker stands: the scene's spawns and its doors (tile centres, as nodes() places them)
+        stands = [tile_centre(self.W, self.H, q["x"], q["y"]) for q in self.game["spawns"] + self.game["portals"]]
+        n_close = 0
         for mname, users in by_mesh.items():
             me = users[0].data
             n = tris_of(me)
@@ -578,11 +583,16 @@ class Wild:
                 after += n * len(users)
                 continue
             if o0 in forest_objs:
-                near, far = [], []
+                close, near, far = [], [], []
                 for o in users:
                     p = o.matrix_world.translation
                     inside = x0 - TREE_FAR_M <= p.x <= x1 + TREE_FAR_M and y0 - TREE_FAR_M <= p.y <= y1 + TREE_FAR_M
-                    (near if inside else far).append(o)
+                    if any((p.x - qx) ** 2 + (p.y - qy) ** 2 <= TREE_CLOSE_M ** 2 for qx, qy in stands):
+                        close.append(o)
+                    else:
+                        (near if inside else far).append(o)
+                after += n * len(close)
+                n_close += len(close)
                 for group, cap in ((near, TREE_TRIS), (far, TREE_FAR_TRIS)):
                     if group:
                         new = decimated(me, cap, sc)
@@ -596,6 +606,7 @@ class Wild:
                 o.data = new
             after += tris_of(new) * len(users)
         self.rep["triangles_before"], self.rep["triangles_after"] = before, after
+        self.rep["trees_close"] = dict(count=n_close, radius_m=TREE_CLOSE_M)
         heavy = defaultdict(lambda: [0, 0])
         for o in self.objs:
             h = heavy[o.data.name]
