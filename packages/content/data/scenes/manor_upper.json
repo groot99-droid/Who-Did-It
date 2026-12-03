@@ -95,7 +95,8 @@
     { "id": "mu.bookcase_b", "kind": "dressing", "x": 18, "y": 1 },
     { "id": "mu.armchair", "kind": "dressing", "x": 18, "y": 3 },
     { "id": "mu.lamp_table_1", "kind": "dressing", "x": 17, "y": 3 },
-    { "id": "mu.bed", "kind": "bed", "x": 3, "y": 1 }
+    { "id": "mu.bed", "kind": "bed", "x": 3, "y": 1 },
+    { "id": "mu.writing_desk", "kind": "dressing", "x": 8, "y": 0 }
   ],
   "gates": [],
   "paths": [],
@@ -137,7 +138,7 @@
     "############D###########"
   ],
   "material": [
-    "WWWWWWPWWWWPWWWWPWWWWWWW",
+    "WWWWWWPWPWWPWWWWPWWWWWWW",
     "WPwwPwwwwPwwwPwwwPPwwwPW",
     "WwwwwwwwwwwwwwwwwwwwwwwW",
     "WwwPwwwwPwwwwwwwwPPwwwwW",

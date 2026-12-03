@@ -24,6 +24,7 @@ import {
 import type { PartyRoom } from '../../rooms/PartyRoom';
 import { addStack, canAdd, count, take } from '../Inventory';
 import { runJailBoards, startJailGame, startLockpick } from '../Minigames';
+import { runStations, startStation } from '../stations/Stations';
 import { emitNoise } from '../Noise';
 import { type PlayerSim, simOf } from '../RoomSim';
 import type { MatchSeeds } from '../seeds';
@@ -213,6 +214,13 @@ export function handleInteract(room: PartyRoom, sessionId: string, targetId: str
   const mode = interactions.interactions[interactionId as string]?.modes[modeIdx as number];
   // A mode with a mini-game (the lock-pick, round 10 D5) opens it in place of a hold.
   if (t && mode?.minigame !== undefined && startJailGame(room, sessionId, mode.minigame, t)) return;
+  // GDD 3.35 (A620): a station game of `minigames.json` `stations` opens its board; a refusal is said in the
+  // interaction's own words.
+  if (t && mode?.minigame !== undefined) {
+    const started = startStation(room, sessionId, mode.minigame, t, interactionId as string, mode);
+    if (started === 'opened') return;
+    if (started !== null) return refuse(room, sessionId, started as Problem, interactionId);
+  }
   if (mode?.minigame !== undefined && mode.minigame !== 'lockpick')
     return refuse(room, sessionId, { reason: 'NFY', args: { feature: 'this action' } }, interactionId);
   if (t && mode?.minigame === 'lockpick')
@@ -280,6 +288,20 @@ export function wear(room: PartyRoom, sessionId: string, player: PlayerState, to
   worn.set(tool, 0);
 }
 
+/**
+ * GDD 3.35 (the forge's temper): every tool the seat carries is whole again, as at the grindstone, and with `bonus`
+ * above 0 each gets that many spare uses before its wear starts.
+ */
+export function restoreTools(room: PartyRoom, sessionId: string, player: PlayerState, bonus: number): void {
+  const bySeat = WORN.get(room) ?? new Map<string, Map<string, number>>();
+  WORN.set(room, bySeat);
+  const worn = new Map<string, number>();
+  if (bonus > 0)
+    for (const it of Object.values(items.items))
+      if (it.uses !== undefined && it.tool !== undefined && count(player, it.id) > 0) worn.set(it.id, -bonus);
+  bySeat.set(sessionId, worn);
+}
+
 /** Whether a tool the seat still carries has uses worn off it (round 10, x9: the grindstone has work only then). */
 function hasWorn(room: PartyRoom, player: PlayerState): boolean {
   for (const [tool, n] of WORN.get(room)?.get(player.id) ?? [])
@@ -301,6 +323,7 @@ export function runInteract(room: PartyRoom): void {
       if (s.untilTick !== 0 && tick >= s.untilTick) scene.propStates.delete(id);
   });
   runJailBoards(room);
+  runStations(room);
 }
 
 /** The tool uses worn off a seat's `item` (tests). */

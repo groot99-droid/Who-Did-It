@@ -116,7 +116,27 @@ export const QuestsFile = z.strictObject({
 export type QuestsFile = z.infer<typeof QuestsFile>;
 
 /** Mirrors the protocol's `MinigameKind`: the five station mini-games (GDD 3.16; `tap` is round 7's, 7M). */
-export const MinigameKind = z.enum(['crates', 'pour', 'slide', 'stoke', 'tap', 'lockpick']);
+export const MinigameKind = z.enum([
+  'crates',
+  'pour',
+  'slide',
+  'stoke',
+  'tap',
+  'lockpick',
+  // GDD 3.35 (A620): the station kinds.
+  'dice',
+  'cards',
+  'darts',
+  'well',
+  'knead',
+  'rake',
+  'peel',
+  'fishing',
+  'measure',
+  'bell',
+  'safe',
+  'cipher',
+]);
 
 export const MinigameDef = z.strictObject({
   id: Id,
@@ -137,5 +157,70 @@ export const MinigameDef = z.strictObject({
 });
 export type MinigameDef = z.infer<typeof MinigameDef>;
 
-export const MinigamesFile = z.strictObject({ gddRef: GddRef, minigames: z.record(Id, MinigameDef) });
+/**
+ * GDD 3.35 (A620): what a station game gives. `scrip` is paid by the town as a wage, `drops` and `loot` (a key of
+ * `interactions.json` `lootTables`, drawn at `balance.minigames.stations.lootTier`) go into the pockets, `faith` is
+ * added to `Private.faith`. An effect: `restoreTools` makes the seat's worn tools whole (as the grindstone),
+ * `temperTools` does that and gives each `temperBonusUses` spare uses, `haggleDown` and `haggleUp` set the seat's
+ * price multiplier for the day. Nothing a reward gives depends on the seat's card.
+ */
+export const StationReward = z.strictObject({
+  scrip: z.number().int().positive().optional(),
+  drops: z
+    .array(
+      z.strictObject({
+        item: Id,
+        qty: z.tuple([z.number().int().positive(), z.number().int().positive()]),
+        chance: z.number().gt(0).max(1).optional(),
+      }),
+    )
+    .optional(),
+  loot: Id.optional(),
+  faith: z.number().int().positive().optional(),
+  effect: z.enum(['restoreTools', 'temperTools', 'haggleDown', 'haggleUp']).optional(),
+});
+export type StationReward = z.infer<typeof StationReward>;
+
+/**
+ * GDD 3.35 (A620): a station game, played at a prop through an `interactions.json` mode whose `minigame` is this
+ * row's id. No `task`: nothing here moves the task bar or writes an alibi line.
+ */
+export const StationGame = z
+  .strictObject({
+    id: Id,
+    kind: MinigameKind,
+    /** The board's title. */
+    name: z.string().min(1).max(40),
+    difficulty: z.number().int().min(1).max(5),
+    /** Seconds before the Done control appears; 0 for a game with none (a wager, the well, a one-round game). */
+    assistS: Seconds,
+    skin: z.strictObject({
+      station: z.string().min(1).max(16),
+      pieces: z.array(z.string().min(1).max(12)).min(1),
+    }),
+    /** Plays per seat and day (a day is a round); a play is spent when the board opens. Absent: no limit. */
+    perDay: z.number().int().positive().optional(),
+    /** The answer must arrive within this many seconds of the opening, or the round is lost. */
+    boardS: Seconds.optional(),
+    /** A skill game played for Scrip: taken from the purse when the board opens, `payoutMult` times it paid on a win. */
+    stake: z.number().int().positive().optional(),
+    payoutMult: z.number().positive().optional(),
+    /** One round: a wrong answer closes the board (and gives `miss`) instead of leaving it open for another try. */
+    oneRound: z.boolean().optional(),
+    /** A right answer's reward; the Done control gives `base`, the result every seat can reach (living-world 2.6). */
+    reward: StationReward.optional(),
+    base: StationReward.optional(),
+    miss: StationReward.optional(),
+  })
+  .refine((g) => (g.stake === undefined) === (g.payoutMult === undefined), 'a stake names its payout')
+  .refine((g) => g.stake === undefined || g.oneRound === true, 'a staked game is one round')
+  .refine((g) => g.assistS === 0 || g.base !== undefined, 'a Done control gives a base result');
+export type StationGame = z.infer<typeof StationGame>;
+
+export const MinigamesFile = z.strictObject({
+  gddRef: GddRef,
+  minigames: z.record(Id, MinigameDef),
+  /** GDD 3.35: the station games, by id. */
+  stations: z.record(Id, StationGame).default({}),
+});
 export type MinigamesFile = z.infer<typeof MinigamesFile>;

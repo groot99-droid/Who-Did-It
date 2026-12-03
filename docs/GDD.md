@@ -735,6 +735,10 @@ real tasks over all real tasks; a ghost's finished tasks count in full up to `ta
 the node, or a phase where verbs do not work, drops the open puzzle. Each two difficulty levels above 1 add one hit to
 the tap as they add a step to the others.
 
+**Station games** (A620) are mini-games played at a prop for their own sake, with twelve kinds of their own, wagers
+and the well: section 3.35. They share this section's wire (`minigameStart`, `minigame.result`) and none of its task
+rules.
+
 ### 3.17 Characters and disguise
 
 **Decision (owner, 2026-10-17, A49):** every seat walks the main-mode world as its card's character, so roles are public by sight, except the cover roles, which always wear another card's look; the Killer can also borrow a living seat's face for a few seconds. In the quick mode (3.11) role art is private (your own card and night scene) and public only at game over.
@@ -1458,7 +1462,8 @@ the server; D5b the screen; D5c the scratch clue and the fine.
 
 **What opens it.** A locked door (the `lockedDoor` class, 3.14) with a Lockpicks in the pack: `act.hold {action:
 'interact'}` on it opens the mini-game in place of a hold, and the Lockpicks (`tool.pick`) is the tool of the wall. A seat
-without one is refused `NEED_TOOL`. The manor study door (`mu.study_door`) is the one lock placed; the curfew doors wait
+without one is refused `NEED_TOOL`. The manor study door (`mu.study_door`) was the one lock placed; 3.35 adds the cellar's
+wine door, the widow's closet and the manor's pantry, and turns the pick on locked containers. The curfew doors wait
 for rent in kind (D7).
 
 **The lock.** It has pins by tier (`balance.minigames.lockpick.pinsByTier`: 3, 4, 5; every placed lock is tier 1), each with
@@ -1844,3 +1849,197 @@ No number is stated here: the roster, the seed words and the chapters are in `st
 - **Invariants.** A story room runs the harness's invariants unchanged, plus one: the room holds exactly one human
   seat, and it is the story's own.
 
+### 3.35 Station games
+
+Owner, 2026-12-01 (DECISIONS A620; A200 for the well; `docs/round8/stations.md` 2; `docs/round9/living-world.md` 2.6).
+A **station game** is a mini-game played at a prop for its own sake: it never moves the task bar and writes no alibi
+entry. The rows are `minigames.json` `stations`, each opened by one live interaction of the logic table (3.14,
+`interactions.json`), and the numbers of the twelve new kinds are `balance.json` `minigames.<kind>`. The builder's
+contract is `docs/minigames/README.md`.
+
+**The path.** `act.hold {action: 'interact'}` on the prop opens the board with `minigameStart {taskId: <prop id>, kind,
+public}`; the seat answers with `minigame.result`, queued and consumed in `step()` like every command; the server
+answers a station board with the private `minigameEnd {taskId, kind, done, won, reveal?, scrip?, items?, line?}`.
+Every draw is the server's, made when the board opens on a stream keyed by seat that nothing else shares: `stations`
+(a skill game's board), `wager` (the dice and the cards) and `well`. Only the seat that plays is sent the board and
+its end; nothing public changes with a result, and no reward depends on the seat's card, except the well's one extra
+find, which lands in the private inventory like any item. A board answered from out of the prop's reach, out of play
+or outside the verb phases closes and gives nothing; a one-round board answered so is lost. NPC seats do not play station games (their routine reaches only modes with no mini-game, 3.12).
+
+**Three ways a kind is judged.**
+
+- **Skill** (darts, knead, rake, peel, fishing, measure, bell, safe, cipher, and the older kinds a row reuses): the
+  answer is a record of play that `checkMinigame` replays; a bare "done" completes nothing. A right answer gives the
+  row's `reward`. A row with `assistS` shows the Done control after that many seconds, and the Done control gives the
+  row's `base`: the result changes quality, never the possibility. A wrong answer leaves the board open for another
+  try, unless the row is `oneRound`: then it closes the board and the row's `miss` lands. **A lost board** (A621; as
+  the lock-pick's unset trace, 3.29): a board lost in the hands (torn dough, a billet too many off the glow, a dark
+  loaf, a snapped or slack line, the wrong tip, a clang too many, a safe out of stops, a wire out of sends, any of
+  them out of time) is a wrong record, so the server would refuse it `BAD_REQUEST` and keep the board. The client
+  therefore sends nothing: the dialog says so and deals the same board again from the top, as often as the seat
+  likes, with the Done control still counting from the first opening. Only a right record or the Done control ends
+  such a board; Step away leaves it, and the day's play it spent stays spent. A one-round board (darts, arm
+  wrestling, the haggle) is sent when lost and closes.
+- **Wager** (dice, cards): the seat lays a stake from its purse, one of `stakes` (1, 2 or 5 Scrip), named by the first
+  move of its record. The stake goes to the town when that move arrives, before anything is shown; the record's later
+  moves are the seat's choices, each longer record is read again by the kind's pure `outcome`, and a record only ever
+  grows. At the end the town pays back `payoutWin` (2), `payoutBig` (3) or `payoutPush` (1) times the stake, never
+  more than `maxPayoutMult` (3), so a seat never loses more than it laid. `playsPerDay` (5) per seat and day; a board
+  not finished within `boardS` (dice 60 s, cards 90 s) is lost. No Done control. Both tavern rows are difficulty 1.
+- **Luck** (the well): below.
+
+A staked skill game (a row with `stake` and `payoutMult`) takes its stake when the board opens and pays `payoutMult`
+times it for a right answer; it is one round. A board with `boardS` that is answered late, or left open a second past
+it, is lost. A play limited by `perDay` is spent when the board opens (a wager's and the well's when the stake is
+laid), so a hard draw cannot be looked at and dropped; a day is a round, as in the jail (3.27). Scrip moves only
+through `movePurse` with the reason `wager` (a stake burns to the town, a payout mints from it) or `wage`.
+
+**The twelve new kinds, as built** (A621). Every number is `balance.json` `minigames.<kind>` unless it is called a
+fixed shape; a kind's rule is `packages/shared/src/rules/minigames/<kind>.ts` and its header carries the maths.
+"Level" below is the row's difficulty less 1 (0 to 4), and `extraSteps` is one more for every two levels (0, 0, 1, 1,
+2), as for the older kinds (3.16). Every time in a record is seconds since the board opened, and a record past the
+kind's `timeLimitS` is wrong.
+
+- **`dice`** (wager). The seat lays a stake and throws `dice` (3) dice of `sides` (6). Up to `rerolls` (2) times it
+  keeps some dice and throws the rest again, or stands. The house then throws to beat the hand, and takes
+  `houseExtra` (1) throw more than the seat took, so every further throw of the seat's hands the house one too.
+  Hands, best first: a set (all alike), a run (three in a row), a pair (by the pair, then the odd die), pips (the
+  total); higher faces win within a kind. The house plays one fixed book: it keeps the dice that give it the best
+  chance against the seat's hand with the throws it has left and stops once it has beaten it. A win pays
+  `payoutWin` (2), a win with a set `payoutBig` (3), a tie `payoutPush` (1). The record is the stake's index, then
+  one bit mask of kept dice per throw (every bit set is a stand). By table: difficulty 1 and 2 push ties (the house's
+  edge against perfect play is 5.21%); 3 and 4 give ties to the house (9.62%); 5 also pays 3 only for the top set
+  (17.81%). The tavern's row is difficulty 1.
+- **`cards`** (wager). Twenty-one from one fresh deck (`decks` 1) a hand. The stake buys two cards and the sight of
+  one of the house's two; the seat hits up to `maxHits` (5) times or stands; court cards count 10 and an ace 11 or
+  1. Over `target` (21) is a bust and loses at once. The house turns its hidden card and draws to `dealerStandsAt`
+  (17), standing on every 17. Beating the house or its bust pays `payoutWin` (2); a natural (21 on two cards) pays
+  `payoutBig` (3) unless the house has one too (a push); a house natural beats every other hand. An equal total is
+  pushed, except that the house takes a tie below a total that rises with the table: at difficulty 1 and 2 the tie
+  at 17 (edge 1.19% against perfect play), at 3 and 4 the ties at 17 and 18 (2.81%), at 5 those at 17 to 19 (4.43%).
+  With every tie pushed the seat would be ahead, which is why no table offers it. The record is the stake's index,
+  then 1 for a hit and 0 for a stand. The tavern's row is difficulty 1.
+- **`darts`** (skill, one round). `throws` (3) darts; `targetScore` (60) or more wins and the record may stop there.
+  The bull (`bullFrac` 0.08 of the board's radius) scores `bullScore` 50, the ring (`ringFrac` 0.3) `ringScore` 25,
+  the rest of the board `boardScore` 10, off it nothing. The hand sways: each dart has a sway of its own, a slow
+  figure on two axes that reaches `swayAmp` (0.3 board radii) plus `swayAmpPerLevel` (0.07) a level, once per
+  `swayPeriodS` (1.6 s) less `quickenPerLevel` (7%) a level, and from difficulty 2 a tremor of `tremorPerLevel`
+  (0.015) a level. The player drags the held aim (within `reach` 1.2 radii) against the sway and lets go; the dart
+  lands at the aim plus the sway at that moment. Each dart starts from a rest place `restAt` (0.7) from the bull, and
+  `gapS` (0.5 s) passes between throws. The whole sway is on the board the client draws: nothing is hidden. Fixed
+  shape: the second axis reaches 0.8 of the first and runs at 0.62, 0.77, 1.31 or 1.45 of its period; the tremor
+  runs at 0.21 and 0.17 of it. `timeLimitS` 30.
+- **`well`** (luck). Below.
+- **`knead`** (skill). `folds` (6, plus `extraSteps`) strokes. A push is a hold: the dough stretches to one side and
+  must be let go inside that stroke's ready window, which opens somewhere between `pushMinS` (0.4) and `pushMaxS`
+  (1.2 s) and is that span less `narrowPerLevel` (15%) a level long. A good push is then folded back the way
+  opposite to its stretch. A push under `tearBelowS` (0.25 s) tears the dough, and more than `maxTears` (2) tears
+  lose the board; a short or slack push or a wrong fold costs only the stroke. `timeLimitS` 40.
+- **`rake`** (skill). The bed is `coals` (5, plus `extraSteps`) heaps of uneven height (one always a peak, one a
+  hollow). Drawing the rake from a heap to its neighbour drags what stands above the rake's head along; the bed is
+  flat when every heap lies within `flatTolerance` (0.1, less `tolerancePerLevel` 10% a level) of the mean. Then a
+  glow `glowFrac` (0.25) of the bed wide travels the bed and back once in `glowPeriodS` (7 s, less
+  `glowFasterPerLevelS` 0.9 s a level), and each of `timbers` (3) billets takes when its middle is let go on it,
+  `dropGapS` (0.4 s) apart. A billet off the glow is spent; more than `spares` (2) spent lose the board. Fixed
+  bound: a record holds at most 200 strokes. `timeLimitS` 40.
+- **`peel`** (skill). `loaves` (3, plus `extraSteps`) loaves and as many places on the oven floor, each with a heat
+  within `heatSpread` (0.1, plus `heatSpreadPerLevel` 0.05 a level) of 1. A loaf is baked from `bakeS` (4)
+  oven-seconds on, for a band of `bandFrac` (0.2) of `burnAfterS` (6), less `bandNarrowPerLevel` (12%) a level.
+  Pulled pale it goes back to the bench; pulled inside the band it is done; pulled dark, or left past `burnAfterS`,
+  the batch is lost. Several loaves may bake at once; the peel moves once per `gapS` (0.25 s). `timeLimitS` 45.
+- **`fishing`** (skill). One control. Hold to swing (the power runs up and back once per `castPeriodS` 1.8 s) and
+  let go to cast; only a float in the shoal (`shoalFrac` 0.36 of the reach, less `shoalNarrowPerLevel` 0.04 a
+  level) gets a bite, `biteMinS` (2) to `biteMaxS` (8) seconds later on the first cast and sooner after it. A press
+  inside `strikeWindowS` (0.7 s, less `strikeNarrowPerLevel` 8% a level) hooks the fish; a press before the bite
+  (nibbles tempt one from difficulty 2), a miss or dead water spends the cast, and there are `casts` (3). A press up
+  to `graceS` (0.5 s) after the fish has gone is the missed strike, not the next swing. Then the line: tension
+  slackens by `slackPerS` (0.25) and each press adds `tensionPerTap` (0.18); a press with the tension inside the
+  band (`tensionBandFrac` 0.3 wide) is a turn, and `reelTaps` (6, plus `extraSteps`) turns land the fish. While the
+  fish runs the tension climbs by `runPerS` (0.3) plus `runPerLevel` (0.06) for each level of difficulty. A press
+  that takes the tension to `snapAt` (0.9) snaps the line; a line gone slack lets the fish go. Fixed shape: the band
+  starts between 0.3 and 0.4, runs last 0.7 to 1.2 s with 1.2 to 2.4 s between them (8% shorter a level), and a run
+  stops lifting the tension 0.04 under `snapAt`. `timeLimitS` 45.
+- **`measure`** (skill). A recipe card of `doses` (3, plus `extraSteps`) lines, each a vessel and a measure in drams,
+  a pan balance and one each of `weights` (1, 2, 5 and 10). For each line the seat takes the vessel down, sets
+  weights on the far pan (from difficulty 3 one or two lines need a weight on the powder's side: 4 is 5 against 1),
+  holds to pour at `ratePerS` (0.3 of the pan a second) until the beam stands level within `toleranceFrac` (0.05 of
+  the pan, less `narrowPerLevel` 10% a level), and tips it in. An over-poured pan is emptied and poured again. The
+  wrong vessel or the wrong measure tipped in spoils the remedy and loses the board. The remedies and the vessels'
+  names are invented (no real drug or dose). Fixed shape: a measure is a sixth to nine tenths of the pan.
+  `timeLimitS` 40.
+- **`bell`** (skill). The rope rises to the hands once a swing of `periodS` (2 s), uneven by `spreadPerLevel` (6%) a
+  level. A grab within the moment around a top (`bandFrac` 0.2 of the period, less `narrowPerLevel` 10% a level)
+  sounds a stroke; `pulls` (6, plus `extraSteps`) strokes ring the hour. A pull drawn under `weakBelow` (0.4) of the
+  rope is a weak clang (it counts), a grab off the swing is a weak clang with no stroke, and more than `maxWeak` (1)
+  lose the board. A held pull draws the whole rope in `pullFrac` (0.25) of the period. `timeLimitS` 40.
+- **`safe`** (skill). `wheels` (3, at every difficulty) on a dial of `numbers` (40) marks, worked in turn. The wheel in
+  hand is felt and never drawn: its true gate is felt from `feelTicks` (2) marks and sits deep within
+  `toleranceTicks` (1). Turning back the other way is a stop: within the tolerance of the true gate it sets the
+  wheel, anywhere else every wheel drops. Difficulty scales the false gates: one shallow notch more on every wheel
+  for each level (the manor's and the office's safes, difficulty 3, have two), never nearer than 6 marks to another
+  notch. Stops keep `minTurnS` (0.3 s) apart and a record holds `maxAttempts` (60). Fixed bound: no single movement
+  is longer than 8 turns of the dial. The gates are on the board the client holds, as the lock-pick's set points
+  are. `timeLimitS` 60.
+- **`cipher`** (skill). A telegraph word in cipher (autumn 1931: there are no computers), `wordLen` (5) letters from
+  `words`. Each letter went under one of 1 to 3 numbered wheels (1 plus `extraSteps`: letter i under wheel i modulo
+  the wheels), every wheel with its own shift of 1 to `shiftMax` (25). The seat turns the wheels and sends the word
+  in clear; a send is one of `maxGuesses` (6), and a wrong one lights the letters that came through right and sets
+  their wheel. `hints` (1) pencilled letter (the crib) fixes one wheel: under the wheel that drives the most of the
+  word at an odd difficulty, under the one that drives the fewest at difficulty 4, and none at difficulty 2, where
+  the one wheel is read by turning it. The record is every send with the wheels as they stood; the last must be
+  right and no earlier one. The clear word is on the board the client holds (so a wrong send can show what came
+  through), as the lock-pick's set points are; the widget draws only cribs and proved letters. No word of the list
+  names or hints at a role, and the rule refuses the cards' names, the Cabal's and the weapon's whatever the list
+  holds. `timeLimitS` 90. The wire's row is difficulty 3: two wheels, one crib.
+
+**The well** (the owner's design, A200; `stations.md` 4). At the well's bucket on the square a seat drops a coin and a
+needle settles on one of five bands. The coin costs `well.priceDay1` (1) Scrip for the seat's first drop of the match
+and `well.priceGrowth` (10) times the last price for each later one (1, 10, 100), paid to the town; no coin, no spin;
+`well.playsPerDay` (1) per seat and day; all of it per seat. The server rolls the band on the `well` stream when the
+board opens and shows it only after the coin drops. The record goes out at the drop: the coin is paid there, and the
+needle swings `well.spinS` (3 s) out and settles before the band is named, the dialog holding its last line for it
+(A621; reduced motion: no spin, a settle). Stepping away after the drop changes nothing that was rolled or given:
+
+| Band | Chance (`well.bands`) | What it does |
+|---|---|---|
+| luck | 10% | the Charmed effect (3.22): the first Knife strike that would kill leaves the seat Wounded at 1 health and spends it; silent, private until the strike |
+| coin back | 20% | what was paid returns to the purse |
+| rare item | 20% | one find, drawn from `well.finds` (Lockpicks, Lens, Chalk, Rope, Oil) plus one entry for the seat's own card (`well.cardFinds`), into the private inventory; if the pockets are full it is lost |
+| nothing | 25% | a bucket of cold water |
+| loitering | 25% | +`well.loiterSuspicion` (2) suspicion with every NPC seat that sees the figure at the well, and a line only the seat reads: "You dawdled at the well." |
+
+The figure at the well looks the same whatever was rolled, and a seat with a spent or an unspent charm looks the same.
+
+**Where they are played.** A station stands at a prop the scenes already draw where one fits; a class of the logic
+table may name a prop by id (`classes.<id>.match.ids`), and that prop is then the station's alone. The four new props
+that are not doors wear the art of a prop that exists (a rope, a mortar table, a writing desk, a shaping table) on a
+wall tile, so no floor tile changes; their ids are appended and frozen.
+
+| Station (`stations` row) | Kind | Prop | Limits and stake | Right answer | Done control |
+|---|---|---|---|---|---|
+| Tavern dice (`tavernDice`) | dice | the tavern tables (`tb.tavern_table_*`) | wager | the payout | none |
+| Tavern cards (`tavernCards`) | cards | the back room's card table (`tk.card_table`) | wager | the payout | none |
+| Darts (`tavernDarts`) | darts | the dartboard (`tb.dartboard`; the letter task there stays) | 1 Scrip, pays 2 times; one round, 30 s; 5 a day | the payout | none |
+| Arm wrestling (`armWrestle`) | tap, difficulty 3 | the tavern's other tables (`tb.tavern_table_b_*`) | 2 Scrip, pays 2 times; one round, 20 s; 3 a day | the payout | none |
+| The well (`wellLuck`) | well | the well's bucket on the square (`ov.water_bucket`) | above | above | none |
+| Knead the dough (`kneadDough`) | knead | the dough trough (`cm.dough_trough`) | 2 a day | 2 Scrip | 1 Scrip |
+| Rake and set (`rakeCoals`) | rake | the brick oven (`co.brick_oven`) | 2 a day | 2 Scrip | 1 Scrip |
+| Work the peel (`peelLoaves`) | peel | the bakery oven (`bk.oven`), the lodge stove | 1 a day | a Wake Loaf | 1 Scrip |
+| Cast a line (`fishLine`) | fishing | the fisher's line (`fc.rope`) and the line at the shore (`se.rope`, new) | 3 a day | 3 Scrip | 1 Scrip |
+| Measure a dose (`measureDose`) | measure | the mortar tables (`as.mortar_table`, and `al.mortar_table`, new) | 1 a day | a Salts | 1 Scrip |
+| Ring the hours (`ringBell`) | bell | the chapel's bell rope (`ch.rope`); it calls no meeting | 1 a day | 2 Scrip and 1 Faith | 1 Scrip |
+| Crack the safe (`crackSafe`) | safe, difficulty 3 | the safes (`mh.safe`, `bo.safe`); theft, the lock-pick's noise | once: the safe stays open | one draw from the Valuables loot table | none |
+| The wire (`wireCipher`) | cipher, difficulty 3 | the key on the manor's writing desk (`mu.writing_desk`, new) and the BlackPine office's telephone (`bo.telephone`) | 1 a day | 4 Scrip | 1 Scrip |
+| Haggle (`haggle`) | tap | the market's bale (`ov.hay_bale`) | one round, 20 s; 1 a day | every stall asks `stations.haggleWinMult` (0.9) of its price from this seat until the day ends | no change; a miss makes it `stations.haggleLoseMult` (1.1) |
+| An offering (`altarOffering`) | pour | the votive rack (`ch.votive_rack`) | 1 a day | 3 Faith | 1 Faith |
+| Temper (`temper`) | stoke, difficulty 3 | a forge (`bf.forge`) | 1 a day | worn tools whole, each with `stations.temperBonusUses` (2) spare uses | worn tools whole, as the grindstone |
+| Butcher the game (`butcher`) | crates | the back room's block (`tk.shaping_table`, new); takes 1 Game | none | 2 Game Filling | 1 Game Filling |
+| Fire the kiln (`fireKiln`) | stoke, difficulty 3 | the Collier's kilns (`bw.kiln_*`) | 1 a day | a Torch and 2 Scrip | 1 Scrip |
+
+A haggled price is never under 1 Scrip and is the price shown and the price paid. Faith stops at `economy.faith.max`.
+A wage is cut as any wage is while a fare is owed (3.23).
+
+**Locks.** The pick (3.29) now also opens locked containers (`pickContainer`: footlockers, blanket chests, tin
+cabinets): the opened chest gives its picker one draw from its stem's or its scene's loot table (3.14) at tier
+`stations.lootTier` (2), into the pockets, and leaves the Scratches clue; taking it is theft. Three more locked doors
+are placed: `cl.wine_door`, `wb.closet_door`, `mh.pantry_door`. A safe is never picked: it is cracked.

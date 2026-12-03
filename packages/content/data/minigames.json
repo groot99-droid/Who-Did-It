@@ -73,5 +73,200 @@
       "assistS": 20,
       "skin": { "station": "proofer", "pieces": ["banneton"] }
     }
+  },
+  "stations": {
+    "tavernDice": {
+      "id": "tavernDice",
+      "kind": "dice",
+      "name": "Tavern dice",
+      "difficulty": 1,
+      "assistS": 0,
+      "skin": { "station": "table", "pieces": ["die"] }
+    },
+    "tavernCards": {
+      "id": "tavernCards",
+      "kind": "cards",
+      "name": "Tavern cards",
+      "difficulty": 1,
+      "assistS": 0,
+      "skin": { "station": "baize", "pieces": ["hand"] }
+    },
+    "tavernDarts": {
+      "id": "tavernDarts",
+      "kind": "darts",
+      "name": "Darts",
+      "difficulty": 2,
+      "assistS": 0,
+      "skin": { "station": "board", "pieces": ["dart"] },
+      "perDay": 5,
+      "boardS": 30,
+      "stake": 1,
+      "payoutMult": 2,
+      "oneRound": true
+    },
+    "wellLuck": {
+      "id": "wellLuck",
+      "kind": "well",
+      "name": "The well",
+      "difficulty": 1,
+      "assistS": 0,
+      "skin": { "station": "well", "pieces": ["coin"] }
+    },
+    "kneadDough": {
+      "id": "kneadDough",
+      "kind": "knead",
+      "name": "Knead the dough",
+      "difficulty": 2,
+      "assistS": 20,
+      "skin": { "station": "trough", "pieces": ["dough"] },
+      "perDay": 2,
+      "reward": { "scrip": 2 },
+      "base": { "scrip": 1 }
+    },
+    "rakeCoals": {
+      "id": "rakeCoals",
+      "kind": "rake",
+      "name": "Rake and set",
+      "difficulty": 2,
+      "assistS": 20,
+      "skin": { "station": "hearth", "pieces": ["coal", "timber"] },
+      "perDay": 2,
+      "reward": { "scrip": 2 },
+      "base": { "scrip": 1 }
+    },
+    "peelLoaves": {
+      "id": "peelLoaves",
+      "kind": "peel",
+      "name": "Work the peel",
+      "difficulty": 2,
+      "assistS": 20,
+      "skin": { "station": "mouth", "pieces": ["loaf"] },
+      "perDay": 1,
+      "reward": { "drops": [{ "item": "wakeLoaf", "qty": [1, 1] }] },
+      "base": { "scrip": 1 }
+    },
+    "fishLine": {
+      "id": "fishLine",
+      "kind": "fishing",
+      "name": "Cast a line",
+      "difficulty": 2,
+      "assistS": 20,
+      "skin": { "station": "water", "pieces": ["float"] },
+      "perDay": 3,
+      "reward": { "scrip": 3 },
+      "base": { "scrip": 1 }
+    },
+    "measureDose": {
+      "id": "measureDose",
+      "kind": "measure",
+      "name": "Measure a dose",
+      "difficulty": 2,
+      "assistS": 20,
+      "skin": { "station": "scales", "pieces": ["dram"] },
+      "perDay": 1,
+      "reward": { "drops": [{ "item": "salts", "qty": [1, 1] }] },
+      "base": { "scrip": 1 }
+    },
+    "ringBell": {
+      "id": "ringBell",
+      "kind": "bell",
+      "name": "Ring the hours",
+      "difficulty": 2,
+      "assistS": 20,
+      "skin": { "station": "belfry", "pieces": ["rope"] },
+      "perDay": 1,
+      "reward": { "scrip": 2, "faith": 1 },
+      "base": { "scrip": 1 }
+    },
+    "crackSafe": {
+      "id": "crackSafe",
+      "kind": "safe",
+      "name": "Crack the safe",
+      "difficulty": 3,
+      "assistS": 0,
+      "skin": { "station": "dial", "pieces": ["wheel"] },
+      "reward": { "loot": "valuables" }
+    },
+    "wireCipher": {
+      "id": "wireCipher",
+      "kind": "cipher",
+      "name": "The wire",
+      "difficulty": 3,
+      "assistS": 20,
+      "skin": { "station": "key", "pieces": ["letter"] },
+      "perDay": 1,
+      "reward": { "scrip": 4 },
+      "base": { "scrip": 1 }
+    },
+    "armWrestle": {
+      "id": "armWrestle",
+      "kind": "tap",
+      "name": "Arm wrestling",
+      "difficulty": 3,
+      "assistS": 0,
+      "skin": { "station": "elbow", "pieces": ["heave"] },
+      "perDay": 3,
+      "boardS": 20,
+      "stake": 2,
+      "payoutMult": 2,
+      "oneRound": true
+    },
+    "haggle": {
+      "id": "haggle",
+      "kind": "tap",
+      "name": "Haggle",
+      "difficulty": 2,
+      "assistS": 20,
+      "skin": { "station": "stall", "pieces": ["offer"] },
+      "perDay": 1,
+      "boardS": 20,
+      "oneRound": true,
+      "reward": { "effect": "haggleDown" },
+      "base": {},
+      "miss": { "effect": "haggleUp" }
+    },
+    "altarOffering": {
+      "id": "altarOffering",
+      "kind": "pour",
+      "name": "An offering",
+      "difficulty": 2,
+      "assistS": 20,
+      "skin": { "station": "votive", "pieces": ["wax"] },
+      "perDay": 1,
+      "reward": { "faith": 3 },
+      "base": { "faith": 1 }
+    },
+    "temper": {
+      "id": "temper",
+      "kind": "stoke",
+      "name": "Temper",
+      "difficulty": 3,
+      "assistS": 20,
+      "skin": { "station": "forge", "pieces": ["charcoal"] },
+      "perDay": 1,
+      "reward": { "effect": "temperTools" },
+      "base": { "effect": "restoreTools" }
+    },
+    "butcher": {
+      "id": "butcher",
+      "kind": "crates",
+      "name": "Butcher the game",
+      "difficulty": 2,
+      "assistS": 20,
+      "skin": { "station": "block", "pieces": ["cut"] },
+      "reward": { "drops": [{ "item": "gameFilling", "qty": [2, 2] }] },
+      "base": { "drops": [{ "item": "gameFilling", "qty": [1, 1] }] }
+    },
+    "fireKiln": {
+      "id": "fireKiln",
+      "kind": "stoke",
+      "name": "Fire the kiln",
+      "difficulty": 3,
+      "assistS": 20,
+      "skin": { "station": "kiln", "pieces": ["billet"] },
+      "perDay": 1,
+      "reward": { "scrip": 2, "drops": [{ "item": "torch", "qty": [1, 1] }] },
+      "base": { "scrip": 1 }
+    }
   }
 }

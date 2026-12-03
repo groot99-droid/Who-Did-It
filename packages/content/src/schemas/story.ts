@@ -37,6 +37,10 @@ export const STORY_STREAMS = [
   'autopsy',
   'barks',
   'hardship', // round 10, C4c (DECISIONS A390): the morning delivery's hardships
+  // GDD 3.35 (A620): the station games' boards, the wagers' hidden draws and the well's band.
+  'stations',
+  'wager',
+  'well',
 ] as const;
 
 const Word = z.number().int().min(0).max(0xffffffff);

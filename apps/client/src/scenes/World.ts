@@ -46,6 +46,7 @@ import { mountM5bLayer, type M5bLayer } from '../ui/M5bLayer';
 import { mountShopLayer, type ShopLayer } from '../ui/shop/ShopLayer'; // round 8, 8C (locked)
 import { type CivicLayer, mountCivicLayer } from '../ui/econ/CivicLayer'; // round 8, 8D
 import { type SleepLayer, mountSleepLayer } from '../ui/sleep/SleepLayer'; // round 10, A8
+import { type StationLayer, mountStationLayer } from '../ui/stations/StationLayer'; // GDD 3.35 (A620)
 import { RITE_COPY } from '../ui/copy/rite'; // story R7
 import { type RiteLayer, mountRiteLayer, riteShade } from '../ui/rite/RiteLayer'; // story R7
 import { type SermonLayer, mountSermonLayer } from '../ui/conversion/SermonLayer'; // story I9b
@@ -176,6 +177,7 @@ export class World extends Phaser.Scene {
   private shop: ShopLayer | null = null; // round 8, 8C (locked)
   private civic: CivicLayer | null = null; // round 8, 8D
   private sleepLayer: SleepLayer | null = null; // round 10, A8
+  private stationLayer: StationLayer | null = null; // GDD 3.35 (A620)
   private riteLayer: RiteLayer | null = null; // story R7: the martyr's shade and the Medium's rite
   private sermonLayer: SermonLayer | null = null; // story I9b: the Vicar's sermon and the conversion toasts
   private shadeDeath = false; // story R7: the last death was the martyr's shade's, not a ghost's
@@ -282,6 +284,7 @@ export class World extends Phaser.Scene {
     this.shop = mountShopLayer(this); // round 8, 8C (locked)
     this.civic = mountCivicLayer(this); // round 8, 8D
     this.sleepLayer = mountSleepLayer(this); // round 10, A8
+    this.stationLayer = mountStationLayer(this, () => this.stationBlocked()); // GDD 3.35 (A620)
     this.riteLayer = mountRiteLayer(this, (text, kind, ms) => this.hud.toast(text, kind, undefined, ms)); // story R7
     this.entities = new EntityView(this, feed.selfId);
 
@@ -421,6 +424,7 @@ export class World extends Phaser.Scene {
       this.shop?.destroy(); // round 8, 8C (locked)
       this.civic?.destroy(); // round 8, 8D
       this.sleepLayer?.destroy(); // round 10, A8
+      this.stationLayer?.destroy(); // GDD 3.35 (A620)
       this.riteLayer?.destroy(); // story R7
       this.sermonLayer?.destroy(); // story I9b
       this.purse?.destroy(); // round 8, 8C (locked)
@@ -560,8 +564,17 @@ export class World extends Phaser.Scene {
     if (this.sleepLayer?.use(down)) return; // round 10, A8: a bed in reach at dusk or night
     if (this.riteLayer?.use(down)) return; // story R7: the shade at the Medium
     if (this.m5b?.use(down)) return;
+    // GDD 3.35 (A620): a station game's prop in reach, after every older verb: a body, a clue, the bell and a door
+    // keep the key (A579); only a figure to look over gives way.
+    if (down && !this.stationBlocked() && this.stationLayer?.use(true)) return;
     if (down) this.startUse();
     else this.endUse();
+  }
+
+  /** Whether a World verb (a body, a clue, the bell, a door) holds E, so a station prop in reach does not take it. */
+  private stationBlocked(): boolean {
+    const kind = this.target?.kind;
+    return kind !== undefined && kind !== 'seat';
   }
 
   /** E / Use pressed: act on the nearest target. A clue starts a hold that ends with `endUse`. */
