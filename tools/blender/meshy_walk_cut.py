@@ -512,7 +512,9 @@ def cut_section(E, X, cut, sec, args, cards):
         sp = o.get("wdi_model") or o.name.split("@")[0].split(".")[0]
         if tier in ("tree_near", "tree_far"):
             want = "%s@walk_%s" % (sp, "near" if tier == "tree_near" else "far")
-            if o.data.name != want and want in bpy.data.meshes:
+            # a near tree keeps the exporter's close copy by a spawn or a door (meshy_walk_export fix 12)
+            keep = tier == "tree_near" and o.data.name.startswith(sp + "@walk_close")
+            if o.data.name != want and want in bpy.data.meshes and not keep:
                 o.data = bpy.data.meshes[want]
                 reparent(o, group("I_%s_cut_%s" % (sp, tier[5:])))
         elif tier == "tree_card":
@@ -573,6 +575,14 @@ def cut_section(E, X, cut, sec, args, cards):
     new_own = new_other = 0
     extra_boxes = []
     per_bar = {}
+    # meshy_walk_export fix 12: a drystone piece whose centre lies within the exporter's NEAR_KIT_M of a spawn of this
+    # section (district, door and gate arrivals inside its polygon) takes the `@walk_mid` copy, as the exporter's own
+    # walls by a spawn do
+    near_pts = [tuple(o.matrix_world.translation)[:2] for o in under(root) if o.name.startswith("Spawn_")]
+    near_pts = [(x, y) for x, y in near_pts if wc.poly_dist(P, x, y) <= 0.0]
+    mid_m = getattr(E, "NEAR_KIT_M", {}).get("drystone_wall")
+    mid_wall = bpy.data.meshes.get("drystone_wall@walk_mid")
+    n_mid = 0
     for p in pieces:
         own = sid in p["sections"]
         half = p["length"] / 2 + 1.0
@@ -589,12 +599,17 @@ def cut_section(E, X, cut, sec, args, cards):
             o.parent = root
         else:
             m = mesh[p["model"]]
+            gname = "I_cut_%s_%d" % (p["barrier"], (p["index"] - 1) // int(cut.get("barrier_group_pieces", 6)))
+            if (p["model"] == "drystone_wall@walk" and mid_wall is not None and mid_m and near_pts
+                    and min(math.hypot(p["centre"][0] - x, p["centre"][1] - y) for x, y in near_pts)
+                    <= mid_m):
+                m, gname = mid_wall, gname + "_mid"
+                n_mid += 1
             u = (math.cos(math.radians(p["yaw_deg"])), math.sin(math.radians(p["yaw_deg"])))
             ends = [(p["centre"][0] + u[0] * p["length"] / 2 * s, p["centre"][1] + u[1] * p["length"] / 2 * s) for s in (-1, 0, 1)]
             z = min(ground_at(ground_bvh, x, y) for x, y in ends) - 0.05
-            k = (p["index"] - 1) // int(cut.get("barrier_group_pieces", 6))
             o = place_model(E, m, "HM_Cut_%s_%d" % (p["barrier"], p["index"]), p["centre"], p["yaw_deg"], p["scale"], z,
-                            group("I_cut_%s_%d" % (p["barrier"], k)), target)
+                            group(gname), target)
         o["wdi_cut_piece"] = p["barrier"]
         X.cat[o.name] = "walls_fences_gates"
         per_bar[p["barrier"]] = per_bar.get(p["barrier"], 0) + 1
@@ -613,7 +628,7 @@ def cut_section(E, X, cut, sec, args, cards):
             X.cat[o.name] = "walls_fences_gates"
         if own and sid == seam["a"]:
             extra_boxes += boxes
-    info["new_pieces"] = dict(own=new_own, others=new_other, by_barrier=per_bar)
+    info["new_pieces"] = dict(own=new_own, others=new_other, by_barrier=per_bar, drystone_mid=n_mid)
     # ---- lights: within the polygon and its ring, at most max_lights, nearest first
     lights = sorted((wc.poly_dist(P, o.location.x, o.location.y), o.name) for o in under(root) if o.type == "LIGHT")
     keep_l = {n for d, n in lights if d <= sec["ring_m"]}

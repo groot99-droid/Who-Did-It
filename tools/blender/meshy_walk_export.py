@@ -313,6 +313,12 @@ AREAS = {
 TREE_MODELS = ("pine_tall", "pine_short", "dead_tree")
 TREE_TRIS = {"pine_tall": (3000, 800), "pine_short": (2200, 800), "dead_tree": (2300, 800)}  # near, far
 TREE_NEAR_M = 60.0       # trees this close to the walk region get the near mesh
+# fix 12 (look check 2026-12-01: the pines by Spawn_overworld_barn and Spawn_overworld_forest_back jagged shards at
+# walking distance on their 3,000- and 2,400-triangle near LODs): a pine whose trunk stands within TREE_CLOSE_M of a
+# district spawn or a door point (scene_door_points) takes a `@walk_close` copy of TREE_CLOSE_TRIS triangles (about 25
+# pines in the square, 15 to 30 in the woods' sections; the rest keep the near mesh)
+TREE_CLOSE_M = 10.0
+TREE_CLOSE_TRIS = {"pine_tall": 8000, "pine_short": 6000}
 TRUNK_REACH_M = 30.0     # and this close a trunk in the collision
 TRUNK_BAND = {"pine_tall": (1.3, 2.4), "pine_short": (0.75, 1.15), "dead_tree": (0.5, 1.4)}  # master z band of bare trunk
 PINE_CROWN = (0.13, 3.0)  # fix 9: the top 13 % of a pine simplified at 3 x the overall ratio (one pass left it 1/12)
@@ -366,6 +372,10 @@ MID_PX = 512
 # shards on its 2,400-triangle LOD); the forest gate, the whole of the frame at its own portal, at MID_TRIS_MODEL
 NEAR_DOOR_PROP_M = 6.0
 MID_TRIS_MODEL = {"Frostbound_Gate": 12000}
+# fix 12 (look check 2026-12-01: the hedge-topped drystone walls by Spawn_overworld_barn and
+# Spawn_overworld_forest_back jagged shards on their 3,000-triangle LOD at 6-12 m): their `@walk_mid` copy reaches
+# this far from a door point or a district spawn (the other kits keep NEAR_DOOR_M)
+NEAR_KIT_M = {"drystone_wall": 12.0}
 # v1.2 contract item: the see-through gate measures what the checker measures (hole_probe.py): world rays at up to
 # PROBE_PER_MODEL instances of the LOD nearest these spawn points (the checker's list), against each instance's own
 # original mesh
@@ -505,6 +515,10 @@ POOL_EMIN = 0.003        # ... irradiance below which a texel is not worth a sha
 # diagonal tile): the original's bump (noise scale 1.6, detail 3, strength 0.12) as an isotropic random field, its
 # four octaves 1.6-12.8 cycles a metre, each RIPPLE_WAVES waves of random direction, over a RIPPLE_M tile
 RIPPLE_PX, RIPPLE_M, RIPPLE_SCALE, RIPPLE_WAVES = 512, 6.0, 0.3, 96
+# fix 11: the share of the look's sky horizon the water carries as emission, for the sky it mirrors in Blender (the
+# viewer has no environment map): water's Fresnel reflectance from a walker's eye 2-3 m over it is about 0.2 at 10 m
+# and 0.6 or more beyond 50 m; 0.55 keeps it a shade under the fog it fades into at the horizon
+MERE_SKY_SHARE = 0.55
 
 # Collision (decision 5)
 COLL_TARGET = 150000
@@ -2434,6 +2448,16 @@ class Village:
                                   search=False, tex_px=TREE_NEAR_PX)
             me_f = self.walk_mesh(sp, f"{sp}@walk_far", far, sharp=None, uv_first=False, shape_options=0, crown=crown,
                                   search=False, suffix="_far", tex_px=BASE_PX["other"])
+            # fix 12: the pines by a spawn or a door point take the close copy
+            close_pts = [s["xy"] for s in self.A.spawns] + [(x, y) for x, y, _w in getattr(self, "door_points", [])]
+            close_objs = [o for o in objs if sp in TREE_CLOSE_TRIS and self.walk_dist(o.location.x, o.location.y) <= near_m
+                          and min((math.hypot(o.location.x - x, o.location.y - y) for x, y in close_pts),
+                                  default=1e9) <= TREE_CLOSE_M]
+            me_c = None
+            if close_objs:
+                me_c = self.walk_mesh(sp, f"{sp}@walk_close", TREE_CLOSE_TRIS[sp], sharp=None, uv_first=False,
+                                      shape_options=0, crown=crown, search=False, suffix="_close", tex_px=TREE_NEAR_PX)
+            close_set = {o.name for o in close_objs}
             # the bare trunk on the master: axis and radius (10th percentile of the band's radial distances)
             co = mesh_co(m.data)
             z0, z1 = TRUNK_BAND[sp]
@@ -2441,7 +2465,7 @@ class Village:
             cx, cy = (float(np.median(band[:, 0])), float(np.median(band[:, 1]))) if len(band) else (0.0, 0.0)
             r = float(np.percentile(np.hypot(band[:, 0] - cx, band[:, 1] - cy), 10)) if len(band) else 0.3
             self.trunk[sp] = (cx, cy, min(0.6, max(0.15, r)))
-            counts = {"near_trees": 0, "far_trees": 0, "was_near_master": 0, "was_sunk": 0}
+            counts = {"near_trees": 0, "far_trees": 0, "close_trees": len(close_objs), "was_near_master": 0, "was_sunk": 0}
             for o in objs:
                 if "@near" in o.data.name:
                     counts["was_near_master"] += 1
@@ -2452,11 +2476,15 @@ class Village:
                 o["wdi_sunk_src"] = "@near" in o.data.name or "@sunk" in o.data.name
                 tier = "near" if self.walk_dist(o.location.x, o.location.y) <= near_m else "far"
                 o.data = me_n if tier == "near" else me_f
+                if o.name in close_set:  # a near tree (the category stays trees_near: the cut's tiers read it)
+                    o.data = me_c
                 o["wdi_tier"] = tier
                 counts[f"{tier}_trees"] += 1
                 self.cat[o.name] = f"trees_{tier}"
             rep[sp] = dict(counts, near=self.simplify_log[me_n.name], far=self.simplify_log[me_f.name],
                            trunk=[round(v, 3) for v in self.trunk[sp]], near_m=near_m)
+            if me_c is not None:
+                rep[sp].update(close=self.simplify_log[me_c.name], close_m=TREE_CLOSE_M)
             log(f"trees {sp}: {rep[sp]}")
         self.info["trees"] = rep
 
@@ -2506,9 +2534,9 @@ class Village:
             mid_objs = []
             mid_tris = MID_TRIS_MODEL.get(model, MID_TRIS)
             if kind in ("prop", "kit") and target < 0.7 * mid_tris:
-                door_m = NEAR_DOOR_PROP_M if kind == "prop" else NEAR_DOOR_M
+                door_m = NEAR_DOOR_PROP_M if kind == "prop" else NEAR_KIT_M.get(model, NEAR_DOOR_M)
                 mid_objs = [o for o in objs if o not in near_objs and (
-                    self.door_dist(o) <= door_m or (kind == "kit" and self.spawn_dist(o) <= NEAR_DOOR_M))]
+                    self.door_dist(o) <= door_m or (kind == "kit" and self.spawn_dist(o) <= door_m))]
             far_objs = [o for o in objs if o not in near_objs and o not in mid_objs]
             self.model_near[model] = round(min(min(self.spawn_dist(o), self.door_dist(o)) for o in objs), 2)
             by_obj = {}
@@ -2528,7 +2556,7 @@ class Village:
             if mid_objs:
                 if model not in self.welded:
                     self.welded[model] = weld_master(m.data)
-                others = bool(far_objs or near_objs)
+                others = bool(far_objs or near_objs) or model in NEAR_KIT_M  # fix 12: the cut lays `@walk` too
                 tier_px = BASE_PX["hero" if model in TEX_HERO else ("far" if model in TEX_FAR else "other")]
                 me_mid = self.walk_mesh(model, f"{model}@walk_mid" if others else f"{model}@walk", mid_tris,
                                         uv_first=uv_ok, full=len(self.welded[model]["tri"]) <= 1.25 * mid_tris,
@@ -2543,6 +2571,12 @@ class Village:
                 me = self.walk_mesh(model, f"{model}@walk", target, uv_first=uv_ok, prefer_uv=model in HERO_BUILDINGS,
                                     sloppy=kind != "building", insts=self.probe_picks(far_objs))
                 by_obj.update({o.name: me for o in far_objs})
+            elif model in NEAR_KIT_M:
+                # fix 12: every village wall may be by a spawn now, but the cut's new barrier pieces still lay the
+                # model's own `@walk` LOD (and its `@walk_mid` by a spawn): kept in the blend with no object on it
+                me_k = self.walk_mesh(model, f"{model}@walk", target, uv_first=uv_ok, sloppy=kind != "building",
+                                      insts=self.probe_picks(mid_objs))
+                me_k.use_fake_user = True
             me = by_obj[objs[0].name] if not far_objs else by_obj[far_objs[0].name]
             self.walk_meshes[model] = me
             for o in objs:
@@ -3926,8 +3960,13 @@ class Village:
         wm = bpy.data.materials.get("HM_Mere")
         if wm is not None:
             rip = make_image("water_ripple_normal", ripple_normal(RIPPLE_PX), "Non-Color")
+            # fix 11 (look check 2026-12-01, the mere a black plane to the horizon at Spawn_overworld_mouth_swallow and
+            # Spawn_overworld_tavern_front): in Blender the water mirrors the sky; the viewer has no environment map,
+            # so a near-black dielectric shows only the moon's glint. The sky it would mirror at a grazing view is
+            # carried as a constant emission: MERE_SKY_SHARE of the look's horizon (the fog's colour in the viewer)
+            sky = [float(c) * MERE_SKY_SHARE for c in q["sky"]["horizon"]]
             gltf_material(wm, base=(0.006, 0.010, 0.014), rough=float(q["water"]["roughness"]), normal=(rip, RIPPLE_SCALE, None),
-                          cull=True)
+                          emission=(sky, 1.0), cull=True)
             done.append("HM_Mere")
             for o in self.exported:
                 if o.name.startswith(("HM_Mere", "HM_Pond", "HM_Beck", "HM_Tailrace")) and "Logs" not in o.name \
