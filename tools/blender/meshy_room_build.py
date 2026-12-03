@@ -6315,10 +6315,48 @@ def spot_rows(fr: Frame, walk: dict) -> list:
 
 
 FACING_RZ = {"n": 0.0, "e": -90.0, "s": 180.0, "w": 90.0}   # turns the empty's +Y (glTF -Z) to the scene facing
+FACING_XY = {"n": (0.0, 1.0), "e": (1.0, 0.0), "s": (0.0, -1.0), "w": (-1.0, 0.0)}
+FACING_TURN = {"n": "nsew", "s": "snew", "e": "ewns", "w": "wens"}   # the scene's own, its opposite, then the sides
+SPAWN_VIEW_M = 2.0      # a spawn's eye-height view along its facing must run this far clear of the collision boxes
 
 
-def contract_nodes(fr: Frame, doors: list) -> dict:
-    """Spawn_<sceneId>_<spawnId> at each spawn tile's centre on the floor, looking along its facing; Portal_<portalId>
+def clear_run(boxes: list, x: float, y: float, d: tuple, z: float = EYE, far: float = 50.0) -> float:
+    """Metres from (x, y, z) along the floor direction d to the first collision box that spans the height z (the
+    walls, the standing pieces); `far` when nothing is hit."""
+    best = far
+    for _name, (a0, b0, c0, a1, b1, c1) in boxes:
+        if not c0 <= z <= c1:
+            continue
+        t0, t1 = 0.0, far
+        for o, dd, lo, hi in ((x, d[0], a0, a1), (y, d[1], b0, b1)):
+            if abs(dd) < 1e-12:
+                if not lo <= o <= hi:
+                    t0 = far + 1.0
+            else:
+                u0, u1 = sorted(((lo - o) / dd, (hi - o) / dd))
+                t0, t1 = max(t0, u0), min(t1, u1)
+        if t0 <= t1 and t0 < best:
+            best = t0
+    return best
+
+
+def spawn_facing(boxes: list, x: float, y: float, facing: str) -> tuple:
+    """The facing a spawn arrives with in first person, and the clear run along it. A scene's facing is the 2D
+    camera's ('s' faces the player's screen): kept when the eye-height view along it runs SPAWN_VIEW_M clear, else
+    the first of its opposite and the two sides that does (into the room), else the longest. The county jail's ten
+    spawns all face 's', and its south rows looked at the south wall from 1.5 and 0.5 m (a flat dark frame)."""
+    facing = facing if facing in FACING_XY else "n"
+    runs = {f: clear_run(boxes, x, y, FACING_XY[f]) for f in FACING_TURN[facing]}
+    for f in FACING_TURN[facing]:
+        if runs[f] >= SPAWN_VIEW_M:
+            return f, runs[f]
+    f = max(FACING_TURN[facing], key=lambda k: runs[k])
+    return f, runs[f]
+
+
+def contract_nodes(fr: Frame, doors: list, boxes: list | None = None) -> dict:
+    """Spawn_<sceneId>_<spawnId> at each spawn tile's centre on the floor, looking along its facing (spawn_facing
+    turns one that would look into a wall: the scene's facing then stays in wdi_facing_scene); Portal_<portalId>
     with {to, toSpawn, kind} at its doorway's foot on the wall face, a stairs', hatch's or drop's at its marker's foot
     (the wall face at its `at` on a border tile, the tile's centre on an inner tile or in the floor: G12 moves it to
     its flight), a portal with no opening (a skipped one: a scratch room) at its tile's centre. The manifest's row
@@ -6328,16 +6366,22 @@ def contract_nodes(fr: Frame, doors: list) -> dict:
     room = fr.room
     for s in room.spawns:
         x, y = room.centre(s["x"], s["y"])
+        scene_facing = s.get("facing", "n")
+        facing, run = spawn_facing(boxes, x, y, scene_facing) if boxes else (scene_facing, None)
         e = bpy.data.objects.new(f"Spawn_{room.id}_{s['id']}", None)
         e.empty_display_type = "SINGLE_ARROW"
         e.location = (x, y, 0.0)
-        e.rotation_euler = (0.0, 0.0, math.radians(FACING_RZ.get(s.get("facing", "n"), 0.0)))
+        e.rotation_euler = (0.0, 0.0, math.radians(FACING_RZ.get(facing, 0.0)))
         e["wdi_spawn"] = CFG["spawn_labels"].get(s["id"], s["id"].replace("_", " "))
         e["wdi_district"] = CFG["district"]
-        e["wdi_facing"] = s.get("facing", "n")
+        e["wdi_facing"] = facing
+        row = dict(name=e.name, local=[round(x, 3), round(y, 3), 0.0], facing=facing,
+                   label=e["wdi_spawn"], district=e["wdi_district"], tile=[s["x"], s["y"]])
+        if facing != scene_facing:      # only a turned spawn gets the extra: an unturned room's GLB keeps its bytes
+            e["wdi_facing_scene"] = scene_facing
+            row.update(facingScene=scene_facing, clearAheadM=round(run, 2))
         COL["room"].objects.link(e)
-        out["spawns"].append(dict(name=e.name, local=[round(x, 3), round(y, 3), 0.0], facing=s.get("facing", "n"),
-                                  label=e["wdi_spawn"], district=e["wdi_district"], tile=[s["x"], s["y"]]))
+        out["spawns"].append(row)
     by_portal = {d["portal"]["id"]: d for d in doors if d.get("portal")}
     markers = {m["portal"]: m for m in fr.markers if m.get("portal")}
     for pt in room.portals:
@@ -7066,7 +7110,7 @@ def blender_main(a) -> None:
     lights = export_lights(fr, wins, LIGHTS, moon, ex["k"], ex["weights"])
     to_unlit(ex)
     coll_ob, boxes = collision(fr, doors)
-    nodes = contract_nodes(fr, doors)
+    nodes = contract_nodes(fr, doors, boxes)
     walk = walk_check(fr, boxes, [s_["local"][:2] for s_ in nodes["spawns"]] or [(fr.cx, fr.cy)],
                       [p_["local"][:2] for p_ in nodes["portals"]])
     log("walk", json.dumps({k: v for k, v in walk.items() if not k.startswith("_")}))
