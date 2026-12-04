@@ -339,6 +339,13 @@ TREE_NEAR_M = 60.0       # trees this close to the walk region get the near mesh
 # pines in the square, 15 to 30 in the woods' sections; the rest keep the near mesh)
 TREE_CLOSE_M = 12.0       # fix 13: 12 m (was 10), as the wild areas' close trees (meshy_wild_walk.TREE_CLOSE_M)
 TREE_CLOSE_TRIS = {"pine_tall": 8000, "pine_short": 6000}
+# fix 14 (look sweep round 3, 2026-12-04: the pines' canopies grey triangle shards at 5-40 m on the 3,000- and
+# 8,000-triangle re-baked LODs, everywhere): the close copy is the pine's whole welded master on its own Meshy UVs and
+# map (lod_full; pine_tall 18,809 and pine_short 13,907 triangles), at TREE_CLOSE_PX, and its `_sunk` copy for the trees
+# the original sank. The cut (meshy_walk_cut.py) lays it within TREE_CLOSE_M of a section's walker points and renders
+# its crossed-card impostor from this mesh for the pines farther out (meshy_walk_cut.IMPOSTOR_M)
+TREE_CLOSE_FULL = ("pine_tall", "pine_short")
+TREE_CLOSE_PX = 1024
 TRUNK_REACH_M = 30.0     # and this close a trunk in the collision
 TRUNK_BAND = {"pine_tall": (1.3, 2.4), "pine_short": (0.75, 1.15), "dead_tree": (0.5, 1.4)}  # master z band of bare trunk
 PINE_CROWN = (0.13, 3.0)  # fix 9: the top 13 % of a pine simplified at 3 x the overall ratio (one pass left it 1/12)
@@ -396,6 +403,9 @@ MID_TRIS_MODEL = {"Frostbound_Gate": 12000}
 # Spawn_overworld_forest_back jagged shards on their 3,000-triangle LOD at 6-12 m): their `@walk_mid` copy reaches
 # this far from a door point or a district spawn (the other kits keep NEAR_DOOR_M)
 NEAR_KIT_M = {"drystone_wall": 12.0}
+# (fix 14 tried the drystone wall's mid copy on the UV path at 9,000 triangles within 6.5 m, look sweep round 3: the
+# UV path stalls at 12,349, the hedge tops shred as much on it as on the 5,863 rebake, being the master's own Meshy
+# shards, and it cost the square 104,000 triangles more: left as fix 12 has it)
 # fix 13 (look sweep 2026-12-03: 75 shard findings, most of them at the cut's seam arrivals, which no near rule knew):
 # the walker's points are the district spawns, the overworld scene's door spawns and portals, AND every arrival and
 # portal point of the village cut's seams (seam_points, from walk_areas/village_cut.json), so the near, mid and close
@@ -420,6 +430,14 @@ SEAM_MID_MODELS = ("Frostbound_Gate",)
 # fence" at the shore trail, Mass path, beck and Mill Lane gates (MID_UV_ONLY: the mid copy never takes a rebake)
 MID_TRIS_MODEL["Frostbound_Gate"] = 24000
 MID_UV_ONLY = ("Frostbound_Gate",)
+# fix 14 (look sweep round 3: the apothecary's storefront, the manor's porch, the barn, the tavern's windows and cloth
+# in shards at their own door spawns): the whole master of a flagged hero (WALKER_FULL_MODELS) is also kept within
+# BUILDING_FULL_M of the overworld scene's door SPAWNS (their tile centres; not the portals, which stand 0.45 m off
+# every door), and in place of any LOD that is not already the whole master (the strict UV LODs at 3 x the target
+# too: the apothecary's and the manor's 60,000 still shred at 1 m); the well's near copy is its whole master, not the
+# build's 0.5 Decimate copy (its roof in shards at Spawn_square)
+WALKER_DOOR_SPAWNS = True
+FULL_NOT_ORIG = ("Frostbound_Wishing_Well",)
 # ... and a spawn's first view (spawn_view: the rooms' rule of 2026-12-03, meshy_room_build.spawn_facing): its facing
 # is kept when the eye-height view along it and SPAWN_VIEW_SPREAD either side runs SPAWN_VIEW_M clear of the models,
 # walls, trees and collision, else a district spawn turns by SPAWN_TURNS (the first clear one, else the clearest;
@@ -1293,6 +1311,17 @@ def lod_full(W: dict, name: str, sharp=SHARP_DEG):
     me, info = lod_uv(W, name, len(W["tri"]), sharp, max_err=0.0)
     info.update(path="uv", method="full", see_through=see_through(W, me), gate="pass (whole master)")
     return me, info
+
+
+def lod_lossy(info: dict) -> bool:
+    """fix 14: whether a LOD lost detail against its master: anything but the whole master (lod_full) or the original
+    instance's own mesh (lod_orig)."""
+    return not (info.get("path") == "uv" and info.get("method") in ("full", "orig"))
+
+
+def door_spawn_points(pts: list) -> list:
+    """fix 14: the door spawns among scene_door_points' points (their tile centres), not its portals."""
+    return [p for p in pts if str(p[2]).startswith("spawn ")]
 
 
 def orig_mesh(W: dict):
@@ -2519,9 +2548,16 @@ class Village:
                           and min((math.hypot(o.location.x - x, o.location.y - y) for x, y in close_pts),
                                   default=1e9) <= TREE_CLOSE_M]
             me_c = None
-            if close_objs:
-                me_c = self.walk_mesh(sp, f"{sp}@walk_close", TREE_CLOSE_TRIS[sp], sharp=None, uv_first=False,
-                                      shape_options=0, crown=crown, search=False, suffix="_close", tex_px=TREE_NEAR_PX)
+            if close_objs or sp in TREE_CLOSE_FULL:
+                # fix 14: the whole master on its Meshy UVs (made with no close tree too: the cut lays it by its own
+                # walker points, and renders the impostor cards from it)
+                if sp in TREE_CLOSE_FULL:
+                    me_c = self.walk_mesh(sp, f"{sp}@walk_close", TREE_CLOSE_TRIS.get(sp, near), sharp=None, full=True,
+                                          suffix="_close", tex_px=TREE_CLOSE_PX)
+                    me_c.use_fake_user = True
+                else:
+                    me_c = self.walk_mesh(sp, f"{sp}@walk_close", TREE_CLOSE_TRIS[sp], sharp=None, uv_first=False,
+                                          shape_options=0, crown=crown, search=False, suffix="_close", tex_px=TREE_NEAR_PX)
             close_set = {o.name for o in close_objs}
             # the bare trunk on the master: axis and radius (10th percentile of the band's radial distances)
             co = mesh_co(m.data)
@@ -2571,8 +2607,12 @@ class Village:
 
     def walker_dist(self, o) -> float:
         """fix 13b: 2D distance from the nearest district spawn or seam point of the village cut (not the scene's door
-        portals: every building with a door has one 0.45 m off its face) to the object's world bounding box."""
-        return min(self.spawn_dist(o), self.seam_dist(o))
+        portals: every building with a door has one 0.45 m off its face) to the object's world bounding box; fix 14:
+        and from the overworld scene's door spawns (their tile centres: door_spawn_points)."""
+        d = min(self.spawn_dist(o), self.seam_dist(o))
+        if WALKER_DOOR_SPAWNS:
+            d = min(d, self.door_dist(o, door_spawn_points(getattr(self, "door_points", None) or [])))
+        return d
 
     def walker_full(self, model: str, kind: str, objs: list, info: dict) -> list:
         """fix 13 / 13b: the instances of a flagged hero (WALKER_FULL_MODELS) within BUILDING_FULL_M of a district spawn
@@ -2584,6 +2624,8 @@ class Village:
             return []
         lossy = info.get("path") == "rebake" or (info.get("path") == "uv" and info.get("method") == "strict"
                                                   and int(info.get("options", LOCK_BORDER)) == 0)
+        if WALKER_DOOR_SPAWNS:
+            lossy = lod_lossy(info)   # fix 14: any LOD short of the whole master (or the original's own mesh)
         if not lossy or len(self.welded[model]["tri"]) > FULL_MAX_NAMED:
             return []
         return [o for o in objs if self.walker_dist(o) <= BUILDING_FULL_M]
@@ -2632,8 +2674,8 @@ class Village:
                 if model not in self.welded:
                     self.welded[model] = weld_master(m.data)
                 full = len(self.welded[model]["tri"]) <= (FULL_MAX_NAMED if model in FULL_MODELS else FULL_MAX)
-                if full and model in FULL_MODELS:
-                    full = "orig"  # the original instance's own mesh first (walk_mesh)
+                if full and model in FULL_MODELS and model not in FULL_NOT_ORIG:
+                    full = "orig"  # the original instance's own mesh first (walk_mesh); fix 14: not the well's
                 others = bool(far_objs or mid_objs)
                 me_near = self.walk_mesh(model, f"{model}@walk_near" if others else f"{model}@walk", NEAR_PROP_TRIS,
                                          uv_first=uv_ok or bool(full), full=full, suffix="_near" if others else "",
@@ -3147,17 +3189,22 @@ class Village:
                 me.materials.clear()
                 me.materials.append(mat)
                 r["lods"][me.name] = lr
-                if model in osk.TREE_BASE and info["path"] != "uv":
+                close_full = model in TREE_CLOSE_FULL and me.name == f"{model}@walk_close"
+                if model in osk.TREE_BASE and (info["path"] != "uv" or close_full):
                     # fix 6, v1.2 (item E: v1.1 sank every pine, and the near masters' root mounds went): the baked snow
                     # skirt sinks under the ground only where the original sank it (its @near and @sunk meshes); the
-                    # rest keep their mound, on this mesh, and the sunk take a copy (same UVs and material)
+                    # rest keep their mound, on this mesh, and the sunk take a copy (same UVs and material). fix 14:
+                    # the close master's copy is made whenever a tree of its species was sunk (the cut lays it)
                     sunk = [o for o in self.tree_objs if o.data == me and o.get("wdi_sunk_src")]
-                    if sunk:
+                    any_sunk = close_full and any(o.get("wdi_sunk_src") for o in self.tree_objs if o["wdi_model"] == model)
+                    if sunk or any_sunk:
                         me_s = me.copy()
                         me_s.name = me.name + "_sunk"
                         osk._sink_base(me_s, osk.TREE_BASE[model])
                         for o in sunk:
                             o.data = me_s
+                        if close_full:
+                            me_s.use_fake_user = True
                         r["lods"][me_s.name] = dict(lr, base_sunk=True, objects=len(sunk))
                     lr["base_sunk"] = False
                     lr["objects"] = sum(1 for o in self.tree_objs if o.data == me)

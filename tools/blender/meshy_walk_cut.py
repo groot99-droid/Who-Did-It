@@ -68,6 +68,29 @@ TREE_KEEP_M, CARD_KEEP_M = 20.0, 40.0
 # within 15 degrees). fix 13b (review 2026-12-03): no tree is ever left out at an arrival (the neighbour's ring still
 # draws it: a seam look mismatch); a trunk still in the way after the clearest turn within SEAM_TURN_MAX is logged
 SEAM_VIEW_M, SEAM_VIEW_SPREAD = 2.0, 25.0
+# fix 14 (look sweep round 3, 2026-12-04: the pines' canopies grey triangle shards at 5-40 m, everywhere). A pine of
+# the near tier takes, by its distance d to the nearest walker's point of the section: d <= the exporter's TREE_CLOSE_M,
+# the exporter's close copy (now the pine's whole master on its own Meshy map, meshy_walk_export.TREE_CLOSE_FULL);
+# TREE_CLOSE_M < d <= IMPOSTOR_M, the impostor; beyond, the near mesh as before. The impostor (impostor_mesh) is
+# IMPOSTOR_VIEWS vertical cards through the trunk's axis, each showing the master as seen square to it (an orthographic
+# Workbench render of the close mesh's own map, flat, IMPOSTOR_PPM pixels a metre, the colour bled out under the
+# cut-out so the mip levels keep no dark fringe), both faces one-sided with normals tilted up and out of the axis
+# (three.js turns a double-sided face's normal on its back); cut at the alpha (MASK). The far cards beyond the ring and
+# the budget's trade (trade_far_trees) take the same impostor
+IMPOSTOR_M = 40.0
+IMPOSTOR_VIEWS = 4
+IMPOSTOR_PPM = 36.0
+IMPOSTOR_MAX_PX = 1024
+IMPOSTOR_SPECIES = ("pine_tall", "pine_short")
+# fix 14b (review of round 3): the card's own facing in the normal made the impostors view-dependent (front-lit
+# 12-16 % brighter than the live pines, back-lit 15-18 % darker) and drew a hard vertical edge where two crossed cards
+# of unlike facing meet; the facing is now small, the up lower, and the atlas's colour scaled by IMPOSTOR_SHADE (the
+# master's needles shade one another, the flat render does not) to the master's on-screen luminance
+IMPOSTOR_NORMAL = (0.70, 0.10, 0.20)   # (out of the axis, the card's own facing, up) before normalising
+IMPOSTOR_SHADE = 0.90                  # the atlas's colour times this (the alpha kept)
+IMPOSTOR_BLEED = 3                     # rounds of colour bled under the transparent texels ...
+IMPOSTOR_FILL = 0.5                    # ... the rest this share of the opaque texels' mean (a coarse mip's fringe dark)
+CLOSE_KEEP_M = 8.0                     # over the triangle target, close pines farther than this take the impostor
 SEAM_TURN_MAX, SEAM_TURN_STEP = 12.0, 4.0
 TRUNK_R = 0.45
 
@@ -247,6 +270,102 @@ def demote_order(trees, pts, keep_m: float) -> list:
     return sorted(out, reverse=True)
 
 
+def tree_kind(d: float, close_m: float, imp_m: float = IMPOSTOR_M) -> str:
+    """fix 14: a near pine's mesh by its distance `d` to the section's nearest walker's point: close, impostor, near."""
+    if d <= close_m:
+        return "close"
+    if d <= imp_m:
+        return "impostor"
+    return "near"
+
+
+def impostor_layout(r_m: float, h_m: float, views: int = IMPOSTOR_VIEWS, ppm: float = IMPOSTOR_PPM,
+                    max_px: int = IMPOSTOR_MAX_PX) -> dict:
+    """fix 14: the impostor atlas for a tree of crown radius `r_m` (from the trunk's axis) and height `h_m`: each view's
+    cell (w, h) in pixels (multiples of 8) and metres, the grid (cols, rows) and the atlas size, never over `max_px` a
+    side (the exporter's guard: 1024; the pixels a metre lowered to fit)."""
+    cols = int(math.ceil(math.sqrt(views)))
+    rows = int(math.ceil(views / cols))
+    ppm = min(ppm, (max_px // cols - 8) / (2.0 * r_m * 1.02), (max_px // rows - 8) / (h_m * 1.02))
+    cw = int(math.ceil(2.0 * r_m * 1.02 * ppm / 8.0)) * 8
+    ch = int(math.ceil(h_m * 1.02 * ppm / 8.0)) * 8
+    return dict(cell_px=(cw, ch), cell_m=(cw / ppm, ch / ppm), grid=(cols, rows), atlas_px=(cols * cw, rows * ch))
+
+
+def impostor_cards(axis, z0: float, lay: dict, views: int = IMPOSTOR_VIEWS) -> list:
+    """fix 14: the impostor's cards: for view k, its plane through the axis (x, y) at k x 180 / views degrees, the
+    corners (x, y, z) of its front face (seen from +normal, counter-clockwise), their atlas UVs, the plane's normal and
+    its along vector. The view's camera looks along -normal; its image's right is along -along (see render_impostors)."""
+    cx, cy = axis
+    wm, hm = lay["cell_m"]
+    cols, rows = lay["grid"]
+    out = []
+    for k in range(views):
+        th = math.radians(k * 180.0 / views)
+        a = (math.cos(th), math.sin(th))
+        n = (-math.sin(th), math.cos(th))
+        col, row = k % cols, k // cols
+        u0, u1 = col / cols, (col + 1) / cols
+        v0, v1 = row / rows, (row + 1) / rows
+        # seen from +n the image's right is -a: the corner at +a is the image's left
+        corners = [(cx + a[0] * wm / 2, cy + a[1] * wm / 2, z0), (cx - a[0] * wm / 2, cy - a[1] * wm / 2, z0),
+                   (cx - a[0] * wm / 2, cy - a[1] * wm / 2, z0 + hm), (cx + a[0] * wm / 2, cy + a[1] * wm / 2, z0 + hm)]
+        uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+        out.append(dict(corners=corners, uvs=uvs, normal=n, along=a))
+    return out
+
+
+def impostor_normal(side: float, card_n, along, sign: float, w=IMPOSTOR_NORMAL) -> tuple:
+    """fix 14: a corner's normal: out of the axis (`sign` along the card), the face's own facing (`side` x the card's
+    normal), up; normalised."""
+    x = w[0] * sign * along[0] + w[1] * side * card_n[0]
+    y = w[0] * sign * along[1] + w[1] * side * card_n[1]
+    z = w[2]
+    k = math.sqrt(x * x + y * y + z * z)
+    return (x / k, y / k, z / k)
+
+
+def shifted(arr: np.ndarray, dy: int, dx: int) -> np.ndarray:
+    """fix 14b: `arr` moved by (dy, dx) texels with zeros (False) coming in at the edges: np.roll wrapped one side's
+    texels onto the other, across the atlas's edges."""
+    p = max(abs(dy), abs(dx))
+    pad = [(p, p), (p, p)] + [(0, 0)] * (arr.ndim - 2)
+    q = np.pad(arr, pad)
+    h, w = arr.shape[:2]
+    return q[p - dy:p - dy + h, p - dx:p - dx + w]
+
+
+def bleed(rgba: np.ndarray, rounds: int = IMPOSTOR_BLEED, fill: float = IMPOSTOR_FILL) -> np.ndarray:
+    """fix 14: the colour of the opaque texels (alpha over 0.5 / 255) carried out under the transparent ones, `rounds`
+    rounds (their 8-neighbours' mean), the rest `fill` x the opaque mean (look sweep: a light bleed showed as pale
+    bands and blots where a coarse mip of an edge-on card passes the cut); the alpha kept. fix 14b: nothing comes in
+    across the image's edges (padded, not wrapped); render_impostors bleeds each view's cell on its own."""
+    a = rgba.copy()
+    valid = a[..., 3] > 0.002
+    if not valid.any():
+        return a
+    rgb = np.where(valid[..., None], a[..., :3], 0.0)
+    for _ in range(rounds):
+        if valid.all():
+            break
+        acc = np.zeros_like(rgb)
+        cnt = np.zeros(valid.shape, np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                sv = shifted(valid, dy, dx)
+                acc += shifted(rgb, dy, dx) * sv[..., None]
+                cnt += sv
+        grow = (~valid) & (cnt > 0)
+        rgb[grow] = acc[grow] / cnt[grow][:, None]
+        valid = valid | grow
+    if not valid.all():
+        rgb[~valid] = rgb[a[..., 3] > 0.002].mean(axis=0) * fill
+    a[..., :3] = rgb
+    return a
+
+
 # ------------------------------------------------------------------------------------------------ the cards
 
 def card_png(sp, out_dir):
@@ -327,6 +446,160 @@ def card_mesh(E, sp, out_dir, info):
     img.name = "HM_Card_" + sp
     mat = bpy.data.materials.new("HM_Card_" + sp)
     E.gltf_material(mat, base=img, rough=0.9, alpha_mask=True)
+    me.materials.append(mat)
+    return me
+
+
+def impostor_source(sp: str, sunk: bool):
+    """fix 14: the mesh the species' impostor is rendered from: the exporter's close copy (the whole master,
+    TREE_CLOSE_FULL), else its near mesh; the `_sunk` copies for the sunk variant. None without one."""
+    for base in ("%s@walk_close" % sp, "%s@walk_near" % sp):
+        me = bpy.data.meshes.get(base + ("_sunk" if sunk else ""))
+        if me is not None and me.materials and me.materials[0] is not None:
+            return me
+    return None
+
+
+def trunk_axis(E, sp: str, me) -> tuple:
+    """fix 14: the bare trunk's axis (x, y) in the mesh's frame: the median of its vertices in the species' bare-trunk
+    band (the exporter's TRUNK_BAND), else the middle of its box."""
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    band = getattr(E, "TRUNK_BAND", {}).get(sp)
+    if band:
+        sel = co[(co[:, 2] > band[0]) & (co[:, 2] < band[1])]
+        if len(sel):
+            return float(np.median(sel[:, 0])), float(np.median(sel[:, 1]))
+    lo, hi = co.min(0), co.max(0)
+    return float(lo[0] + hi[0]) / 2.0, float(lo[1] + hi[1]) / 2.0
+
+
+def impostor_key(tris: int) -> str:
+    """fix 14b: the atlas cache's key: the source's triangles and every parameter the atlas depends on (a reused atlas
+    from other parameters went unnoticed in round 3)."""
+    import hashlib
+    sig = repr((tris, IMPOSTOR_VIEWS, IMPOSTOR_PPM, IMPOSTOR_MAX_PX, IMPOSTOR_SHADE, IMPOSTOR_BLEED, IMPOSTOR_FILL,
+                "cellbleed-pad-1"))
+    return "%d_%s" % (tris, hashlib.sha1(sig.encode()).hexdigest()[:8])
+
+
+def render_impostors(E, out_dir) -> dict:
+    """fix 14: one atlas a species (and its sunk variant), IMPOSTOR_VIEWS orthographic views of impostor_source square
+    to impostor_cards' planes (Workbench, flat, its own map, Standard view), the colour bled under the cut-out
+    (bleed), written once into <out>/impostors/ (the name carries impostor_key: the source's triangles and the
+    parameters) and reused by every section.
+    {key: dict(png, axis, z0, layout, source, sunk)}, key the species or `<species>_sunk`."""
+    done = {}
+    os.makedirs(os.path.join(out_dir, "impostors"), exist_ok=True)
+    for sp in IMPOSTOR_SPECIES:
+        for sunk in (False, True):
+            src = impostor_source(sp, sunk)
+            if src is None:
+                continue
+            key = sp + ("_sunk" if sunk else "")
+            axis = trunk_axis(E, sp, src)
+            co = np.empty(len(src.vertices) * 3)
+            src.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            r = float(np.percentile(np.hypot(co[:, 0] - axis[0], co[:, 1] - axis[1]), 99.7))
+            z0, z1 = float(co[:, 2].min()), float(co[:, 2].max())
+            lay = impostor_layout(r, z1 - z0)
+            cards = impostor_cards(axis, z0, lay)
+            png = os.path.join(out_dir, "impostors", "%s_%s.png" % (key, impostor_key(tris_of(src))))
+            done[key] = dict(png=png, axis=axis, z0=z0, layout=lay, source=src.name, sunk=sunk, cards=cards)
+            if os.path.exists(png):
+                continue
+            cw, ch = lay["cell_px"]
+            wm, hm = lay["cell_m"]
+            cols, rows = lay["grid"]
+            atlas = np.zeros((rows * ch, cols * cw, 4), np.float32)
+            sc = bpy.data.scenes.new("HM_ImpScene")
+            ob = bpy.data.objects.new("imp_src", src)
+            sc.collection.objects.link(ob)
+            cam = bpy.data.cameras.new("imp_cam")
+            cam.type = "ORTHO"
+            cam.ortho_scale = max(wm, hm)
+            cam.clip_start, cam.clip_end = 0.1, 400.0
+            co_ = bpy.data.objects.new("imp_cam", cam)
+            sc.collection.objects.link(co_)
+            sc.camera = co_
+            sc.render.engine = "BLENDER_WORKBENCH"
+            sc.display.shading.light = "FLAT"
+            sc.display.shading.color_type = "TEXTURE"
+            sc.render.film_transparent = True
+            sc.render.resolution_x, sc.render.resolution_y = cw, ch
+            sc.render.resolution_percentage = 100
+            sc.view_settings.view_transform = "Standard"
+            sc.render.image_settings.file_format = "PNG"
+            sc.render.image_settings.color_mode = "RGBA"
+            tmp = os.path.join(out_dir, "impostors", "_view.png")
+            sc.render.filepath = tmp
+            for k, c in enumerate(cards):
+                n = Vector((c["normal"][0], c["normal"][1], 0.0))
+                centre = Vector((axis[0], axis[1], z0 + hm / 2.0))
+                co_.location = centre + n * 150.0
+                co_.rotation_euler = (-n).to_track_quat("-Z", "Y").to_euler()
+                bpy.ops.render.render(write_still=True, scene=sc.name)
+                img = bpy.data.images.load(tmp, check_existing=False)
+                px = np.array(img.pixels[:], np.float32).reshape(ch, cw, 4)
+                bpy.data.images.remove(img)
+                px[..., :3] *= IMPOSTOR_SHADE
+                col, row = k % cols, k // cols
+                atlas[row * ch:(row + 1) * ch, col * cw:(col + 1) * cw] = bleed(px)   # fix 14b: a cell at a time
+            os.remove(tmp)
+            out = bpy.data.images.new("HM_imp_tmp", cols * cw, rows * ch, alpha=True)
+            out.pixels.foreach_set(atlas.ravel())
+            out.filepath_raw = png
+            out.file_format = "PNG"
+            out.save()
+            bpy.data.images.remove(out)
+            bpy.data.objects.remove(ob)
+            bpy.data.objects.remove(co_)
+            bpy.data.cameras.remove(cam)
+            bpy.data.scenes.remove(sc)
+            cover = float((atlas[..., 3] > 0.5).mean())
+            done[key]["cover"] = round(cover, 3)
+            log("impostor", key, "from", src.name, tris_of(src), "tris", "%dx%d" % (cols * cw, rows * ch),
+                "cover %.3f" % cover, png)
+    return done
+
+
+def impostor_mesh(E, key: str, info: dict):
+    """fix 14: the impostor's mesh: each card two one-sided quads (front and back, 4 triangles), their corners'
+    normals by impostor_normal, on the atlas (MASK, back faces culled)."""
+    name = "HM_Imp_" + key
+    if name in bpy.data.meshes:
+        return bpy.data.meshes[name]
+    V, F, UV, N = [], [], [], []
+    for c in info["cards"]:
+        n, a = c["normal"], c["along"]
+        signs = (1.0, -1.0, -1.0, 1.0)  # the corners' side of the axis along the card (impostor_cards' order)
+        for side in (1.0, -1.0):
+            b = len(V)
+            order = (0, 1, 2, 3) if side > 0 else (1, 0, 3, 2)
+            for i in order:
+                V.append(c["corners"][i])
+                UV.append(c["uvs"][i])
+                N.append(impostor_normal(side, n, a, signs[i]))
+            F.append((b, b + 1, b + 2, b + 3))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(V, [], F)
+    uvl = me.uv_layers.new(name="UVMap")
+    for p in me.polygons:
+        for li in p.loop_indices:
+            uvl.data[li].uv = UV[me.loops[li].vertex_index]
+    me.normals_split_custom_set([N[me.loops[li].vertex_index] for li in range(len(me.loops))])
+    img = bpy.data.images.load(info["png"], check_existing=False)
+    img.pack()
+    img.name = name
+    mat = bpy.data.materials.new(name)
+    E.gltf_material(mat, base=img, rough=1.0, alpha_mask=True, cull=True)
+    # no specular (KHR_materials_specular 0): a card seen edge-on caught the grazing Fresnel sheen as a pale line the
+    # height of the tree (look check of the smoke frames)
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.0
     me.materials.append(mat)
     return me
 
@@ -550,7 +823,7 @@ def place_model(E, me, name, centre, yaw_deg, scale_along, z, parent, coll_targe
     return o
 
 
-def cut_section(E, X, cut, sec, args, cards):
+def cut_section(E, X, cut, sec, args, cards, imps=None):
     t0 = time.time()
     sid = sec["id"]
     P = sec["polygon"]
@@ -606,16 +879,22 @@ def cut_section(E, X, cut, sec, args, cards):
     close_m = float(getattr(E, "TREE_CLOSE_M", 12.0))
     info["walker_points"] = len(walk_pts)
 
+    imps = imps or {}
+
     def tree_mesh(sp, kind, o):
         """the species' `@walk_<kind>` mesh, its `_sunk` copy for a tree the original sank (exporter fix 6); fix 13b:
-        None for a sunk tree when there is no `_sunk` copy of that kind (it keeps its mesh: no snow mound back)."""
+        None for a sunk tree when there is no `_sunk` copy of that kind (it keeps its mesh: no snow mound back).
+        fix 14: kind "impostor", the species' impostor (its sunk one for a sunk tree), None without one."""
+        if kind == "impostor":
+            key = sp + ("_sunk" if o.get("wdi_sunk_src") else "")
+            return impostor_mesh(E, key, imps[key]) if key in imps else None
         base = "%s@walk_%s" % (sp, kind)
         if o.get("wdi_sunk_src"):
             return bpy.data.meshes.get(base + "_sunk")
         return bpy.data.meshes.get(base)
 
     counts = {}
-    n_close = 0
+    n_close = n_imp = 0
     for o in [o for o in under(root) if o.type == "MESH" and o.name != "HM_Gate_pieces"]:
         tier = plan.get(o.name)
         if tier is None:
@@ -628,17 +907,28 @@ def cut_section(E, X, cut, sec, args, cards):
             # a near tree keeps the exporter's close copy by a spawn or a door (meshy_walk_export fix 12); fix 13: and
             # takes it within TREE_CLOSE_M of this file's walker's points (the seams' arrivals too)
             t = o.matrix_world.translation
-            if tier == "tree_near" and min((math.hypot(t.x - a, t.y - b) for a, b in walk_pts), default=1e9) <= close_m \
-                    and tree_mesh(sp, "close", o) is not None:
+            d_walk = min((math.hypot(t.x - a, t.y - b) for a, b in walk_pts), default=1e9)
+            if sp in IMPOSTOR_SPECIES:
+                # fix 14: a pine by this file's walker's points: close (the whole master) or the impostor, whatever its
+                # tier (a far pine that close too); else its tier's mesh
+                k14 = tree_kind(d_walk, close_m)
+                if k14 != "near" and tree_mesh(sp, k14, o) is not None:
+                    kind = k14
+            elif tier == "tree_near" and d_walk <= close_m and tree_mesh(sp, "close", o) is not None:
                 kind = "close"
-            keep = tier == "tree_near" and o.data.name.startswith(sp + "@walk_close")
+            # (fix 12's close copy by the exporter's own points stays, but for the pines: this file's points decide)
+            keep = (tier == "tree_near" and o.data.name.startswith(sp + "@walk_close") and sp not in IMPOSTOR_SPECIES)
             want = tree_mesh(sp, kind, o)
             if want is not None and o.data != want and not keep:
                 o.data = want
                 reparent(o, group("I_%s_cut_%s" % (sp, kind)))
             n_close += o.data.name.startswith(sp + "@walk_close")
+            n_imp += o.data.name.startswith("HM_Imp_")
         elif tier == "tree_card":
-            if sp in cards:
+            if tree_mesh(sp, "impostor", o) is not None:   # fix 14: the impostor in place of the far mesh's card
+                o.data = tree_mesh(sp, "impostor", o)
+                reparent(o, group("I_%s_cut_impostor" % sp))
+            elif sp in cards:
                 o.data = card_mesh(E, sp, args.cut_out, cards[sp])
                 reparent(o, group("I_card_" + sp))
             else:
@@ -667,6 +957,7 @@ def cut_section(E, X, cut, sec, args, cards):
                 halved += 1
     info["tiers"] = counts
     info["trees_close"] = n_close
+    info["trees_impostor"] = n_imp
     info["ground_materials_halved"] = halved
     # ---- fix 13: the seam arrivals' first views (seam_view): turned up to SEAM_TURN_MAX (the contract's 15 degrees)
     # off a trunk in the way; fix 13b: a trunk still in the way is logged, never left out (seam look mismatch)
@@ -776,7 +1067,7 @@ def cut_section(E, X, cut, sec, args, cards):
             extra_boxes += boxes
     info["new_pieces"] = dict(own=new_own, others=new_other, by_barrier=per_bar, drystone_mid=n_mid)
     # ---- fix 13: over the section's triangle target, the far trees pay for the near detail (demote_order)
-    info["budget"] = trade_far_trees(E, X, cut, sec, root, walk_pts, cards, args, group)
+    info["budget"] = trade_far_trees(E, X, cut, sec, root, walk_pts, cards, args, group, tree_mesh)
     # ---- lights: within the polygon and its ring, at most max_lights, nearest first
     lights = sorted((wc.poly_dist(P, o.location.x, o.location.y), o.name) for o in under(root) if o.type == "LIGHT")
     keep_l = {n for d, n in lights if d <= sec["ring_m"]}
@@ -877,15 +1168,17 @@ def trunk_xy(E, o, cache: dict) -> tuple:
     return (w.x, w.y)
 
 
-def trade_far_trees(E, X, cut, sec, root, walk_pts, cards, args, group) -> dict:
+def trade_far_trees(E, X, cut, sec, root, walk_pts, cards, args, group, tree_mesh=None) -> dict:
     """fix 13: a section over its triangle target (`tris_target` of the section or the cut, else TRIS_TARGET) trades
-    its far trees for the near detail: the near trees farther than TREE_KEEP_M from every walker's point take the far
+    its far trees for the near detail (fix 14: first the pines farther than IMPOSTOR_M take their impostor, then the
+    close pines farther than CLOSE_KEEP_M): the near
+    trees farther than TREE_KEEP_M from every walker's point take the far
     mesh, then the far trees farther than CARD_KEEP_M take the card, farthest first, until the file is under the
     target or none is left. What it did, for the report."""
     target = int(sec.get("tris_target", cut.get("tris_target", TRIS_TARGET)))
     meshes = [o for o in under(root) if o.type == "MESH" and not o.name.startswith("HM_Collision")]
     total = sum(tris_of(o.data) for o in meshes)
-    out = dict(target=target, before=total, to_far=0, to_card=0)
+    out = dict(target=target, before=total, to_impostor=0, to_far=0, to_card=0)
     if total <= target:
         out["after"] = total
         return out
@@ -895,8 +1188,16 @@ def trade_far_trees(E, X, cut, sec, root, walk_pts, cards, args, group) -> dict:
     def sp_of(o):
         return o.get("wdi_model") or o.name.split("@")[0].split(".")[0]
 
-    stages = (("far", TREE_KEEP_M, lambda o: "@walk_near" in o.data.name),
-              ("card", CARD_KEEP_M, lambda o: "@walk_far" in o.data.name and sp_of(o) in cards))
+    def imp_of(o):
+        return tree_mesh(sp_of(o), "impostor", o) if tree_mesh is not None else None
+
+    # fix 14: a pine's card is its impostor (from its master); the other species keep the far mesh's card
+    stages = (("impostor", IMPOSTOR_M, lambda o: sp_of(o) in IMPOSTOR_SPECIES and imp_of(o) is not None
+               and ("@walk_near" in o.data.name or "@walk_far" in o.data.name)),
+              ("impostor", CLOSE_KEEP_M, lambda o: sp_of(o) in IMPOSTOR_SPECIES and imp_of(o) is not None
+               and "@walk_close" in o.data.name),
+              ("far", TREE_KEEP_M, lambda o: "@walk_near" in o.data.name),
+              ("card", CARD_KEEP_M, lambda o: "@walk_far" in o.data.name and (sp_of(o) in cards or imp_of(o) is not None)))
     for kind, keep_m, pick in stages:
         cand = [(o.name, o.matrix_world.translation.x, o.matrix_world.translation.y) for o in trees if pick(o)]
         for _d, name in demote_order(cand, walk_pts, keep_m):
@@ -908,13 +1209,15 @@ def trade_far_trees(E, X, cut, sec, root, walk_pts, cards, args, group) -> dict:
                 base = sp + "@walk_far"
                 # fix 13b: a sunk tree with no `_sunk` far copy keeps its mesh (no snow mound back)
                 new = bpy.data.meshes.get(base + "_sunk") if o.get("wdi_sunk_src") else bpy.data.meshes.get(base)
+            elif kind == "impostor":
+                new = imp_of(o)
             else:
-                new = card_mesh(E, sp, args.cut_out, cards[sp])
+                new = imp_of(o) or (card_mesh(E, sp, args.cut_out, cards[sp]) if sp in cards else None)
             if new is None:
                 continue
             total += tris_of(new) - tris_of(o.data)
             o.data = new
-            reparent(o, group(("I_%s_cut_far" % sp) if kind == "far" else ("I_card_" + sp)))
+            reparent(o, group({"far": "I_%s_cut_far" % sp, "impostor": "I_%s_cut_impostor" % sp}.get(kind, "I_card_" + sp)))
             out["to_" + kind] += 1
         if total <= target:
             break
@@ -1154,13 +1457,14 @@ def run(E, args):
         with X.step(sec["id"] + ": base"):
             E.open_base(X, args.base_blend)
         cards = render_cards(args.cut_out)
+        imps = render_impostors(E, args.cut_out)   # fix 14
         if getattr(args, "gates", None):
             import meshy_gates  # noqa: E402
             with X.step(sec["id"] + ": gates"):
                 meshy_gates.add_gates(X, args.gates, dict(
                     log=E.log, fit=lambda: E.fit_textures(X, float(args.tex_budget_mb), getattr(X, "near_meshes", set()))))
         with X.step(sec["id"] + ": cut"):
-            info = cut_section(E, X, cut, sec, args, cards)
+            info = cut_section(E, X, cut, sec, args, cards, imps)
         bad = E.guard_scene()
         if bad:
             for b in bad[:40]:
