@@ -789,6 +789,135 @@ class RockColourTest(unittest.TestCase):
         self.assertGreater(m["wet_gain"], self.look["mist"]["default"]["wet_gain"])
         self.assertEqual(cb.mist_for("nowhere", self.look), {k: v for k, v in self.look["mist"]["default"].items()})
 
+    @staticmethod
+    def box(x0, y0, z0, x1, y1, z1):
+        """A closed box's 12 triangles (the walls of a room), numpy arrays."""
+        V = np.array([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)], float)
+        F = [[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6],
+             [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]]
+        return V, np.array(F)
+
+    def test_ray_dist_meets_the_walls_of_a_box(self):
+        V, F = self.box(-1.0, -3.0, 0.0, 1.0, 9.0, 3.0)
+        D = np.array([cb.yaw_dir(0.0), cb.yaw_dir(90.0), cb.yaw_dir(180.0), [0.0, 0.0, -1.0]])
+        d = cb.ray_dist(V, F, [0.0, 0.0, 1.6], D, 20.0)
+        self.assertTrue(np.allclose(d, [9.0, 1.0, 3.0, 1.6]))
+        self.assertEqual(float(cb.ray_dist(V, F, [0.0, 0.0, 1.6], D[:1], 5.0)[0]), 5.0)
+        # the viewer's yaw: 0 looks north, + turns left, so west is 90
+        self.assertTrue(np.allclose(cb.yaw_dir(90.0)[:2], [-1.0, 0.0]))
+        self.assertAlmostEqual(cb.yaw_of(-1.0, 0.0), 90.0)
+
+    def test_a_spawn_facing_the_wall_turns_down_the_passage(self):
+        # a corridor 2 m wide running north, the spawn 0.8 m from its south end looking south (at the wall)
+        V, F = self.box(-1.0, -0.8, 0.0, 1.0, 20.0, 3.0)
+        yaws, dist = cb.eye_ring(V, F, [0.0, 0.0, 1.6])
+        y, clear, depth, kept = cb.best_yaw(yaws, dist, 180.0, 180.0, 180.0)
+        self.assertFalse(kept)
+        self.assertLessEqual(abs(cb.ang_diff(y, 0.0)), 4.0)
+        self.assertGreaterEqual(clear, cb.AIM_CLEAR)
+        # looking north already: kept
+        self.assertTrue(cb.best_yaw(yaws, dist, 0.0, 180.0, 0.0)[3])
+        # a seam arrival turns at most AIM_SEAM_TOL off its travel (the contract allows 15 degrees)
+        y2, clear2, _d, _k = cb.best_yaw(yaws, dist, 180.0, cb.AIM_SEAM_TOL, 180.0)
+        self.assertLessEqual(abs(cb.ang_diff(y2, 180.0)), cb.AIM_SEAM_TOL + 1e-9)
+        self.assertLess(cb.AIM_SEAM_TOL, 15.0)
+
+    def test_aim_spawns_keeps_seam_arrivals_in_the_contracts_cone_and_moves_a_spawn_off_the_wall(self):
+        V, F = self.box(-1.0, -0.8, 0.0, 1.0, 20.0, 3.0)
+        nodes = {"portals": [{"id": "seam_x_b_1", "at": [0.0, 1.0, 0.0], "extras": {"kind": "gate"}}],
+                 "seams": [{"arrival": "undermere_seam_x_b_1", "portal": "seam_x_b_1"}],
+                 "spawns": [{"id": "undermere_seam_x_b_1", "at": [0.0, -0.2, 0.0], "yaw_deg": 180.0,
+                             "extras": {"wdi_facing_deg": 180.0}},
+                            {"id": "undermere_here", "at": [0.85, 12.0, 0.0], "yaw_deg": -90.0,
+                             "extras": {"wdi_facing_deg": -90.0}},
+                            {"id": "undermere_slot", "at": [0.0, 6.0, 0.0], "yaw_deg": -90.0,
+                             "extras": {"wdi_facing_deg": -90.0, "wdi_mode": "sidle"}}]}
+        rows = {r["spawn"]: r for r in cb.aim_spawns(nodes, V, F)}
+        seam, here, slot = nodes["spawns"]
+        self.assertLessEqual(abs(cb.ang_diff(seam["yaw_deg"], 180.0)), cb.AIM_SEAM_TOL)
+        self.assertEqual(seam["at"], [0.0, -0.2, 0.0])
+        self.assertTrue(rows["undermere_seam_x_b_1"]["short"])
+        # still short whichever way its cone allows: it keeps the authored yaw
+        self.assertTrue(rows["undermere_seam_x_b_1"]["kept"])
+        self.assertEqual(seam["yaw_deg"], 180.0)
+        self.assertIn("moved_from", rows["undermere_here"])
+        self.assertLess(here["at"][0], 0.85)
+        self.assertAlmostEqual(here["at"][2], 0.0, places=3)
+        # it looked at the near wall (east: yaw -90, the wall at x = 1); now along the corridor (the longer way, south)
+        self.assertLessEqual(abs(cb.ang_diff(here["yaw_deg"], 180.0)), 30.0)
+        self.assertEqual(here["extras"]["wdi_facing_deg"], here["yaw_deg"])
+        # a sidling arrival is turned to its wall by the viewer: left as authored
+        self.assertEqual(slot["yaw_deg"], -90.0)
+        self.assertTrue(rows["undermere_slot"]["kept"])
+
+    def test_a_seam_arrivals_cone_is_centred_on_the_plane_normal(self):
+        # the travel comes from seam_travel (the plane), not from the return portal, which here stands off to one side
+        V, F = self.box(-1.0, -10.0, 0.0, 1.0, 20.0, 3.0)
+        nodes = {"portals": [{"id": "seam_x_b_1", "at": [0.6, 1.0, 0.0], "extras": {"kind": "gate"}}],
+                 "seams": [{"arrival": "undermere_seam_x_b_1", "portal": "seam_x_b_1"}],
+                 "spawns": [{"id": "undermere_seam_x_b_1", "at": [0.0, -0.2, 0.0], "yaw_deg": 150.0,
+                             "extras": {"wdi_facing_deg": 150.0}}]}
+        rows = cb.aim_spawns(nodes, V, F, travel={"undermere_seam_x_b_1": 180.0})
+        self.assertEqual(rows[0]["travel"], 180.0)
+        self.assertLessEqual(abs(cb.ang_diff(nodes["spawns"][0]["yaw_deg"], 180.0)), cb.AIM_SEAM_TOL + 1e-9)
+        sec_d = {"seams": [{"id": "x", "side": "b", "plane": {"axis": "y", "at": 0.25, "toward": "+"},
+                            "portal": [0.0, 0.7, 0.0], "arrival": {"at": [0.0, -0.95, 0.0]}},
+                           {"id": "w", "side": "a", "plane": {"axis": "x", "at": 99.0, "toward": "-"},
+                            "portal": [99.45, 9.5, 0.0], "arrival": {"at": [100.65, 9.5, 0.0]}}]}
+        t = cb.seam_travel(sec_d)
+        self.assertAlmostEqual(abs(cb.ang_diff(t["undermere_seam_x_b_1"], 180.0)), 0.0)
+        self.assertAlmostEqual(t["undermere_seam_w_a_1"], -90.0)
+
+    def test_a_chamber_spawn_keeps_a_clear_view_and_turns_a_blocked_one_for_clearance(self):
+        # a room 8 m by 3 m (x by y) with the eye 1.5 m from its west wall
+        V, F = self.box(-1.5, -1.5, 0.0, 6.5, 1.5, 3.0)
+        yaws, dist = cb.eye_ring(V, F, [0.0, 0.0, 1.6])
+        # looking north it sees 1.5 m straight ahead: blocked, turned (for clearance: east, down the room)
+        y, cl, de, kept = cb.free_yaw(yaws, dist, 0.0)
+        self.assertFalse(kept)
+        self.assertGreater(cl, 1.5)
+        self.assertLessEqual(abs(cb.ang_diff(y, 0.0)), cb.AIM_FREE_CAP + 1e-9)
+        # looking east it already sees over 2 m clear: kept, though no deeper heading is wanted
+        self.assertTrue(cb.free_yaw(yaws, dist, -90.0)[3])
+        # a blocked view over AIM_BLIND turns at most AIM_FREE_CAP
+        V2, F2 = self.box(-1.2, -1.2, 0.0, 1.2, 30.0, 3.0)
+        yaws2, dist2 = cb.eye_ring(V2, F2, [0.0, 0.0, 1.6])
+        y2, _c2, _d2, k2 = cb.free_yaw(yaws2, dist2, 180.0)   # facing the south wall 1.2 m off
+        self.assertFalse(k2)
+        self.assertLessEqual(abs(cb.ang_diff(y2, 180.0)), cb.AIM_FREE_CAP + 1e-9)
+
+    def test_recheck_nodes_redoes_the_distances_and_the_region_on_moved_spawns(self):
+        sec_d = {"region": {"boxes": [[0.0, 0.0, 0.0, 4.0, 4.0, 3.0]]}}
+        nodes = {"spawns": [{"id": "undermere_a", "name": "Spawn_undermere_a", "at": [2.0, 2.0, 0.0]}],
+                 "portals": [{"id": "p", "name": "Portal_p", "at": [2.0, 3.5, 0.0]}],
+                 "extras": {}, "static_problems": ["kept"]}
+        cb.recheck_nodes(nodes, sec_d)
+        self.assertEqual(nodes["problems"], ["kept"])
+        nodes["spawns"][0]["at"] = [2.0, 2.8, 0.0]
+        cb.recheck_nodes(nodes, sec_d)
+        self.assertEqual(len(nodes["problems"]), 2)
+        nodes["spawns"][0]["at"] = [5.0, 2.0, 0.0]
+        cb.recheck_nodes(nodes, sec_d)
+        self.assertEqual(nodes["extras"]["wdi_walk_region"][2], 5.0)
+
+    def test_the_cascades_big_sheets_are_not_cards(self):
+        T = core.rock.TAG
+        fk = np.array([T["sheet"]] * (cb.CARD_PIECE_MAX + 1) + [T["sheet"]] * cb.CARD_PIECE_MAX + [T["boss"]])
+        fp = np.array([7] * (cb.CARD_PIECE_MAX + 1) + [9] * cb.CARD_PIECE_MAX + [11])
+        drop = cb.card_faces(fk, fp)
+        self.assertFalse(drop[:cb.CARD_PIECE_MAX + 1].any())
+        self.assertTrue(drop[cb.CARD_PIECE_MAX + 1:].all())
+        self.assertEqual(cb.showpiece_sheets(fk, fp), 1)
+        self.assertEqual(cb.CARD_PIECE_MAX, 128)
+
+    def test_wall_cards_are_the_open_sheets(self):
+        T = core.rock.TAG
+        fk = np.array([T["stalactite"], T["sheet"], T["crust"], T["boss"], T["shelf"], T["rock"]])
+        self.assertEqual(cb.card_faces(fk).tolist(), [False, True, True, True, True, False])
+        F = np.array([[0, 1, 2], [3, 4, 5], [2, 6, 7]])
+        keep = cb.kept_vertices(F, np.array([False, True, False]), 8)
+        self.assertEqual(keep.tolist(), [True, True, True, False, False, False, True, True])
+
 
 if __name__ == "__main__":
     unittest.main()

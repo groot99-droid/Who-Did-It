@@ -216,7 +216,21 @@ def contract_nodes(sec_d: dict, net: dict, zones: list, built: set, look: dict, 
     for z in zones:
         zn.append({"name": z["node"], "at": [float(v) for v in z["centre"]], "basis": zone_basis(z),
                    "extras": {"wdi_traverse": z["wdi_traverse"], "size": [float(v) for v in z["size"]]}})
-    # the contract's distances: every spawn over 1 m from every portal; a seam arrival 1.2 m
+    names = [aid, f"HM_Collision_{aid}"] + [n["name"] for n in spawns + portals + zn]
+    probs += name_problems(names)
+    extras = {"wdi_area": aid, "wdi_kind": "cave", "wdi_scene": SCENE,
+              "wdi_name": f"{net.get('name', 'The Undermere')}, {sec_d.get('name', sec_d['key'])}",
+              "wdi_walk_region": None, "wdi_indoor": bool(look.get("wdi_indoor", True)),
+              "wdi_baked": bool(look.get("wdi_baked", True)), "wdi_exposure": look["wdi_exposure"],
+              "fog_color": look["fog_color"], "fog_density": look["fog_density"]}
+    nodes = {"area": aid, "extras": extras, "spawns": spawns, "portals": portals, "zones": zn, "seams": seams,
+             "closed_seams": closed, "static_problems": probs}
+    return recheck_nodes(nodes, sec_d)
+
+
+def place_problems(spawns: list, portals: list) -> list:
+    """The contract's distances: every spawn over 1 m from every portal on its level; a seam arrival at least 1.2 m."""
+    probs = []
     for s in spawns:
         seam = "_seam_" in s["id"]
         lim = SEAM_ARRIVAL_CLEAR if seam else PORTAL_CLEAR
@@ -225,16 +239,35 @@ def contract_nodes(sec_d: dict, net: dict, zones: list, built: set, look: dict, 
             near = d < lim - 1e-6 if seam else d <= lim   # a seam arrival at least 1.2 m; a spawn over 1.0 m
             if abs(s["at"][2] - p["at"][2]) <= 2.0 and near:
                 probs.append(f"{s['name']} is {d:.2f} m from {p['name']} (needs {'at least' if seam else 'over'} {lim})")
-    names = [aid, f"HM_Collision_{aid}"] + [n["name"] for n in spawns + portals + zn]
-    probs += name_problems(names)
-    pts = [s["at"] for s in spawns] + [p["at"] for p in portals]
-    extras = {"wdi_area": aid, "wdi_kind": "cave", "wdi_scene": SCENE,
-              "wdi_name": f"{net.get('name', 'The Undermere')}, {sec_d.get('name', sec_d['key'])}",
-              "wdi_walk_region": walk_region(sec_d, pts), "wdi_indoor": bool(look.get("wdi_indoor", True)),
-              "wdi_baked": bool(look.get("wdi_baked", True)), "wdi_exposure": look["wdi_exposure"],
-              "fog_color": look["fog_color"], "fog_density": look["fog_density"]}
-    return {"area": aid, "extras": extras, "spawns": spawns, "portals": portals, "zones": zn, "seams": seams,
-            "closed_seams": closed, "problems": probs}
+    return probs
+
+
+def recheck_nodes(nodes: dict, sec_d: dict) -> dict:
+    """The checks that hang on where the nodes stand, (re)run on their present places: the distances
+    (place_problems) and the Area's wdi_walk_region; nodes["problems"] is the checks that do not move plus these.
+    Run by contract_nodes and again after aim_spawns has moved or turned any spawn."""
+    nodes["problems"] = list(nodes.get("static_problems", [])) + place_problems(nodes["spawns"], nodes["portals"])
+    pts = [s["at"] for s in nodes["spawns"]] + [p["at"] for p in nodes["portals"]]
+    nodes["extras"]["wdi_walk_region"] = walk_region(sec_d, pts)
+    return nodes
+
+
+def seam_travel(sec_d: dict) -> dict:
+    """{seam arrival's spawn id: the viewer's yaw of the direction of travel}: the seam plane's normal pointing into
+    this file (away from `toward`, the neighbour's side), what walk_index measures an arrival's facing against."""
+    out = {}
+    for sm in sec_d.get("seams", []):
+        if "arrival" not in sm or "plane" not in sm:
+            continue
+        pl = sm["plane"]
+        ax = 0 if pl["axis"] == "x" else 1
+        tw = pl.get("toward")
+        sign = -1.0 if tw == "+" else 1.0 if tw == "-" else \
+            (1.0 if float(sm["arrival"]["at"][ax]) >= float(pl["at"]) else -1.0)
+        d = [0.0, 0.0]
+        d[ax] = sign
+        out[f"{SCENE}_seam_{sm['id']}_{sm.get('side', 'a')}_1"] = round(yaw_of(d[0], d[1]), 6)
+    return out
 
 
 def name_problems(names: list) -> list:
@@ -249,6 +282,242 @@ def name_problems(names: list) -> list:
             out.append(f"name {n!r} is used twice")
         seen.add(n)
     return out
+
+
+# ---------------------------------------------------------------- the spawns' aim
+# A spawn's authored yaw was set from the plan: a seam arrival straight across its seam, a mouth's away from its gate,
+# the others by hand. Where the passage bends right after the seam, or the spawn stands by a chamber's wall, that
+# yaw looked point-blank at rock (the 2026-12-02 sweep: 25 arrivals filling the frame with wall). The builder now
+# casts rays at eye height into the rock you see (the shell, the collision and the formations) and keeps the authored
+# yaw only where the view has AIM_CLEAR metres of open cave ahead and is deep (AIM_KEEP); else it turns to the deepest
+# clear heading within the spawn's cone, the one nearest the authored yaw among the near-deepest. A seam arrival's cone is the contract's: it
+# faces the direction of travel within 15 degrees (docs/walk-areas.md section 6), so it turns AIM_SEAM_TOL at most;
+# a mouth's faces away from its gate (AIM_MOUTH_TOL); a chamber spawn may face anywhere. A walking spawn (not a seam
+# arrival, whose place the contract fixes) whose eye stands nearer the rock than NUDGE_NEAR is moved out, by
+# NUDGE_MAX at most, onto floor within NUDGE_DZ of its own and over PORTAL_CLEAR from every portal.
+AIM_CLEAR = 2.0        # metres of open cave the view needs ahead at eye height (the centre and +-AIM_SPREAD)
+AIM_CAP = 12.0         # metres: rays are cast this far; a farther view counts no more
+AIM_SPREAD = 10.0      # degrees either side of the centre that must be open as well
+AIM_STEP = 2.0         # degrees between the headings tried
+AIM_KEEP = 5.0         # metres: an authored view this deep (the mean across its middle) is kept
+AIM_KEEP_SHARE = 0.85  # ... or one this share of the deepest heading the spawn may turn to
+AIM_NEAR_BEST = 0.9    # a heading this share of the deepest counts as good as it (the nearest to the authored wins)
+AIM_SEAM_TOL = 14.0    # degrees: a seam arrival turns at most this off its travel (the contract allows 15)
+AIM_MOUTH_TOL = 75.0   # degrees: a mouth's spawn turns at most this off the way away from its gate
+AIM_SEAM_GAIN = 0.5    # metres: a seam arrival still short after turning keeps its yaw unless it gains this much clear
+AIM_FREE_CAP = 120.0   # degrees: a chamber spawn turns at most this off its authored yaw ...
+AIM_BLIND = 1.0        # ... unless its authored view is open for less than this (metres): then any way round
+NUDGE_NEAR = 0.5       # metres: an eye nearer the rock than this is moved out
+NUDGE_MAX = 0.6        # metres: the most a spawn is moved
+NUDGE_DZ = 0.3         # metres: the floor under the moved spawn is within this of its own
+
+
+def ray_dist(V: np.ndarray, F: np.ndarray, o, D: np.ndarray, far: float) -> np.ndarray:
+    """The distance from o along each unit direction of D (k, 3) to the first triangle of (V, F) (either side),
+    capped at far (Moller-Trumbore over the triangles within reach)."""
+    o = np.asarray(o, np.float64)
+    D = np.atleast_2d(np.asarray(D, np.float64))
+    out = np.full(len(D), float(far))
+    if not len(F):
+        return out
+    tri = V[F]
+    c = tri.mean(1)
+    r = np.sqrt(((tri - c[:, None, :]) ** 2).sum(2)).max(1)
+    tri = tri[np.sqrt(((c - o) ** 2).sum(1)) <= far + r]
+    if not len(tri):
+        return out
+    e1 = tri[:, 1] - tri[:, 0]
+    e2 = tri[:, 2] - tri[:, 0]
+    s = o - tri[:, 0]
+    q = np.cross(s, e1)
+    for i, d in enumerate(D):
+        p = np.cross(d, e2)
+        det = (e1 * p).sum(1)
+        ok = np.abs(det) > 1e-12
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        u = (s * p).sum(1) * inv
+        v = (q @ d) * inv
+        t = (q * e2).sum(1) * inv
+        hit = ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t > 1e-4) & (t < far)
+        if hit.any():
+            out[i] = float(t[hit].min())
+    return out
+
+
+def yaw_dir(yaw_deg: float) -> np.ndarray:
+    """The viewer's yaw (0 north, + left) as a plan direction in Blender axes (x east, y north)."""
+    a = math.radians(yaw_deg)
+    return np.array([-math.sin(a), math.cos(a), 0.0])
+
+
+def yaw_of(dx: float, dy: float) -> float:
+    return math.degrees(math.atan2(-dx, dy))
+
+
+def ang_diff(a: float, b: float) -> float:
+    return (a - b + 180.0) % 360.0 - 180.0
+
+
+def eye_ring(V: np.ndarray, F: np.ndarray, eye, far: float = AIM_CAP, step: float = AIM_STEP):
+    """(yaws, distances): the open distance at eye height every `step` degrees round."""
+    yaws = np.arange(0.0, 360.0, step)
+    D = np.stack([yaw_dir(y) for y in yaws])
+    return yaws, ray_dist(V, F, eye, D, far)
+
+
+def ring_view(yaws: np.ndarray, dist: np.ndarray, yaw: float, spread: float = AIM_SPREAD) -> tuple:
+    """(clear, depth) of the view at a heading: the least open distance of the centre and the rays `spread` degrees
+    either side, and the mean of five rays across that window (how far the eye sees round the frame's middle)."""
+    step = float(yaws[1] - yaws[0])
+
+    def at(off):
+        return float(dist[int(round(((yaw + off) % 360.0) / step)) % len(yaws)])
+    clear = min(at(-spread), at(0.0), at(spread))
+    depth = sum(at(f * spread) for f in (-1.0, -0.5, 0.0, 0.5, 1.0)) / 5.0
+    return clear, depth
+
+
+def best_yaw(yaws: np.ndarray, dist: np.ndarray, pref: float, tol: float, authored: float) -> tuple:
+    """(yaw, clear, depth, kept). The authored yaw stays where it is within tol of pref, its view clear for
+    AIM_CLEAR and deep (AIM_KEEP, or AIM_KEEP_SHARE of the deepest heading in the cone); else the yaw turns to the
+    deepest clear heading within tol of pref (to AIM_STEP), the nearest to the authored among the near-deepest."""
+    a_clear, a_depth = ring_view(yaws, dist, authored)
+    a_in = abs(ang_diff(authored, pref)) <= tol + 1e-9
+    n = int(math.floor(tol / AIM_STEP))
+    cands = [(pref + k * AIM_STEP,) + ring_view(yaws, dist, pref + k * AIM_STEP) for k in range(-n, n + 1)]
+    if a_in:
+        cands.append((authored, a_clear, a_depth))
+    ok = [c for c in cands if c[1] >= AIM_CLEAR - 1e-9] or cands
+    top = max(c[2] for c in ok)
+    if a_in and a_clear >= AIM_CLEAR - 1e-9 and (a_depth >= AIM_KEEP or a_depth >= AIM_KEEP_SHARE * top):
+        return float(authored), a_clear, a_depth, True
+    good = [(abs(ang_diff(c[0], authored)), c) for c in ok if c[2] >= AIM_NEAR_BEST * top]
+    _d, (y, cl, de) = min(good, key=lambda t: t[0])
+    if a_in and de <= a_depth + 1e-9 and cl <= a_clear + 1e-9:
+        return float(authored), a_clear, a_depth, True
+    return round(float((y + 180.0) % 360.0 - 180.0), 2), cl, de, False
+
+
+def free_yaw(yaws: np.ndarray, dist: np.ndarray, authored: float) -> tuple:
+    """(yaw, clear, depth, kept) for a chamber spawn: the authored yaw stays where it already sees AIM_CLEAR of open
+    cave. A blocked one turns for clearance, not depth: to the heading nearest the authored among those within
+    AIM_NEAR_BEST of the clearest (the deeper on a tie), at most AIM_FREE_CAP off the authored yaw, any way round
+    only where the authored view is open for less than AIM_BLIND. It stays where no heading is clearer."""
+    a_clear, a_depth = ring_view(yaws, dist, authored)
+    if a_clear >= AIM_CLEAR - 1e-9:
+        return float(authored), a_clear, a_depth, True
+    tol = 180.0 if a_clear < AIM_BLIND else AIM_FREE_CAP
+    n = int(math.floor(tol / AIM_STEP + 1e-9))
+    cands = [(authored + k * AIM_STEP,) + ring_view(yaws, dist, authored + k * AIM_STEP) for k in range(-n, n + 1)]
+    top = max(c[1] for c in cands)
+    if top <= a_clear + 1e-9:
+        return float(authored), a_clear, a_depth, True
+    good = [c for c in cands if c[1] >= AIM_NEAR_BEST * top]
+    y, cl, de = min(good, key=lambda c: (round(abs(ang_diff(c[0], authored)), 6), -c[2]))
+    return round(float((y + 180.0) % 360.0 - 180.0), 2), cl, de, False
+
+
+def nudge_out(V: np.ndarray, F: np.ndarray, at, eye_h: float, portals: list):
+    """A spawn whose eye stands within NUDGE_NEAR of the rock, moved straight out from it (the near rays' mean, as far
+    as needed, NUDGE_MAX at most) onto floor found within NUDGE_DZ of its own, over PORTAL_CLEAR from every portal on
+    its level and with more room round the eye than before; or None."""
+    at = np.asarray(at, np.float64)
+    eye = at + np.array([0.0, 0.0, eye_h])
+    yaws, dist = eye_ring(V, F, eye, far=2.0 * NUDGE_NEAR + NUDGE_MAX, step=10.0)
+    near = dist < NUDGE_NEAR
+    if not near.any():
+        return None
+    push = -sum(yaw_dir(float(y)) * (NUDGE_NEAR - d) for y, d in zip(yaws[near], dist[near]))
+    if float(np.linalg.norm(push[:2])) < 1e-6:
+        return None
+    push = push / float(np.linalg.norm(push))
+    step = min(NUDGE_MAX, NUDGE_NEAR - float(dist.min()) + 0.1)
+    for f in (1.0, 0.75, 0.5):
+        q = at + push * step * f
+        down = float(ray_dist(V, F, q + np.array([0.0, 0.0, eye_h]), np.array([[0.0, 0.0, -1.0]]),
+                              eye_h + NUDGE_DZ + 0.05)[0])
+        if down > eye_h + NUDGE_DZ:
+            continue
+        foot = q + np.array([0.0, 0.0, eye_h - down])
+        if any(plan_dist(foot, p) <= PORTAL_CLEAR + 0.05 and abs(foot[2] - p[2]) <= 2.0 for p in portals):
+            continue
+        _y2, d2 = eye_ring(V, F, foot + np.array([0.0, 0.0, eye_h]), far=2.0 * NUDGE_NEAR + NUDGE_MAX, step=10.0)
+        if float(d2.min()) <= float(dist.min()) + 0.05:
+            continue
+        return [round(float(v), 3) for v in foot]
+    return None
+
+
+def aim_spawns(nodes: dict, V: np.ndarray, F: np.ndarray, travel: dict | None = None) -> list:
+    """Turn (and where needed move) the contract's spawns so each looks down open cave (the block above); the
+    spawns' yaw_deg, wdi_facing_deg and at are changed in place. A seam arrival's cone is centred on its direction of
+    travel from `travel` (seam_travel: the seam plane's normal), or else on the way from its return portal. Returns a
+    row per spawn for the manifest. Rerun recheck_nodes afterwards: a moved spawn's checks are not redone here."""
+    travel = travel or {}
+    rows = []
+    portals = [p["at"] for p in nodes["portals"]]
+    mouths = [p for p in nodes["portals"] if p["extras"].get("kind") == "cave_mouth"]
+    seam_of = {s["arrival"]: s["portal"] for s in nodes["seams"]}
+    port_at = {p["id"]: p["at"] for p in nodes["portals"]}
+    for s in nodes["spawns"]:
+        mode = s["extras"].get("wdi_mode", "walk")
+        eye_h = CRAWL_EYE if mode == "crawl" else EYE
+        authored = float(s["yaw_deg"])
+        row = {"spawn": s["id"], "mode": mode, "authored": authored}
+        if s["id"] in seam_of:
+            if s["id"] in travel:
+                pref = float(travel[s["id"]])
+            else:
+                pa = port_at[seam_of[s["id"]]]
+                pref = yaw_of(s["at"][0] - pa[0], s["at"][1] - pa[1])
+            tol, row["cone"] = AIM_SEAM_TOL, "seam"
+            row["travel"] = round(pref, 2)
+        elif s["id"].startswith(f"{SCENE}_mouth_") and mouths:
+            m = min(mouths, key=lambda p: plan_dist(p["at"], s["at"]))
+            pref, tol, row["cone"] = yaw_of(s["at"][0] - m["at"][0], s["at"][1] - m["at"][1]), AIM_MOUTH_TOL, "mouth"
+        else:
+            pref, tol, row["cone"] = authored, 180.0, "free"
+        if row["cone"] != "seam" and mode == "walk":
+            q = nudge_out(V, F, s["at"], eye_h, portals)
+            if q is not None:
+                row["moved_from"] = list(s["at"])
+                s["at"] = q
+        yaws, dist = eye_ring(V, F, np.asarray(s["at"], np.float64) + np.array([0.0, 0.0, eye_h]))
+        ac, ad = ring_view(yaws, dist, authored)
+        if mode == "sidle":
+            # the viewer turns a sidling arrival to face its fissure's wall at once (traverse.ts ViewTurn.snap):
+            # its yaw is not what the walker sees, so it stays as authored
+            y, cl, de, kept = authored, ac, ad, True
+        elif row["cone"] == "free":
+            y, cl, de, kept = free_yaw(yaws, dist, authored)
+        else:
+            y, cl, de, kept = best_yaw(yaws, dist, pref, tol, authored)
+            if row["cone"] == "seam" and not kept and cl < AIM_CLEAR and cl < ac + AIM_SEAM_GAIN:
+                # still short whichever way the cone allows: no turn for less than AIM_SEAM_GAIN of clear view
+                y, cl, de, kept = authored, ac, ad, True
+        row.update(clear_authored=round(ac, 2), depth_authored=round(ad, 2), yaw=y, clear=round(cl, 2),
+                   depth=round(de, 2), kept=kept, short=cl < AIM_CLEAR and mode != "sidle")
+        if not kept:
+            s["yaw_deg"] = y
+            s["extras"]["wdi_facing_deg"] = y
+        rows.append(row)
+    return rows
+
+
+def aim_mesh(z) -> tuple:
+    """The rock the view meets, from the core's arrays: the shell, the collision and the formations that reach the
+    file (not the wall cards drop_cards leaves out)."""
+    parts = [(z["shell_verts_q"], z["shell_faces"]), (z["coll_verts_q"], z["coll_faces"])]
+    if "form_faces" in z and len(z["form_faces"]):
+        Ff = np.asarray(z["form_faces"])
+        drop = card_faces(z["form_kind"], z["form_piece"] if "form_piece" in z else None)
+        parts.append((z["form_verts_q"], Ff[~drop]))
+    Vs, Fs, n = [], [], 0
+    for Vq, Fq in parts:
+        Vs.append(np.asarray(Vq, np.float64) / core.Q)
+        Fs.append(np.asarray(Fq, np.int64) + n)
+        n += len(Vq)
+    return np.concatenate(Vs), np.concatenate(Fs)
 
 
 def fill_points(sec_d: dict, look: dict) -> list:
@@ -1433,8 +1702,118 @@ def form_objects(z, sec, look: dict, out_dir: str) -> list:
         col = form_colour(group, gv, kv, pv, Vg, Nv, geo_names, sec, look, wet, seed)
         set_point_colour(ob, TINT_ATTR, srgb_to_lin(col))
         WET[ob.name] = wet
+        FORM_FKIND[ob.name] = kind[fs]
+        FORM_FPIECE[ob.name] = piece[fs]
         objs.append(ob)
     return objs
+
+
+# The wall-mounted open sheets (flowstone sheets, shelfstone, bosses and crusts, meshy_cave_rock.OPEN_KINDS) are
+# seated in the rock you see since 98267c0f, but the sweep of 2026-12-02 still read them as flat cards pasted on the
+# wall (pale calcite rectangles on darker rock) and the dark bosses and crusts as rock chunks hanging in the air: a
+# swelling 2 to 12 cm proud of a scan-textured wall, vertex-lit beside a lightmapped one, has a hard outline and no
+# relief of its own. They are left out of the file. They are dropped after the light (from the bake or from a saved
+# one), the seam dump and the stitch, with their rows of every per-vertex table, so a saved bake still fits the build,
+# the rest of the formations keep the light they were baked with and the seam light the neighbours read is the same.
+# The 'cascade' showpieces are a big flowstone sheet (meshy_cave_rock wall_feature(..., big=True): 1.4-3.4 m wide,
+# up to ~0.29 m proud, on a 13 x 13 grid, 288 faces) over rimstone terraces: they stay. An ordinary card is a 9 x 9 grid
+# (128 faces), so a card-kind piece of more than CARD_PIECE_MAX faces is a showpiece.
+CARD_KINDS = ("sheet", "shelf", "boss", "crust")
+CARD_PIECE_MAX = 2 * (9 - 1) ** 2
+FORM_FKIND: dict = {}   # formation object name -> per-face formation tag (meshy_cave_rock.TAG)
+FORM_FPIECE: dict = {}  # formation object name -> per-face piece number (the core's form_piece)
+
+
+def card_faces(fkind: np.ndarray, fpiece: np.ndarray | None = None) -> np.ndarray:
+    """The faces of the wall cards (CARD_KINDS) among a formation object's per-face tags; given the per-face piece
+    numbers, a piece of more than CARD_PIECE_MAX faces (a cascade showpiece's big sheet) is not a card."""
+    fk = np.asarray(fkind)
+    out = np.isin(fk, [core.rock.TAG[k] for k in CARD_KINDS])
+    if fpiece is not None and out.any():
+        fp = np.asarray(fpiece)
+        ids, inv, cnt = np.unique(fp[out], return_inverse=True, return_counts=True)
+        big = cnt[inv] > CARD_PIECE_MAX
+        idx = np.nonzero(out)[0]
+        out[idx[big]] = False
+    return out
+
+
+def showpiece_sheets(fkind: np.ndarray, fpiece: np.ndarray) -> int:
+    """How many card-kind pieces are big enough to be showpieces (kept by card_faces)."""
+    fk, fp = np.asarray(fkind), np.asarray(fpiece)
+    m = np.isin(fk, [core.rock.TAG[k] for k in CARD_KINDS])
+    if not m.any():
+        return 0
+    _ids, cnt = np.unique(fp[m], return_counts=True)
+    return int((cnt > CARD_PIECE_MAX).sum())
+
+
+def kept_vertices(F: np.ndarray, drop_f: np.ndarray, n_verts: int) -> np.ndarray:
+    """Per vertex, whether a face that stays uses it."""
+    keep = np.zeros(n_verts, bool)
+    keep[np.asarray(F)[~drop_f].ravel()] = True
+    return keep
+
+
+def drop_cards(objs: list, g: dict, ao) -> dict:
+    """Delete the wall cards' faces (and the vertices only they used) from the formation objects, slicing every
+    per-vertex row kept for them (the light groups, the AO, the albedo, darkness, wetness and scan factors). An object
+    of cards only leaves `objs` (and the file). Returns ({object: [faces dropped, faces kept]}, the ids of the Python
+    objects removed)."""
+    import bmesh
+    out, gone = {}, set()
+    for o in list(objs):
+        fk = FORM_FKIND.get(o.name)
+        if fk is None or len(fk) != len(o.data.polygons):
+            continue
+        drop = card_faces(fk, FORM_FPIECE.get(o.name))
+        if not drop.any():
+            continue
+        me = o.data
+        n = len(me.vertices)
+        F = np.empty(len(me.polygons) * 3, np.int64)
+        me.polygons.foreach_get("vertices", F)
+        F = F.reshape(-1, 3)
+        keep = kept_vertices(F, drop, n)
+        co = np.empty(n * 3, np.float64)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        out[o.name] = [int(drop.sum()), int((~drop).sum())]
+        if not keep.any():
+            for d in (g, ao if ao is not None else {}, WET, TEXFAC, FLOORQ, MEANALB, DARK, DARK_R3, RATIO, LIGHT_OUT,
+                      SEAM_DARK, FORM_FKIND, FORM_FPIECE):
+                d.pop(o.name, None)
+            objs.remove(o)
+            gone.add(id(o))
+            bpy.data.objects.remove(o, do_unlink=True)
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(drop)[0]], context="FACES_ONLY")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        bm.to_mesh(me)
+        bm.free()
+        me.update()
+        co2 = np.empty(len(me.vertices) * 3, np.float64)
+        me.vertices.foreach_get("co", co2)
+        if co2.size != 3 * int(keep.sum()) or float(np.abs(co2.reshape(-1, 3) - co[keep]).max()) > 1e-6:
+            raise SystemExit(f"drop_cards: {o.name} lost its vertex order")
+
+        def cut(v):
+            a_ = np.asarray(v)
+            return a_[keep] if a_.ndim and len(a_) == n else v
+        if o.name in g:
+            g[o.name] = {k: cut(v) for k, v in g[o.name].items()}
+        if ao is not None and o.name in ao:
+            ao[o.name] = cut(ao[o.name])
+        for d in (WET, TEXFAC, FLOORQ, MEANALB, DARK, DARK_R3, RATIO, LIGHT_OUT, SEAM_DARK):
+            if o.name in d:
+                d[o.name] = cut(d[o.name])
+        FORM_FKIND[o.name] = np.asarray(fk)[~drop]
+        if o.name in FORM_FPIECE:
+            FORM_FPIECE[o.name] = np.asarray(FORM_FPIECE[o.name])[~drop]
+    return out, gone
 
 
 TEXFAC: dict = {}     # object name -> per-vertex 1 / scan mean (linear), so texture x COLOR_0 averages to the albedo
@@ -3581,6 +3960,17 @@ def main(argv) -> int:
     nodes = contract_nodes(sec.d, net, zones, built, look, widths)
     for p in nodes["problems"]:
         log("contract problem:", p)
+    # every spawn looks down open cave (aim_spawns): turned within its cone, a walking one moved off the wall
+    aim = aim_spawns(nodes, *aim_mesh(z), travel=seam_travel(sec.d))
+    for r_ in aim:
+        if not r_["kept"] or "moved_from" in r_ or r_["short"]:
+            log(f"aim: {r_}")
+    # the contract's checks again, on the places and yaws the aim left (a moved spawn's distances, the walk region)
+    before = set(nodes["problems"])
+    recheck_nodes(nodes, sec.d)
+    for p in nodes["problems"]:
+        if p not in before:
+            log("contract problem after the aim:", p)
     # 2. the scene
     clear_scene()
     _rb()
@@ -3718,6 +4108,16 @@ def main(argv) -> int:
                     gr["ink_target_luma"] / 255.0)
         gr["stitch"] = st
         log(f"stitch: {st}")
+    # the water is lit from the rock beside it before the cards go, so its colour is what it was without the drop
+    water, wrep = water_objects(sec, look, float(E), gr["k"], bake_objs)
+    # the wall cards out of the file, after the light, the seam dump and the stitch, so a saved bake still fits and
+    # the seam light the neighbours stitch with is the same (drop_cards); the cascades' big sheets stay
+    shows_kept = sum(showpiece_sheets(FORM_FKIND[o.name], FORM_FPIECE[o.name]) for o in forms
+                     if o.name in FORM_FKIND and o.name in FORM_FPIECE)
+    cards, gone = drop_cards(forms, g, ao)
+    bake_objs = [o for o in bake_objs if id(o) not in gone]
+    if cards:
+        log(f"wall cards dropped (faces dropped, kept): {cards}")
     if use_lm:
         lm_finish(lm_seams(sec.d, built), look, a.out, aid, int(lmc.get("quality", 100)))
         if planes:
@@ -3730,7 +4130,6 @@ def main(argv) -> int:
     lk["rock_colour"] = tint_stats(bake_objs, sec.key)
     lk["rock_colour"]["wet_share_shell"] = SHELL_WET.get("share")
     log(f"look: {lk}")
-    water, wrep = water_objects(sec, look, float(E), gr["k"], bake_objs)
     if water:
         lk["water"] = wrep
         log(f"water: {wrep}")
@@ -3739,7 +4138,7 @@ def main(argv) -> int:
                                                      "problems": report["problems"]},
            "nodes": {"spawns": [s["name"] for s in nodes["spawns"]], "portals": [p["name"] for p in nodes["portals"]],
                      "zones": [zz["name"] for zz in nodes["zones"]], "seams": nodes["seams"],
-                     "closed_seams": nodes["closed_seams"], "problems": nodes["problems"]},
+                     "closed_seams": nodes["closed_seams"], "problems": nodes["problems"], "aim": aim},
            "light": {"mode": "raw" if a.raw else ("none" if a.no_bake else "bake"), "samples": samples,
                      "bake_seconds": round(t_bake, 1), "group_seconds": secs,
                      "device": (rb.RAW_META.get("device") or "unknown") if a.raw
@@ -3750,6 +4149,7 @@ def main(argv) -> int:
            "scan_hold": dict(HOLD_LOG),
            "collision_triangles": coll_tris, "extras": nodes["extras"],
            "rock": {"moss": dict(MOSS), "formation_objects": {o.name: len(o.data.polygons) for o in forms},
+                    "wall_cards_dropped": cards, "showpiece_sheets_kept": shows_kept,
                     "decor": report.get("formations", {}).get("decor")}}
     if a.glb:
         to_export(bake_objs + others + water, look)

@@ -412,9 +412,11 @@ Every built area of HollowMere in one folder with one index: the six village sec
 rooms and the five wild areas, 45 files. How it is made, in order (Blender one at a time, through `bl.sh`):
 
 ```
-# the five wild areas (tools/blender/meshy_wild_walk.py; about 2 to 4.5 minutes each on the laptop)
+# the five wild areas (tools/blender/meshy_wild_walk.py; about 2 to 7.5 minutes each on the laptop). --shell-px sizes
+# the forests' ground map only: the three cave places (cave_entry, cave_gallery, sea_exit) ignore it and size their
+# shell maps by area (SHELL_TEXEL_M, at most 4096, all of a place's shell maps within SHELL_MB)
 bash tools/blender/bl.sh -b tools/blender/build/<scene>_base.blend --factory-startup -P tools/blender/meshy_wild_walk.py \
-    -- --scene <scene> --out tools/blender/build/wild/walk-<scene>.glb --shell-px 1024 --bake-samples 32
+    -- --scene <scene> --out tools/blender/build/wild/walk-<scene>.glb --bake-samples 32   # forests: --shell-px 1024
 # one folder (copies; the rooms get their contract name and Area extras)
 python tools/blender/walk_areas/whole_map.py --out tools/blender/build/whole_map --village <village_cut folder> \
     --caves <caves folder> --rooms <rooms folder> --wild tools/blender/build/wild
@@ -457,6 +459,8 @@ by an exporter of their own, not by `meshy_walk_export.py`'s village pipeline (w
 collision follows the game's own grid (its solid tiles as 4 m blocks, the door tiles open) rather than the 3D props, so
 a wild area walks exactly as the 2.5D scene does; the three cave places are indoors with the walker's lantern, their
 shell's light baked into its vertices; a cave place is not `wdi_baked`, so its props keep their live lights.
+The three cave places' fog colour is the ink `#12141C` (one value, baked or `--no-bake`), as the contract means for
+a cave.
 
 **The index of the whole map**: 45 areas, 26 seams, 66 doors (cave mouths and room and wild doors) all resolved,
 nothing pending. `walk_index.py` with `--decoded-collision`: 1,258 pass, 0 fail, 117 notes; `check_areas.mjs`: 1,325

@@ -282,6 +282,26 @@ def room_slot(scene_id: str) -> tuple[float, float, float]:
     return (3000.0 + 600.0 * (i % 6), 3000.0 + 600.0 * (i // 6), 0.0)
 
 
+def seam_points(path: str | None = None) -> list:
+    """fix 13: where the walker stands at the village cut's seams (walk_areas/village_cut.json, read by walk_cut): every
+    arrival spawn and portal point of both sides of every seam, as door points [(x, y, what)] in village coordinates;
+    [] when the cut cannot be read (the single file is then exported as before)."""
+    try:
+        import walk_cut as wc
+        cut = wc.load(path) if path else wc.load()
+        nodes = wc.all_seam_nodes(cut)
+    except (OSError, ValueError, KeyError, ImportError) as e:
+        log(f"seam points: the village cut could not be read ({e})")
+        return []
+    pts = []
+    for sid, sides in sorted(nodes.items()):
+        for side in ("a", "b"):
+            for p in sides[side]["arrivals"] + sides[side]["portals"]:
+                pts.append((float(p["xy"][0]), float(p["xy"][1]), f"seam {p['name']}"))
+    log(f"seam points: {len(pts)} (the village cut's arrivals and portals)")
+    return pts
+
+
 def process_village(X, A):  # defined below; forward reference for AREAS
     return Village(X, A).run()
 
@@ -317,7 +337,7 @@ TREE_NEAR_M = 60.0       # trees this close to the walk region get the near mesh
 # walking distance on their 3,000- and 2,400-triangle near LODs): a pine whose trunk stands within TREE_CLOSE_M of a
 # district spawn or a door point (scene_door_points) takes a `@walk_close` copy of TREE_CLOSE_TRIS triangles (about 25
 # pines in the square, 15 to 30 in the woods' sections; the rest keep the near mesh)
-TREE_CLOSE_M = 10.0
+TREE_CLOSE_M = 12.0       # fix 13: 12 m (was 10), as the wild areas' close trees (meshy_wild_walk.TREE_CLOSE_M)
 TREE_CLOSE_TRIS = {"pine_tall": 8000, "pine_short": 6000}
 TRUNK_REACH_M = 30.0     # and this close a trunk in the collision
 TRUNK_BAND = {"pine_tall": (1.3, 2.4), "pine_short": (0.75, 1.15), "dead_tree": (0.5, 1.4)}  # master z band of bare trunk
@@ -376,6 +396,42 @@ MID_TRIS_MODEL = {"Frostbound_Gate": 12000}
 # Spawn_overworld_forest_back jagged shards on their 3,000-triangle LOD at 6-12 m): their `@walk_mid` copy reaches
 # this far from a door point or a district spawn (the other kits keep NEAR_DOOR_M)
 NEAR_KIT_M = {"drystone_wall": 12.0}
+# fix 13 (look sweep 2026-12-03: 75 shard findings, most of them at the cut's seam arrivals, which no near rule knew):
+# the walker's points are the district spawns, the overworld scene's door spawns and portals, AND every arrival and
+# portal point of the village cut's seams (seam_points, from walk_areas/village_cut.json), so the near, mid and close
+# tiers reach the gates. A building or vehicle whose LOD lost its shape (the rebake path, or the UV path with its
+# borders free: the apothecary's and the manor's porches, the barn's and the tavern's walls in shards at 0.5-3 m) and
+# that stands within BUILDING_FULL_M of such a point keeps its whole welded master on the Meshy UVs (lod_full: the
+# approved village drew these masters whole); the deck models keep their LOD (their walker's floors are measured on it)
+SEAM_POINTS = True
+BUILDING_FULL_M = 3.0
+BUILDING_FULL_KINDS = ("building", "vehicle")
+# fix 13b (review 2026-12-03: the seam points made every door portal's building a whole master, and every prop, fence
+# and wall within the mid radii of 76 new points a mid copy): the seam points are kept apart from the door points
+# (self.seam_pts). They drive the close-tree tier, the forest gate's mid copy (SEAM_MID_MODELS) and the whole masters;
+# the props', fences' and walls' mid tiers stay on the scene's door points only. The whole master is for these
+# flagged heroes only, and only within BUILDING_FULL_M of a district spawn or a seam point (not every door portal);
+# when one instance qualifies, every instance of the model in that tier takes it (one mesh, the LOD's own material)
+WALKER_FULL_MODELS = ("Mallory_Apothecary", "Tycoon_s_Manor", "Frostbitten_Fisherman_s_Wharf", "Hale_Barn",
+                      "The_Drowned_Lantern", "Frontier_Bakery", "Vicars_Chapel")
+SEAM_MID_MODELS = ("Frostbound_Gate",)
+# ... and the forest gate's mid copy, which the cut lays at every Frostbound seam gate too (the walker arrives 1.65 m
+# from it), at 24,000 triangles on the UV path only: its 4,000- and 11,000-triangle rebakes were the "jagged picket
+# fence" at the shore trail, Mass path, beck and Mill Lane gates (MID_UV_ONLY: the mid copy never takes a rebake)
+MID_TRIS_MODEL["Frostbound_Gate"] = 24000
+MID_UV_ONLY = ("Frostbound_Gate",)
+# ... and a spawn's first view (spawn_view: the rooms' rule of 2026-12-03, meshy_room_build.spawn_facing): its facing
+# is kept when the eye-height view along it and SPAWN_VIEW_SPREAD either side runs SPAWN_VIEW_M clear of the models,
+# walls, trees and collision, else a district spawn turns by SPAWN_TURNS (the first clear one, else the clearest;
+# fix 13b: at most 60 degrees, so its wdi_sees words stay true, and the turn is recorded). A door spawn never turns:
+# its facing letter is the scene's data (fix 13b); its view is logged only. A door spawn within TRUNK_CLEAR_M of a
+# tree's trunk (its axis, less its radius) is nudged on along its facing as against a wall; a district spawn that close
+# moves to the clearest spot within TRUNK_NUDGE_M that stays TRUNK_PORTAL_M from every door, portal and seam point
+SPAWN_VIEW_M = 2.0
+SPAWN_VIEW_SPREAD = 20.0
+SPAWN_TURNS = (0.0, 30.0, -30.0, 60.0, -60.0)
+TRUNK_CLEAR_M, TRUNK_NUDGE_M = 0.6, 1.5
+TRUNK_PORTAL_M = 1.0
 # v1.2 contract item: the see-through gate measures what the checker measures (hole_probe.py): world rays at up to
 # PROBE_PER_MODEL instances of the LOD nearest these spawn points (the checker's list), against each instance's own
 # original mesh
@@ -1268,14 +1324,16 @@ def lod_orig(W: dict, name: str, sharp=SHARP_DEG):
 
 
 def build_lod(W: dict, name: str, target: int, sharp=SHARP_DEG, uv_first: bool = True, shape_options: int = LOCK_BORDER,
-              crown=None, search: bool = True, prefer_uv: bool = False, sloppy: bool = True):
+              crown=None, search: bool = True, prefer_uv: bool = False, sloppy: bool = True, uv_only: bool = False):
     """A LOD of about `target` triangles that passes the see-through probe (SEE_MAX % of the master's hits passing
     through), the first of: the strict UV-keeping LOD (borders locked, error bounded; the Meshy maps kept as they
     are); the best rebake LOD over REBAKE_WELDS x (borders locked, free); then more detail by DETAIL_STEPS: the UV LOD
     and the rebake LOD (its three best welds) at 1.5, 2 and 3 x, the UV LOD at 4 x (`prefer_uv`, the heroes: no rebake
     past 1.5 x; the props kept off the UV path: the rebake steps only). When none passes, the candidate with the least
     see-through (plus a fifth of its misses) is kept and its info says so. `search` False (the trees): one rebake LOD
-    with `shape_options` and `crown`, probed. Every candidate's probe goes into the info."""
+    with `shape_options` and `crown`, probed. `uv_only` (fix 13, MID_UV_ONLY; with uv_first): never the rebake path:
+    the UV path with its borders free at 1, 1.5, 2 and 3 x the target, then the original instance's own mesh, then the
+    whole master. Every candidate's probe goes into the info."""
     size = float(np.ptp(W["co"], axis=0).max())
     if not search:
         me, info = lod_shape(W, name, target, sharp, options=shape_options, crown=crown)
@@ -1354,15 +1412,19 @@ def build_lod(W: dict, name: str, target: int, sharp=SHARP_DEG, uv_first: bool =
                 return me, info
         return None
 
+    if uv_only and uv_first:
+        got = uv_more([1.0, 1.5, 2.0, 3.0])
+        if got:
+            return finish(*got, "pass on the UV path, its borders free (uv_only)")
     welds = [(d, op) for d in REBAKE_WELDS if d <= WELD_CAP * size for op in (LOCK_BORDER, 0)]
-    best, first = rebake_round(target, welds)
+    best, first = rebake_round(target, welds) if not (uv_only and uv_first) else (None, [])
     if best:
         return finish(*best, "pass")
     # more detail, the cheaper first at each step: the UV path with its borders free (locked, a patch-soup master
     # stalls at 70-90 % of itself; the error bound kept and the probe the gate), then the rebake path with its three
     # best welds (not past 1.5 x for the hero buildings, which keep their Meshy maps and normal maps where they can)
     top3 = [(i["weld_m"], i["options"]) for _m, i in sorted(first, key=lambda c: score(c[1]))[:3]]
-    for kind, mult in DETAIL_STEPS:
+    for kind, mult in (DETAIL_STEPS if not (uv_only and uv_first) else ()):
         if kind == "uv":
             got = uv_more([mult]) if uv_first else None
             if got:
@@ -1968,6 +2030,8 @@ class Village:
         with X.step(f"{A.key}: ground sampler"):
             self.ground_sampler()
             self.door_points = self.scene_door_points() if A.key == "village" else []
+            # fix 13: the cut's seam arrivals and portals (fix 13b: kept apart from the door points)
+            self.seam_pts = seam_points() if A.key == "village" and SEAM_POINTS else []
         with self.bk.isolated():
             with X.step(f"{A.key}: trees"):
                 self.trees()
@@ -2449,7 +2513,8 @@ class Village:
             me_f = self.walk_mesh(sp, f"{sp}@walk_far", far, sharp=None, uv_first=False, shape_options=0, crown=crown,
                                   search=False, suffix="_far", tex_px=BASE_PX["other"])
             # fix 12: the pines by a spawn or a door point take the close copy
-            close_pts = [s["xy"] for s in self.A.spawns] + [(x, y) for x, y, _w in getattr(self, "door_points", [])]
+            close_pts = [s["xy"] for s in self.A.spawns] + [(x, y) for x, y, _w in getattr(self, "door_points", [])
+                                                             + getattr(self, "seam_pts", [])]
             close_objs = [o for o in objs if sp in TREE_CLOSE_TRIS and self.walk_dist(o.location.x, o.location.y) <= near_m
                           and min((math.hypot(o.location.x - x, o.location.y - y) for x, y in close_pts),
                                   default=1e9) <= TREE_CLOSE_M]
@@ -2504,6 +2569,25 @@ class Village:
         y0, y1 = min(v.y for v in bb), max(v.y for v in bb)
         return min(math.hypot(max(x0 - x, 0.0, x - x1), max(y0 - y, 0.0, y - y1)) for x, y in (s["xy"] for s in self.A.spawns))
 
+    def walker_dist(self, o) -> float:
+        """fix 13b: 2D distance from the nearest district spawn or seam point of the village cut (not the scene's door
+        portals: every building with a door has one 0.45 m off its face) to the object's world bounding box."""
+        return min(self.spawn_dist(o), self.seam_dist(o))
+
+    def walker_full(self, model: str, kind: str, objs: list, info: dict) -> list:
+        """fix 13 / 13b: the instances of a flagged hero (WALKER_FULL_MODELS) within BUILDING_FULL_M of a district spawn
+        or a seam point, when its LOD lost its shape (the rebake path, or the UV path with its borders free) and its
+        welded master is at most FULL_MAX_NAMED triangles. [] when none (or the LOD is the original instance's own
+        mesh, or the master itself, or a strict UV LOD with its borders locked)."""
+        if (model not in WALKER_FULL_MODELS or kind not in BUILDING_FULL_KINDS or model in DECK_MODELS
+                or self.A.key != "village"):
+            return []
+        lossy = info.get("path") == "rebake" or (info.get("path") == "uv" and info.get("method") == "strict"
+                                                  and int(info.get("options", LOCK_BORDER)) == 0)
+        if not lossy or len(self.welded[model]["tri"]) > FULL_MAX_NAMED:
+            return []
+        return [o for o in objs if self.walker_dist(o) <= BUILDING_FULL_M]
+
     def probe_picks(self, objs: list) -> list:
         """hole_probe.py's choice: the instances nearest the checker's spawn points (their origins), up to
         PROBE_PER_MODEL, as probe instances (before their meshes are swapped)."""
@@ -2518,6 +2602,7 @@ class Village:
         self.near_meshes: set = set()   # the near copies: their maps at NEAR_PX on the Meshy UVs (meshy_materials)
         self.mid_meshes: set = set()    # v1.2b: the copies by the door spawns and portals
         self.model_near: dict = {}      # model -> metres from its nearest instance to a spawn or door point
+        walker_full: dict = {}          # fix 13: model -> the instances that keep the whole master by the walker
         for model, objs in sorted(self.models.items()):
             m = self.master(model)
             kind = m.get("wdi_kind") or objs[0].get("wdi_kind", "prop")
@@ -2535,8 +2620,11 @@ class Village:
             mid_tris = MID_TRIS_MODEL.get(model, MID_TRIS)
             if kind in ("prop", "kit") and target < 0.7 * mid_tris:
                 door_m = NEAR_DOOR_PROP_M if kind == "prop" else NEAR_KIT_M.get(model, NEAR_DOOR_M)
+                # fix 13b: the seam points reach the forest gate's mid copy only (SEAM_MID_MODELS); the other props',
+                # fences' and walls' mid tiers stay on the scene's door points
                 mid_objs = [o for o in objs if o not in near_objs and (
-                    self.door_dist(o) <= door_m or (kind == "kit" and self.spawn_dist(o) <= door_m))]
+                    self.door_dist(o) <= door_m or (kind == "kit" and self.spawn_dist(o) <= door_m)
+                    or (model in SEAM_MID_MODELS and self.seam_dist(o) <= door_m))]
             far_objs = [o for o in objs if o not in near_objs and o not in mid_objs]
             self.model_near[model] = round(min(min(self.spawn_dist(o), self.door_dist(o)) for o in objs), 2)
             by_obj = {}
@@ -2561,6 +2649,7 @@ class Village:
                 me_mid = self.walk_mesh(model, f"{model}@walk_mid" if others else f"{model}@walk", mid_tris,
                                         uv_first=uv_ok, full=len(self.welded[model]["tri"]) <= 1.25 * mid_tris,
                                         suffix="_mid" if others else "", prefer_uv=True, sloppy=False,
+                                        uv_only=model in MID_UV_ONLY,
                                         tex_px=max(MID_PX, tier_px, TEX_PX_MODEL.get(model, 0)),
                                         insts=self.probe_picks(mid_objs))
                 self.mid_meshes.add(me_mid.name)
@@ -2568,9 +2657,23 @@ class Village:
             if far_objs:
                 # v1.2 (item F: the forge, jail and Frostgrave chapel regressed on sloppy rebakes): the buildings never
                 # take the sloppy clustering; the UV path at more detail, or the whole master, comes first
+                insts = self.probe_picks(far_objs)
                 me = self.walk_mesh(model, f"{model}@walk", target, uv_first=uv_ok, prefer_uv=model in HERO_BUILDINGS,
-                                    sloppy=kind != "building", insts=self.probe_picks(far_objs))
+                                    sloppy=kind != "building", insts=insts)
                 by_obj.update({o.name: me for o in far_objs})
+                full_objs = self.walker_full(model, kind, far_objs, self.simplify_log[me.name])
+                if full_objs:
+                    # fix 13: by the walker, the whole master in place of a LOD that lost its shape
+                    lost = {k: self.simplify_log[me.name].get(k) for k in ("path", "method", "tris", "options", "gate")}
+                    # fix 13b: every instance of the tier takes it (one mesh on the LOD's own name and material,
+                    # no `_full` copy with its own maps and draw call)
+                    self.lods[model] = [(m_, i_) for m_, i_ in self.lods[model] if m_ is not me]
+                    bpy.data.meshes.remove(me)
+                    me = self.walk_mesh(model, f"{model}@walk", target, full=True, insts=insts)
+                    by_obj.update({o.name: me for o in far_objs})
+                    walker_full[model] = dict(objects=sorted(o.name for o in far_objs),
+                                              by_walker=sorted(o.name for o in full_objs), replaced=lost,
+                                              walker_m=round(min(self.walker_dist(o) for o in full_objs), 2))
             elif model in NEAR_KIT_M:
                 # fix 12: every village wall may be by a spawn now, but the cut's new barrier pieces still lay the
                 # model's own `@walk` LOD (and its `@walk_mid` by a spawn): kept in the blend with no object on it
@@ -2618,6 +2721,9 @@ class Village:
                                          door_dist_m=round(min(self.door_dist(o) for o in mid_objs), 1),
                                          spawn_dist_m=round(min(self.spawn_dist(o) for o in mid_objs), 1))
             rep[model]["nearest_spawn_or_door_m"] = self.model_near[model]
+            if model in walker_full:
+                rep[model]["walker_full"] = walker_full[model]
+                rep[model]["walk_tris"] = mesh_tris(by_obj[walker_full[model]["objects"][0]])
             log(f"meshy {model}: {rep[model]['walk_tris']} tris {inf.get('path')}/{inf.get('method')} weld {inf.get('weld_m')} "
                 f"{inf.get('gate')} {inf.get('see_through')}" + (f"; near {rep[model]['near']['tris']} "
                                                                  f"{rep[model]['near']['path']} {rep[model]['near']['see_through']}"
@@ -4500,6 +4606,9 @@ class Village:
         b = self.spawn_blocked(bvh, x, y, z)
         if b > 2:
             return f"{b} of 8 directions blocked within 1 m"
+        gap = self.trunk_gap(x, y)
+        if gap < TRUNK_CLEAR_M:
+            return f"a tree's trunk {max(gap, 0.0):.2f} m from the body's axis"  # fix 13
         vis = getattr(self, "vis_bvh", None)
         if vis is not None:
             for hz in (0.6, 1.0, EYE_H):
@@ -4507,6 +4616,77 @@ class Village:
                 if near[0] is not None:
                     return f"a model's surface {near[3]:.2f} m from the body at {hz:.1f} m"
         return ""
+
+    def trunk_points(self) -> list:
+        """fix 13: every tree's trunk in plan, [(x, y, radius)]: its master's trunk axis and radius (trees(): self.trunk)
+        through the tree's own matrix."""
+        if getattr(self, "_trunk_pts", None) is None:
+            pts = []
+            for o in self.tree_objs:
+                t = getattr(self, "trunk", {}).get(o.get("wdi_model"))
+                if t is None:
+                    continue
+                M = o.matrix_world
+                p = M @ Vector((t[0], t[1], 0.0))
+                sc_ = max(abs(M.to_scale().x), abs(M.to_scale().y))
+                pts.append((p.x, p.y, t[2] * sc_))
+            self._trunk_pts = pts
+        return self._trunk_pts
+
+    def trunk_gap(self, x: float, y: float) -> float:
+        """fix 13: metres from (x, y) to the nearest tree trunk's surface in plan (its axis less its radius)."""
+        pts = self.trunk_points()
+        if not pts:
+            return 1e9
+        return min(math.hypot(x - a, y - b) - r for a, b, r in pts)
+
+    def view_bvh(self, pts: list, reach: float = 8.0) -> BVHTree | None:
+        """fix 13: world BVH of what a spawn's first view can meet within `reach` of these points: the Meshy models'
+        walk meshes, the stone walls, the trees and the rock scans."""
+        vs, ts, n = [], [], 0
+        objs = list(self.meshy_objs) + list(self.tree_objs) + [o for o in self.exported if o.name.startswith(("HM_Wall_", "HM_Rock"))]
+        for o in objs:
+            if o.type != "MESH":
+                continue
+            bb = [o.matrix_world @ Vector(c) for c in o.bound_box]
+            x0, x1 = min(v.x for v in bb), max(v.x for v in bb)
+            y0, y1 = min(v.y for v in bb), max(v.y for v in bb)
+            if min((math.hypot(max(x0 - x, 0.0, x - x1), max(y0 - y, 0.0, y - y1)) for x, y in pts), default=1e9) > reach:
+                continue
+            co = world_co(o)
+            ts.append(fan_tris(*mesh_faces(o.data)) + n)
+            vs.append(co)
+            n += len(co)
+        if not vs:
+            return None
+        return BVHTree.FromPolygons(np.concatenate(vs).tolist(), np.concatenate(ts).tolist())
+
+    def view_run(self, x: float, y: float, z: float, theta: float, far: float = 20.0) -> float:
+        """fix 13: how far the eye-height view runs clear along the facing theta (degrees counter-clockwise from east)
+        and SPAWN_VIEW_SPREAD either side: the least of the three rays' distances to a model, a wall, a tree, a rock
+        (view_bvh) or the collision (the ground's banks, the shells)."""
+        best = far
+        for d in (-SPAWN_VIEW_SPREAD, 0.0, SPAWN_VIEW_SPREAD):
+            a = math.radians(theta + d)
+            v = Vector((math.cos(a), math.sin(a), 0.0))
+            o = Vector((x, y, z + EYE_H))
+            for bvh in (getattr(self, "view_tree", None), getattr(self, "coll_bvh", None)):
+                if bvh is None:
+                    continue
+                h = bvh.ray_cast(o, v, far)
+                if h[0] is not None:
+                    best = min(best, (h[0] - o).length)
+        return best
+
+    def spawn_turn(self, x: float, y: float, z: float, theta: float, turns) -> tuple:
+        """fix 13: (letter or None, facing degrees, clear run): the first of `turns` (degrees added to theta; or a dict
+        {letter: absolute degrees}, in order) whose view runs SPAWN_VIEW_M clear, else the clearest."""
+        cands = list(turns.items()) if isinstance(turns, dict) else [(None, theta + t) for t in turns]
+        runs = [(k, th, self.view_run(x, y, z, th)) for k, th in cands]
+        for k, th, r in runs:
+            if r >= SPAWN_VIEW_M:
+                return k, th, r
+        return max(runs, key=lambda q: q[2])
 
     def visible_bvh(self) -> BVHTree | None:
         """World BVH of the Meshy models' walk meshes and the stone walls within NUDGE_MAX_M + 4 m of a door point
@@ -4588,6 +4768,11 @@ class Village:
         self.coll_bvh = bvh
         self.vis_bvh = self.visible_bvh()
         self.info["deck_access"] = self.deck_access(bvh)
+        # fix 13: what the spawns' first views can meet (the district spawns' and the door points' surroundings)
+        self.view_tree = self.view_bvh([s["xy"] for s in self.A.spawns]
+                                       + [(x, y) for x, y, _w in getattr(self, "door_points", [])], NUDGE_MAX_M + 8.0)
+        avoid = list(getattr(self, "door_points", []) or []) + list(getattr(self, "seam_pts", []) or [])
+        self.trunk_moved = []  # fix 13b: the district spawns moved off a trunk (checked against the real portals after)
         for s in self.A.spawns:
             x0, y0 = s["xy"]
             zr, zc = self.spawn_ground(bvh, x0, y0)
@@ -4607,25 +4792,76 @@ class Village:
                 note = f"{s['name']}: moved {moved:.2f} m to ({x:.2f}, {y:.2f}) for clearance ({blocked} of 8 directions blocked within 1 m)"
                 self.X.notes.append(note)
                 log(note)
+            # fix 13: out of a tree trunk's reach (the clearest spot within TRUNK_NUDGE_M that stands as clear);
+            # fix 13b: and TRUNK_PORTAL_M from every door, portal and seam point (the portals are placed later:
+            # their door points stand in for them here, and scene_nodes checks the real ones after)
+            if self.trunk_gap(x, y) < TRUNK_CLEAR_M:
+                best = None
+                for r in [0.25 * k for k in range(1, int(TRUNK_NUDGE_M / 0.25) + 1)]:
+                    for k in range(16):
+                        a = k * math.pi / 8
+                        xx, yy = x + r * math.cos(a), y + r * math.sin(a)
+                        g = self.trunk_gap(xx, yy)
+                        if g < TRUNK_CLEAR_M or min((math.hypot(xx - px, yy - py) for px, py, _w in avoid),
+                                                    default=1e9) < TRUNK_PORTAL_M:
+                            continue
+                        zr2, zc2 = self.spawn_ground(bvh, xx, yy)
+                        b = self.spawn_blocked(bvh, xx, yy, max(zr2, zc2))
+                        if b <= max(blocked, 2) and (best is None or (b, r) < best[:2]):
+                            best = (b, r, xx, yy, zr2, zc2)
+                    if best is not None:
+                        break
+                if best is not None:
+                    note = (f"{s['name']}: moved {best[1]:.2f} m off a tree's trunk ({self.trunk_gap(x, y):.2f} m from the "
+                            f"body's axis) to ({best[2]:.2f}, {best[3]:.2f})")
+                    blocked, x, y, zr, zc = best[0], best[2], best[3], best[4], best[5]
+                    moved = math.hypot(x - x0, y - y0)
+                    self.trunk_moved.append((s["name"], x, y))
+                else:
+                    note = (f"{s['name']}: {self.trunk_gap(x, y):.2f} m from a tree's trunk and no spot within "
+                            f"{TRUNK_NUDGE_M} m stands clear of it and {TRUNK_PORTAL_M} m from the door and seam points: kept")
+                self.X.notes.append(note)
+                log(note)
             z = max(zr, zc) + 0.05
+            # fix 13: the first view kept when it runs SPAWN_VIEW_M clear, else turned
+            _k, theta, run = self.spawn_turn(x, y, z - 0.05, float(s["theta"]), SPAWN_TURNS)
+            self.info.setdefault("spawn_views", {})[s["name"]] = dict(
+                table_deg=float(s["theta"]), facing_deg=round(theta, 1), turned_deg=round(theta - float(s["theta"]), 1),
+                clear_m=round(run, 2),
+                table_clear_m=round(self.view_run(x, y, z - 0.05, float(s["theta"])), 2),
+                trunk_gap_m=round(min(self.trunk_gap(x, y), 99.0), 2), view_bvh=self.view_tree is not None)
+            if abs(theta - float(s["theta"])) > 1e-6:
+                note = (f"{s['name']}: turned from {s['theta']:.1f} to {theta:.1f} degrees (the view along its facing met a "
+                        f"surface within {self.view_run(x, y, z - 0.05, float(s['theta'])):.2f} m; now {run:.2f} m clear)")
+                self.X.notes.append(note)
+                log(note)
             e = self.X.empty(s["name"], loc=(x, y, z))
             e.empty_display_type = "SINGLE_ARROW"
             e.rotation_mode = "XYZ"
-            e.rotation_euler = (0.0, 0.0, math.radians(s["theta"] - 90.0))  # local +Y (glTF -Z) along the facing
+            e.rotation_euler = (0.0, 0.0, math.radians(theta - 90.0))  # local +Y (glTF -Z) along the facing
             e["wdi_spawn"] = s["name"][len("Spawn_"):]
             e["wdi_district"] = s["district"]
-            e["wdi_facing_deg"] = float(s["theta"])
+            e["wdi_facing_deg"] = float(theta)
+            if abs(theta - float(s["theta"])) > 1e-6:
+                e["wdi_facing_table"] = float(s["theta"])
             e["wdi_facing_note"] = "degrees counter-clockwise from east (Blender +X) in the ground plane; glTF -Z of the node"
             e["wdi_sees"] = s["sees"]
             e["wdi_core"] = bool(s["core"])
             e["wdi_area"] = self.A.key
-            self.X.spawns.append(dict(name=s["name"], area=self.A.key, district=s["district"], core=s["core"], facing_deg=s["theta"],
+            self.X.spawns.append(dict(name=s["name"], area=self.A.key, district=s["district"], core=s["core"], facing_deg=theta,
                                       table_xy=[x0, y0], local=[round(x, 3), round(y, 3), round(z, 3)], moved_m=round(moved, 3),
                                       blocked_dirs=blocked, ground_render_z=round(zr, 3), ground_collision_z=round(zc, 3)))
             self.cat[e.name] = "spawn"
         if self.A.key == "village":
             self.scene_nodes(bvh)
-        self.vis_bvh = None  # (the door spawns are placed: its triangles go)
+        for name, x, y in self.trunk_moved:  # fix 13b: the real portals, now they stand
+            d = min((math.hypot(x - p["local"][0], y - p["local"][1]) for p in getattr(self.X, "portals", None) or [] if p.get("local")),
+                    default=1e9)
+            if d < TRUNK_PORTAL_M:
+                note = f"{name}: moved off a trunk to {d:.2f} m from a portal (under {TRUNK_PORTAL_M} m): check it"
+                self.X.notes.append(note)
+                log(note)
+        self.vis_bvh = self.view_tree = None  # (the door spawns are placed: its triangles go)
         gc.collect()
 
     # ------------------------------------------------------------ v1.2: the overworld scene's spawns and portals (W3D)
@@ -4790,15 +5026,20 @@ class Village:
             zones.append((pl.x, pl.y, pl.z - 1.0 / sc_, pl.z + UV_BOOST_H / sc_, UV_BOOST_R / sc_))
         return zones
 
-    def door_dist(self, o) -> float:
-        """2D distance from the nearest door point (scene_door_points) to the object's world bounding box."""
-        pts = getattr(self, "door_points", None)
+    def door_dist(self, o, pts=None) -> float:
+        """2D distance from the nearest door point (scene_door_points; or of `pts`, [(x, y, what)]) to the object's
+        world bounding box."""
+        pts = getattr(self, "door_points", None) if pts is None else pts
         if not pts:
             return 1e9
         bb = [o.matrix_world @ Vector(c) for c in o.bound_box]
         x0, x1 = min(v.x for v in bb), max(v.x for v in bb)
         y0, y1 = min(v.y for v in bb), max(v.y for v in bb)
         return min(math.hypot(max(x0 - x, 0.0, x - x1), max(y0 - y, 0.0, y - y1)) for x, y, _w in pts)
+
+    def seam_dist(self, o) -> float:
+        """fix 13b: 2D distance from the nearest seam point of the village cut (seam_points) to the object's box."""
+        return self.door_dist(o, getattr(self, "seam_pts", None) or [])
 
     def scene_nodes(self, bvh):
         """v1.2, the W3D additions: `Spawn_overworld_<spawnId>` for every spawn of the overworld scene at its tile
@@ -4925,6 +5166,17 @@ class Village:
                     need = SPAWN_CLEAR_M  # moved off a portal: with the margin
                 moved = round(moved + NUDGE_STEP_M, 3)
             z = st["z"] + 0.05
+            # fix 13b (review 2026-12-03): a door spawn's facing letter is the scene's data and is never changed here;
+            # its first view is measured and logged only (the trunk push along the facing is in spawn_clear)
+            run = self.view_run(x, y, st["z"], theta)
+            self.info.setdefault("spawn_views", {})[f"Spawn_overworld_{sid}"] = dict(
+                scene_facing=letter, facing=letter, clear_m=round(run, 2), turned=False,
+                trunk_gap_m=round(min(self.trunk_gap(x, y), 99.0), 2))
+            if run < SPAWN_VIEW_M:
+                n = (f"Spawn_overworld_{sid}: the view along its scene facing ({letter}) meets a surface within {run:.2f} m "
+                     "(kept: the facing letter is the scene's data)")
+                notes.append(n)
+                log(n)
             label, district = DOOR_SPAWNS.get(sid, (sid.replace("_", " "), "The village"))
             name = f"Spawn_overworld_{sid}"
             e = self.X.empty(name, loc=(x, y, z))

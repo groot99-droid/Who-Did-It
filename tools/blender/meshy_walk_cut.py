@@ -54,6 +54,22 @@ FENCE_TOP, ROCK_TOP = 1.25, 1.0   # a box over a fence or a boulder line reaches
 DECK_OVER_BED = 0.08
 STANDIN_RATIO, STANDIN_MIN = 0.05, 500
 SPECIES = ("pine_tall", "pine_short", "dead_tree")
+# fix 13 (look sweep 2026-12-03). The walker's points of a section (walker_points): its spawns (district, door, gate
+# arrivals) and its own seam arrivals and portals. A tree of the near tier whose trunk stands within the exporter's
+# TREE_CLOSE_M of one takes the exporter's `@walk_close` copy; a section over its triangle target (`tris_target` of the
+# section or the cut, else TRIS_TARGET: docs/walk-areas.md section 9) trades the far trees for that: the near trees
+# farthest from every walker's point (beyond TREE_KEEP_M) take the far mesh, then the far trees beyond CARD_KEEP_M
+# take the card, farthest first, until it is under the target or none is left
+TRIS_TARGET = 2_000_000
+TREE_KEEP_M, CARD_KEEP_M = 20.0, 40.0
+# ... a seam arrival's first view (the exporter's spawn_view for the seams): kept when the eye's view along its facing
+# and SEAM_VIEW_SPREAD either side runs SEAM_VIEW_M clear of the trunks in the file (TRUNK_R about their axes), else
+# turned by SEAM_TURN_STEP up to SEAM_TURN_MAX (docs/walk-areas.md section 6: the arrival faces the direction of travel
+# within 15 degrees). fix 13b (review 2026-12-03): no tree is ever left out at an arrival (the neighbour's ring still
+# draws it: a seam look mismatch); a trunk still in the way after the clearest turn within SEAM_TURN_MAX is logged
+SEAM_VIEW_M, SEAM_VIEW_SPREAD = 2.0, 25.0
+SEAM_TURN_MAX, SEAM_TURN_STEP = 12.0, 4.0
+TRUNK_R = 0.45
 
 
 def log(*a):
@@ -127,9 +143,11 @@ def rep_uv(me):
     return tuple(pts.mean(0))
 
 
-def box_mesh(name, boxes, mat, uv):
+def box_mesh(name, boxes, mat, uv, metres=None):
     """One mesh of boxes: each (centre xyz, size along (u, v, z), yaw degrees of u), in world coordinates, all UVs in a
-    small patch round `uv` of the material's own image."""
+    small patch round `uv` of the material's own image; fix 13 (the gates, posts, stile and decking flat untextured
+    slabs at the seams): with `metres` (a tiled material's repeat), each face's UVs are its own metres along the box's
+    axes (the long axis along u on the sides and the top) over that repeat (box_uv)."""
     bm = bmesh.new()
     lay = bm.loops.layers.uv.new("UVMap")
     for (cx, cy, cz), (su, sv, sz), yaw in boxes:
@@ -141,16 +159,92 @@ def box_mesh(name, boxes, mat, uv):
                 for dz in (-0.5, 0.5):
                     vs.append(bm.verts.new((cx + u[0] * su * du + v[0] * sv * dv, cy + u[1] * su * du + v[1] * sv * dv,
                                             cz + sz * dz)))
-        for f in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
+        for fi, f in enumerate(((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5))):
             face = bm.faces.new([vs[i] for i in f])
             for k, lp in enumerate(face.loops):
-                lp[lay].uv = (uv[0] + 0.004 * (k in (1, 2)), uv[1] + 0.004 * (k in (2, 3)))
+                if metres:
+                    lp[lay].uv = box_uv(tuple(lp.vert.co), u, v, fi, metres)
+                else:
+                    lp[lay].uv = (uv[0] + 0.004 * (k in (1, 2)), uv[1] + 0.004 * (k in (2, 3)))
     bm.normal_update()
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
     me.materials.append(mat)
     return me
+
+
+def box_uv(p, u, v, face_index, metres):
+    """fix 13: a box corner's tiled UV: its world position along the box's axes (a = along u, b = along v, c = up), in
+    repeats of `metres`; the faces in box_mesh's order: 0, 1 the ends across u (b, c), 2, 3 the sides across v (a, c),
+    4, 5 the bottom and the top (a, b)."""
+    a = p[0] * u[0] + p[1] * u[1]
+    b = p[0] * v[0] + p[1] * v[1]
+    c = p[2]
+    s, t = ((b, c), (b, c), (a, c), (a, c), (a, b), (a, b))[face_index]
+    return (s / metres, t / metres)
+
+
+def walker_points(cut: dict, sid: str, spawn_xy=()) -> list:
+    """fix 13: where the walker stands in section `sid`: the given spawn points (x, y) and the section's own seam
+    arrivals and portals (walk_cut.seam_nodes), [(x, y)]."""
+    pts = [(float(x), float(y)) for x, y in spawn_xy]
+    for seam_id, sides in wc.all_seam_nodes(cut).items():
+        for side in ("a", "b"):
+            if sides[side]["section"] != sid:
+                continue
+            pts += [(float(q["xy"][0]), float(q["xy"][1])) for q in sides[side]["arrivals"] + sides[side]["portals"]]
+    return pts
+
+
+def ray_circles(x: float, y: float, deg: float, circles, far: float = 50.0):
+    """fix 13: the first of the circles (name, cx, cy, r) a 2D ray from (x, y) along `deg` (counter-clockwise from
+    east) meets: (distance, name), or (far, None)."""
+    dx, dy = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    best = (far, None)
+    for name, cx, cy, r in circles:
+        ox, oy = x - cx, y - cy
+        b = ox * dx + oy * dy
+        c = ox * ox + oy * oy - r * r
+        if c <= 0.0:
+            return (0.0, name)             # standing inside its reach
+        disc = b * b - c
+        if disc < 0.0 or b > 0.0:
+            continue
+        t = -b - math.sqrt(disc)
+        if 0.0 <= t < best[0]:
+            best = (t, name)
+    return best
+
+
+def seam_view(x: float, y: float, facing: float, circles) -> tuple:
+    """fix 13: (facing, clear run, blocking trunk or None) for a seam arrival: its facing kept when the view along it
+    and SEAM_VIEW_SPREAD either side runs SEAM_VIEW_M clear of the trunks, else the first of the turns by SEAM_TURN_STEP
+    up to SEAM_TURN_MAX that does, else the clearest turn and the trunk nearest on its view."""
+    turns = [0.0]
+    k = SEAM_TURN_STEP
+    while k <= SEAM_TURN_MAX + 1e-9:
+        turns += [k, -k]
+        k += SEAM_TURN_STEP
+    runs = []
+    for t in turns:
+        hits = [ray_circles(x, y, facing + t + d, circles) for d in (-SEAM_VIEW_SPREAD, 0.0, SEAM_VIEW_SPREAD)]
+        run, who = min(hits)
+        if run >= SEAM_VIEW_M:
+            return facing + t, run, None
+        runs.append((run, t, who))
+    run, t, who = max(runs, key=lambda q: q[0])
+    return facing + t, run, who
+
+
+def demote_order(trees, pts, keep_m: float) -> list:
+    """fix 13: the trees (name, x, y) farther than keep_m from every walker's point, farthest first: [(metres, name)]."""
+    out = []
+    for name, x, y in trees:
+        d = min((math.hypot(x - a, y - b) for a, b in pts), default=1e9)
+        if d > keep_m:
+            out.append((d, name))
+    return sorted(out, reverse=True)
 
 
 # ------------------------------------------------------------------------------------------------ the cards
@@ -493,6 +587,10 @@ def cut_section(E, X, cut, sec, args, cards):
     mat_timber = bpy.data.materials.get("split_rail_fence")
     mat_stone = bpy.data.materials.get("drystone_wall")
     uv_timber, uv_stone = rep_uv(mesh["split_rail_fence@walk"]), rep_uv(mesh["drystone_wall@walk"])
+    tiled = tiled_materials(E)            # fix 13
+    mesh["gate_near"] = bpy.data.meshes.get("Frostbound_Gate@walk_mid")
+    info["seam_gate_mesh"] = (mesh["gate_near"] or mesh["Frostbound_Gate@walk"]).name
+    info["tiled"] = {k: [m.name, round(r, 3)] for k, (m, r) in tiled.items()}
     # ---- the objects
     imgs, scache = Images(), {}
     groups = {}
@@ -502,7 +600,22 @@ def cut_section(E, X, cut, sec, args, cards):
             groups[name] = X.empty(name, parent=root)
         return groups[name]
 
+    # fix 13: the walker's points of this section (its spawns inside the polygon, its own seam arrivals and portals)
+    walk_pts = walker_points(cut, sid, [tuple(o.matrix_world.translation)[:2] for o in under(root)
+                                        if o.name.startswith("Spawn_") and wc.poly_contains(P, *tuple(o.matrix_world.translation)[:2])])
+    close_m = float(getattr(E, "TREE_CLOSE_M", 12.0))
+    info["walker_points"] = len(walk_pts)
+
+    def tree_mesh(sp, kind, o):
+        """the species' `@walk_<kind>` mesh, its `_sunk` copy for a tree the original sank (exporter fix 6); fix 13b:
+        None for a sunk tree when there is no `_sunk` copy of that kind (it keeps its mesh: no snow mound back)."""
+        base = "%s@walk_%s" % (sp, kind)
+        if o.get("wdi_sunk_src"):
+            return bpy.data.meshes.get(base + "_sunk")
+        return bpy.data.meshes.get(base)
+
     counts = {}
+    n_close = 0
     for o in [o for o in under(root) if o.type == "MESH" and o.name != "HM_Gate_pieces"]:
         tier = plan.get(o.name)
         if tier is None:
@@ -511,12 +624,19 @@ def cut_section(E, X, cut, sec, args, cards):
         counts[tier] = counts.get(tier, 0) + 1
         sp = o.get("wdi_model") or o.name.split("@")[0].split(".")[0]
         if tier in ("tree_near", "tree_far"):
-            want = "%s@walk_%s" % (sp, "near" if tier == "tree_near" else "far")
-            # a near tree keeps the exporter's close copy by a spawn or a door (meshy_walk_export fix 12)
+            kind = "near" if tier == "tree_near" else "far"
+            # a near tree keeps the exporter's close copy by a spawn or a door (meshy_walk_export fix 12); fix 13: and
+            # takes it within TREE_CLOSE_M of this file's walker's points (the seams' arrivals too)
+            t = o.matrix_world.translation
+            if tier == "tree_near" and min((math.hypot(t.x - a, t.y - b) for a, b in walk_pts), default=1e9) <= close_m \
+                    and tree_mesh(sp, "close", o) is not None:
+                kind = "close"
             keep = tier == "tree_near" and o.data.name.startswith(sp + "@walk_close")
-            if o.data.name != want and want in bpy.data.meshes and not keep:
-                o.data = bpy.data.meshes[want]
-                reparent(o, group("I_%s_cut_%s" % (sp, tier[5:])))
+            want = tree_mesh(sp, kind, o)
+            if want is not None and o.data != want and not keep:
+                o.data = want
+                reparent(o, group("I_%s_cut_%s" % (sp, kind)))
+            n_close += o.data.name.startswith(sp + "@walk_close")
         elif tier == "tree_card":
             if sp in cards:
                 o.data = card_mesh(E, sp, args.cut_out, cards[sp])
@@ -546,7 +666,29 @@ def cut_section(E, X, cut, sec, args, cards):
                 m["wdi_cut_half"] = True
                 halved += 1
     info["tiers"] = counts
+    info["trees_close"] = n_close
     info["ground_materials_halved"] = halved
+    # ---- fix 13: the seam arrivals' first views (seam_view): turned up to SEAM_TURN_MAX (the contract's 15 degrees)
+    # off a trunk in the way; fix 13b: a trunk still in the way is logged, never left out (seam look mismatch)
+    seam_face, blocked = {}, []
+    tcache = {}
+    circles = [(o.name,) + trunk_xy(E, o, tcache) + (TRUNK_R,) for o in under(root)
+               if o.type == "MESH" and X.cat.get(o.name) in wc.TREE_CATS and plan.get(o.name) in ("tree_near", "tree_far")]
+    for seam_id, sides in wc.all_seam_nodes(cut).items():
+        for side in ("a", "b"):
+            if sides[side]["section"] != sid:
+                continue
+            for q in sides[side]["arrivals"]:
+                f, run, who = seam_view(q["xy"][0], q["xy"][1], q["facing_deg"], circles)
+                if who is not None:
+                    blocked.append(dict(arrival=q["name"], tree=who, run_m=round(run, 2),
+                                        turned_deg=round(f - q["facing_deg"], 1)))
+                    log("seam arrival", q["name"], "view meets the trunk of", who, "at %.2f m" % run,
+                        "after the clearest turn of %.1f deg (kept: no tree is left out)" % (f - q["facing_deg"]))
+                if abs(f - q["facing_deg"]) > 1e-6:
+                    seam_face[q["name"]] = f
+    info["seam_arrivals_turned"] = {k: round(v, 1) for k, v in seam_face.items()}
+    info["seam_arrivals_blocked"] = blocked
     # ---- the cave gates' kit: the faces of the gates in this section or its ring
     kit = bpy.data.objects.get("HM_Gate_pieces")
     if kit is not None and getattr(args, "gates", None):
@@ -578,6 +720,8 @@ def cut_section(E, X, cut, sec, args, cards):
     # meshy_walk_export fix 12: a drystone piece whose centre lies within the exporter's NEAR_KIT_M of a spawn of this
     # section (district, door and gate arrivals inside its polygon) takes the `@walk_mid` copy, as the exporter's own
     # walls by a spawn do
+    # fix 13b (review 2026-12-03): the drystone barrier pieces' mid copy stays keyed on the section's spawns only, as
+    # before fix 13 (the seam points drive the close trees and the gate, not the kits' mid tiers: budget)
     near_pts = [tuple(o.matrix_world.translation)[:2] for o in under(root) if o.name.startswith("Spawn_")]
     near_pts = [(x, y) for x, y in near_pts if wc.poly_dist(P, x, y) <= 0.0]
     mid_m = getattr(E, "NEAR_KIT_M", {}).get("drystone_wall")
@@ -593,7 +737,9 @@ def cut_section(E, X, cut, sec, args, cards):
         if p["kind"] in ("box_gate", "box_post"):
             a, b = p["a"], p["b"]
             z = min(ground_at(ground_bvh, *a), ground_at(ground_bvh, *b))
-            me = gate_leaves_mesh("HM_Cut_%s" % p["barrier"], a, b, z, mat_timber, uv_timber, leaves=(p["kind"] == "box_gate"))
+            wood_m, wood_r = tiled.get("wood", (mat_timber, None))
+            me = gate_leaves_mesh("HM_Cut_%s" % p["barrier"], a, b, z, wood_m, uv_timber, leaves=(p["kind"] == "box_gate"),
+                                  metres=wood_r)
             o = bpy.data.objects.new(me.name, me)
             target.objects.link(o)
             o.parent = root
@@ -622,13 +768,15 @@ def cut_section(E, X, cut, sec, args, cards):
         if not own and not (sec["new_pieces"] and wc.poly_dist(P, *c) <= sec["ring_m"] + w):
             continue
         objs, boxes = seam_device(E, seam, c, n, t, w, mesh, gate_scale, ground_bvh, mat_timber, uv_timber,
-                                  mat_stone, uv_stone, target, root)
+                                  mat_stone, uv_stone, target, root, tiled)
         for o in objs:
             o["wdi_seam_device"] = seam["id"]
             X.cat[o.name] = "walls_fences_gates"
         if own and sid == seam["a"]:
             extra_boxes += boxes
     info["new_pieces"] = dict(own=new_own, others=new_other, by_barrier=per_bar, drystone_mid=n_mid)
+    # ---- fix 13: over the section's triangle target, the far trees pay for the near detail (demote_order)
+    info["budget"] = trade_far_trees(E, X, cut, sec, root, walk_pts, cards, args, group)
     # ---- lights: within the polygon and its ring, at most max_lights, nearest first
     lights = sorted((wc.poly_dist(P, o.location.x, o.location.y), o.name) for o in under(root) if o.type == "LIGHT")
     keep_l = {n for d, n in lights if d <= sec["ring_m"]}
@@ -677,10 +825,14 @@ def cut_section(E, X, cut, sec, args, cards):
                 e.empty_display_type = "SINGLE_ARROW"
                 e.location = (p["xy"][0], p["xy"][1], ground_at(cbvh, *p["xy"], top=60.0) + 0.05)
                 e.rotation_mode = "XYZ"
-                e.rotation_euler = (0.0, 0.0, math.radians(p["facing_deg"] - 90.0))
+                face = seam_face.get(p["name"], p["facing_deg"])  # fix 13: turned off a trunk (seam_view)
+                e.rotation_euler = (0.0, 0.0, math.radians(face - 90.0))
                 e.parent = root
                 for k, v in p["extras"].items():
                     e[k] = v
+                if p["name"] in seam_face:
+                    e["wdi_facing_deg"] = round(((face + 180.0) % 360.0) - 180.0, 3)
+                    e["wdi_facing_seam"] = p["extras"]["wdi_facing_deg"]
                 e["wdi_facing_note"] = "degrees counter-clockwise from east (Blender +X) in the ground plane; glTF -Z of the node"
                 e["wdi_scene"], e["wdi_area"], e["wdi_core"] = "overworld", sid, False
                 n_nodes += 1
@@ -701,8 +853,79 @@ def cut_section(E, X, cut, sec, args, cards):
     return info
 
 
-def gate_leaves_mesh(name, a, b, z, mat, uv, leaves=True):
-    """Box-built gate leaves on two posts (or one short panel), in the timber of split_rail_fence@walk."""
+def trunk_xy(E, o, cache: dict) -> tuple:
+    """fix 13: a tree's trunk in plan: the median of its mesh's vertices in the species' bare-trunk band (the
+    exporter's TRUNK_BAND, master z) through its matrix; its origin where the band is empty."""
+    me = o.data
+    sp = o.get("wdi_model") or o.name.split("@")[0].split(".")[0]
+    if me.name not in cache:
+        band = getattr(E, "TRUNK_BAND", {}).get(sp)
+        c = None
+        if band:
+            co = np.empty(len(me.vertices) * 3)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            sel = co[(co[:, 2] > band[0]) & (co[:, 2] < band[1])]
+            if len(sel):
+                c = (float(np.median(sel[:, 0])), float(np.median(sel[:, 1])))
+        cache[me.name] = c
+    c = cache[me.name]
+    if c is None:
+        t = o.matrix_world.translation
+        return (t.x, t.y)
+    w = o.matrix_world @ Vector((c[0], c[1], 0.0))
+    return (w.x, w.y)
+
+
+def trade_far_trees(E, X, cut, sec, root, walk_pts, cards, args, group) -> dict:
+    """fix 13: a section over its triangle target (`tris_target` of the section or the cut, else TRIS_TARGET) trades
+    its far trees for the near detail: the near trees farther than TREE_KEEP_M from every walker's point take the far
+    mesh, then the far trees farther than CARD_KEEP_M take the card, farthest first, until the file is under the
+    target or none is left. What it did, for the report."""
+    target = int(sec.get("tris_target", cut.get("tris_target", TRIS_TARGET)))
+    meshes = [o for o in under(root) if o.type == "MESH" and not o.name.startswith("HM_Collision")]
+    total = sum(tris_of(o.data) for o in meshes)
+    out = dict(target=target, before=total, to_far=0, to_card=0)
+    if total <= target:
+        out["after"] = total
+        return out
+    trees = [o for o in meshes if X.cat.get(o.name) in wc.TREE_CATS]
+    by_name = {o.name: o for o in trees}
+
+    def sp_of(o):
+        return o.get("wdi_model") or o.name.split("@")[0].split(".")[0]
+
+    stages = (("far", TREE_KEEP_M, lambda o: "@walk_near" in o.data.name),
+              ("card", CARD_KEEP_M, lambda o: "@walk_far" in o.data.name and sp_of(o) in cards))
+    for kind, keep_m, pick in stages:
+        cand = [(o.name, o.matrix_world.translation.x, o.matrix_world.translation.y) for o in trees if pick(o)]
+        for _d, name in demote_order(cand, walk_pts, keep_m):
+            if total <= target:
+                break
+            o = by_name[name]
+            sp = sp_of(o)
+            if kind == "far":
+                base = sp + "@walk_far"
+                # fix 13b: a sunk tree with no `_sunk` far copy keeps its mesh (no snow mound back)
+                new = bpy.data.meshes.get(base + "_sunk") if o.get("wdi_sunk_src") else bpy.data.meshes.get(base)
+            else:
+                new = card_mesh(E, sp, args.cut_out, cards[sp])
+            if new is None:
+                continue
+            total += tris_of(new) - tris_of(o.data)
+            o.data = new
+            reparent(o, group(("I_%s_cut_far" % sp) if kind == "far" else ("I_card_" + sp)))
+            out["to_" + kind] += 1
+        if total <= target:
+            break
+    out["after"] = total
+    log("budget", sec["id"], out)
+    return out
+
+
+def gate_leaves_mesh(name, a, b, z, mat, uv, leaves=True, metres=None):
+    """Box-built gate leaves on two posts (or one short panel), in the timber of split_rail_fence@walk (fix 13: or the
+    tiled plank wood, `metres` its repeat)."""
     ax, ay = a
     bx, by = b
     L = math.hypot(bx - ax, by - ay)
@@ -717,12 +940,44 @@ def gate_leaves_mesh(name, a, b, z, mat, uv, leaves=True):
             boxes.append(((cx, cy, z + h), (s1 - s0, 0.05, 0.1), yaw))
         for s in (s0 + 0.05, s1 - 0.05):
             boxes.append(((ax + u[0] * s, ay + u[1] * s, z + 0.72), (0.09, 0.06, 1.0), yaw))
-    return box_mesh(name, boxes, mat, uv)
+    return tiled_rebase(box_mesh(name, boxes, mat, uv, metres=metres), metres)
+
+
+def tiled_rebase(me, metres):
+    """fix 13: a tiled box mesh's UVs moved by whole repeats near the origin (the exporter's rebase_uv)."""
+    if metres:
+        E_ = sys.modules.get("meshy_walk_export") or sys.modules.get("__main__")
+        if E_ is not None and hasattr(E_, "rebase_uv"):
+            E_.rebase_uv(me, 1.0)
+    return me
+
+
+def tiled_materials(E) -> dict:
+    """fix 13: the exporter's tiled materials for the box-built seam pieces: {"wood": (material, metres),
+    "stone": (material, metres)}, each where the blend has it (HM_Planks: the dock's and the sleepers' old wood, the
+    map's plank role; HM_StoneWall: the built walls' rubble stone)."""
+    out = {}
+    for key, mname, role in (("wood", "HM_Planks", None), ("stone", "HM_StoneWall", "stone_wall")):
+        m = bpy.data.materials.get(mname)
+        if m is None:
+            continue
+        try:
+            metres = float(E.vb.ph_metres(role or E.vb.GROUND["w"]))
+        except Exception as e:  # noqa: BLE001  (no lock file: the old flat look, said in the log)
+            log("tiled material", mname, "has no repeat size:", e)
+            continue
+        out[key] = (m, metres)
+    return out
 
 
 def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timber, mat_stone, uv_stone,
-                target, root):
-    """The visible device of one seam; returns its objects and the collision boxes it needs (the decking)."""
+                target, root, tiled=None):
+    """The visible device of one seam; returns its objects and the collision boxes it needs (the decking). fix 13: a
+    Frostbound gate is the exporter's near copy (`Frostbound_Gate@walk_mid`, mesh["gate_near"]) where there is one;
+    the box-built gates, decking and stile take the tiled wood and stone (`tiled`, tiled_materials) where there are."""
+    tiled = tiled or {}
+    wood_m, wood_r = tiled.get("wood", (mat_timber, None))
+    stone_m, stone_r = tiled.get("stone", (mat_stone, None))
     d = seam["device"]
     a = (c[0] - t[0] * w / 2, c[1] - t[1] * w / 2)
     b = (c[0] + t[0] * w / 2, c[1] + t[1] * w / 2)
@@ -730,7 +985,7 @@ def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timb
     objs, boxes = [], []
     yaw_t = math.degrees(math.atan2(t[1], t[0]))
     if d["kind"] == "frostbound_gate":
-        m = mesh["Frostbound_Gate@walk"]
+        m = mesh.get("gate_near") or mesh["Frostbound_Gate@walk"]
         lo, hi = local_dims(m)
         long_x = (hi[0] - lo[0]) >= (hi[1] - lo[1])
         yaw = math.radians(yaw_t - (0.0 if long_x else 90.0))
@@ -746,7 +1001,7 @@ def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timb
         objs.append(o)
     elif d["kind"] == "box_gate":
         pa, pb = (d["posts"][0], d["posts"][1]) if d.get("posts") else (a, b)
-        me = gate_leaves_mesh("HM_Cut_gate_" + seam["id"], pa, pb, zg, mat_timber, uv_timber)
+        me = gate_leaves_mesh("HM_Cut_gate_" + seam["id"], pa, pb, zg, wood_m, uv_timber, metres=wood_r)
         o = bpy.data.objects.new(me.name, me)
         target.objects.link(o)
         o.parent = root
@@ -762,7 +1017,7 @@ def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timb
                 planks.append((((x0 + x1) / 2, c[1] + s, top - 0.03), (x1 - x0, 0.24, 0.06), 0.0))
                 s += 0.26
                 k += 1
-            dm = box_mesh("HM_Cut_decking_" + seam["id"], planks, mat_timber, uv_timber)
+            dm = tiled_rebase(box_mesh("HM_Cut_decking_" + seam["id"], planks, wood_m, uv_timber, metres=wood_r), wood_r)
             od = bpy.data.objects.new(dm.name, dm)
             target.objects.link(od)
             od.parent = root
@@ -772,7 +1027,11 @@ def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timb
         bl = [((c[0], c[1], zg + 0.42), (w, 0.6, 0.9), yaw_t)]
         for sgn in (-1, 1):
             bl.append(((c[0] + n[0] * 0.55 * sgn, c[1] + n[1] * 0.55 * sgn, zg + 0.2), (0.9, 0.45, 0.42), yaw_t))
-        me = box_mesh("HM_Cut_stile_" + seam["id"], bl, mat_stone, uv_stone)
+        me = tiled_rebase(box_mesh("HM_Cut_stile_" + seam["id"], bl, stone_m, uv_stone, metres=stone_r), stone_r)
+        # fix 13b: snow on its up faces, as the built walls' (the exporter's split_up_faces, HM_StoneWall_snow)
+        snow = bpy.data.materials.get("HM_StoneWall_snow")
+        if stone_r and snow is not None and hasattr(E, "split_up_faces"):
+            E.split_up_faces(me, snow, 0.6)
         o = bpy.data.objects.new(me.name, me)
         target.objects.link(o)
         o.parent = root

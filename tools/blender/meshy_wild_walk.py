@@ -5,7 +5,7 @@ saved `<scene>_base.blend` is opened, never saved, and what it renders goes into
 
     bash tools/blender/bl.sh -b tools/blender/build/forest_base.blend --factory-startup \
         -P tools/blender/meshy_wild_walk.py -- --scene forest --out tools/blender/build/wild/walk-forest.glb
-        [--report <json>] [--bake-samples 48] [--shell-px 2048] [--no-bake] [--no-decode]
+        [--report <json>] [--bake-samples 48] [--shell-px 1024] [--no-bake] [--no-decode]
 
 One scene per run (one Blender at a time). The base blend is the one `meshy_wild_build.py --save` wrote; its scene
 must say `wdi_scene` = `--scene`. What the run does, in memory:
@@ -15,18 +15,26 @@ must say `wdi_scene` = `--scene`. What the run does, in memory:
      (`P_cut_z`, for the cutaway stills) is lifted out of the way.
   2. What renders: every mesh the stills show (not the hidden masters `HM_Sources`, the cutaway pieces, the section
      caps, the shadow-only hulls and proxies, the mist volumes).
-  3. Geometry: each mesh decimated once (Blender's collapse) to its share: trees 2,500 triangles inside the map and
-     600 outside it, the owner's Meshy models 16,000 (6,000 for the smaller), other pieces 6,000; the ground and the
+  3. Geometry: each mesh simplified once from its hidden master (meshoptimizer, through `meshy_walk_export`, borders
+     locked but on the pines' needle cards; never Blender's collapse, which tore these meshes into shards) to its
+     share, never above the count the build placed and never above its cap: trees 2,500 triangles inside the map and
+     600 outside it, the owner's Meshy models 16,000 (6,000 for the smaller), other pieces 6,000. A piece within
+     TREE_CLOSE_M of a spawn or a door (a tree within TREE_CLOSE_TREES_M) is drawn from its master up to the close
+     caps (MASTER_CLOSE_MAX, SCAN_CLOSE_MAX and SCAN_CLOSE_PER_M; a close tree placed as a build LOD at
+     TREE_CLOSE_TRIS); the forest's grass, ferns and roots near the walker keep their placed mesh; the ground and the
      cave shell as built. Repeated meshes go under `I_<n>` empties (EXT_mesh_gpu_instancing).
   4. Materials: an image-textured Principled material is kept (its maps at 1024 at most); a constant one too. A
      procedural material (snow-capped Meshy maps, the wood and stone shaders, the ground) is baked in Cycles to its
-     albedo on a UV set of its own (`WalkBake`, a 2 cm texel, 1024 at most; the ground on a top-down map up to
-     `--shell-px`). A Poly Haven plant keeps its own map and its alpha (alpha mask). A lamp's bulb stays an emitter.
-     In the three cave places (cave_entry, cave_gallery, sea_exit) the shell (`HM_Ground`, `HM_Rock*`) is written
-     unlit: its albedo on the map and its light (Cycles diffuse, direct and indirect, `--bake-samples`) in its
-     vertices (COLOR_0), the form the walker's lantern reads (apps/walk lantern.ts: it lights the base colour and adds
-     to the baked light); the models in it keep their lit materials and the scene's lights, so the Area is not
-     `wdi_baked` (the viewer would switch those lights off).
+     albedo on a UV set of its own (`WalkBake`, packed islands, a 2 cm texel, 1024 at most; the ground on a top-down
+     map of `--shell-px`, default 2048). A piece simplified past its UVs has its master's look baked across (selected
+     to active). A Poly Haven plant keeps its own map and its alpha (alpha mask). A lamp's bulb stays an emitter.
+     In the three cave places (cave_entry, cave_gallery, sea_exit) the shell (`HM_Ground`, `HM_Rock*`, the water
+     pieces) is written unlit: its albedo on a cube-projected, packed map sized by area within SHELL_MB (`--shell-px`
+     is not used there), and its light
+     (Cycles diffuse, direct and indirect, `--bake-samples`, one value a vertex, smoothed) in its vertices (COLOR_0),
+     the form the walker's lantern reads (apps/walk lantern.ts: it lights the base colour and adds to the baked light);
+     the models in it keep their lit materials and the scene's lights, so the Area is not `wdi_baked` (the viewer
+     would switch those lights off). A cave place's fog is the ink, CAVE_FOG, baked or not.
   5. Lights: the look's tagged lights that render, at most 24 by energy, punctual (an area light becomes a point light
      of the same power), in the exporter's COMPAT mode with `wdi_exposure` = 2 ^ the look's exposure, as the village.
   6. Collision `HM_Collision_<scene>`: the floor (`HM_Ground`, the water's surface where the map walks on it, the
@@ -34,8 +42,11 @@ must say `wdi_scene` = `--scene`. What the run does, in memory:
      the game's grid holds solid (`#` wall, `H` hiding spot, `B` body spot; a `D` door tile stays open, so its portal
      can be reached); a 6 m wall round the map's rectangle.
   7. Spawns and portals from `packages/content/data/scenes/<scene>.json`: `Spawn_<scene>_<spawnId>` 5 cm over the
-     collision floor at its tile, facing the scene's way; `Portal_<portalId>` on the floor at its door tile with
-     {to, toSpawn, kind, wdi_portal_id}. A portal with no target (`se.sea`) is not written (contract, section 4).
+     collision floor at its tile, its height from a ray down onto the collision mesh (moved within the tile when
+     something drawn stands within SPAWN_ROOM_M, never into geometry), facing the
+     scene's way unless that looks into something within SPAWN_VIEW_M; `Portal_<portalId>` on the floor at its door
+     tile with {to, toSpawn, kind, wdi_portal_id}. A portal with no target (`se.sea`) is not written (contract,
+     section 4).
   8. The file (glTF binary, Draco, WebP), a report beside it, and, unless `--no-decode`, the decoded collision
      `<file>.collision.f32` (float32, nine numbers a triangle, glTF axes) for the checkers' `--decoded-collision`.
 """
@@ -93,14 +104,67 @@ SOLID = set("#HB")          # the game's solid tiles (packages/content/src/tilem
 BLOCK_H, EDGE_H = 4.0, 6.0  # a solid tile's block over its highest ground; the wall round the map
 GRID_M = S / 2              # the floor's collision grid: tile edges and centres
 SPAWN_LIFT = 0.05
+# Where the walker arrives (sweep 2026-12-03: the sea passage's spawn a metre from the sea door, which filled the view
+# turned round; the Fenwood's spawns among trunks at arm's length; rooms commit 267f2d61 for the facing rule). Nothing
+# that is drawn (plants' cards aside) should stand within SPAWN_ROOM_M of the eye, or of the chest, round a spawn: one
+# that is closer moves up to SPAWN_NUDGE_M within its tile (on a floor within SPAWN_STEP_M of its own, no nearer a
+# door's portal than SPAWN_PORTAL_M) to where it is most clear. Then the scene's facing is kept when the eye-height view
+# along it runs SPAWN_VIEW_M clear, else the first of its opposite and the two sides that does, else the longest.
+EYE_M, CHEST_M = 1.6, 1.0
+SPAWN_ROOM_M, SPAWN_NUDGE_M, SPAWN_STEP_M, SPAWN_PORTAL_M, SPAWN_VIEW_M = 1.5, 0.6, 0.35, 1.2, 2.0
+FACING_TURN = {"n": "nsew", "s": "snew", "e": "ewns", "w": "wens"}   # the scene's own, its opposite, then the sides
 MAX_LIGHTS = 24
 TREE_TRIS, TREE_FAR_TRIS, TREE_FAR_M = 2500, 600, 6.0
-TREE_CLOSE_M = 12.0          # trees this near a spawn or a door keep their master mesh: Blender's collapse decimate
-                             # cut the pines' needle sheets into shards at walking distance (owner, 2026-12-03)
+TREE_CLOSE_M = 12.0          # a piece this near a spawn or a door is drawn from its master (MASTER_CLOSE_MAX and
+                             # the caps below): Blender's collapse cut pieces into shards at walking distance (12-03)
+TREE_CLOSE_TREES_M = 8.0     # ... a tree only this near (its crown is wide, and 341 masters put Gallows Wood at 3.9 M);
+                             # the forest's other pieces (grass, ferns, roots) near the walker keep their placed mesh
 MODEL_TRIS, MODEL_SMALL_TRIS, OTHER_TRIS = 16000, 6000, 6000
+# The simplification (sweep 2026-12-03: the forest gate's fence and cabin, the Fenwood's pines and adit timbering, the
+# sea cave's rock pile all drew as heaps of shards). The placed pieces of a base blend are the build's own collapse
+# decimates of a hidden master (`meshy_village_build.source`, `meshy_wild_build.ph_source`: Frostbound_Gate's 80,000
+# triangles placed at 32,000), and Blender's collapse on these patch-soup meshes tears them. Every simplified piece now
+# starts from its hidden master (when the base blend has it, in the same frame) and goes through the village exporter's
+# meshoptimizer path (`meshy_walk_export.weld_master`, `lod_uv`, `lod_shape`), the borders locked as that exporter
+# does by default (LOCK_BORDER: a Meshy master is a soup of open patches, and freed borders open holes) except on the
+# pines, whose needle cards are all border: welded, the UVs kept and the error bounded where that reaches the target;
+# where it stalls, at most the piece's cap is kept as it stalled, else positions only (the master welded shut first,
+# `meshy_walk_export.weld_copy`, as that exporter's rebake path does) with the master's look baked across (Cycles,
+# selected to active). A far piece's target is the smaller of its cap and the count the build placed (never more than
+# placed; the caps still take most pieces below it), and nothing goes over its cap; a piece by a spawn or a door
+# shows its master up to the close caps.
+MASTER_CLOSE_MAX = 100000    # ... up to this many triangles (the Meshy masters are 80,000); above, a UV-path LOD at it
+SCAN_CLOSE_MAX = 20000       # ... any other piece's master up to this (a 1.7 m root's is 61,000: its LOD reads alike)
+SCAN_CLOSE_PER_M = 6000      # ... and up to this many a metre of its longest side (the Flooded Gallery's 91 fist-sized
+                             # rocks by its spawns would be 1.35 M as 14,844-triangle masters), never below the placed
+UV_ERRS = (0.012, 0.03, 0.06)  # the UV path's error bounds tried in turn (share of the piece's extent)
+PINE_MODELS = ("pine_tall", "pine_short")
+TREE_MODELS = PINE_MODELS + ("dead_tree",)   # the forest's trees (its grass, ferns and roots are pieces like any other)
+# a tree within TREE_CLOSE_TREES_M whose placed mesh is a build LOD (pine_tall's 11,285-triangle copies) takes the UV
+# path from its master at this many (as a tree placed as its master keeps it): all close pines as masters put Gallows
+# Wood at 4.04 M, this at about 3.9 M, as the 2026-12-03 build with its shards
+TREE_CLOSE_TRIS = 12000
 TEX_PX = 1024
 ALBEDO_TEXEL_M = 0.02
 BAKE_MARGIN = 16            # texels the bake extends each island by (4 left the gaps to the mip levels)
+UV_PACK_PX = 4.0            # texels between packed islands
+# A cave shell's albedo map (sweep 2026-12-03: blocky patchwork on the three caves' rock): its size from its area at
+# SHELL_TEXEL_M a texel (SHELL_UV_USE of the packed map covered), at most SHELL_PX_MAX (SHELL_EXTRA_PX for the extra
+# pieces and the water), and all of a place's shell maps within SHELL_MB of the viewer's memory (RGBA with mip levels;
+# docs/walk-areas.md section 9: 255 MB in all; the sea door's eight 2048 maps were 170 MB of its 188): over it, the
+# finest map halves first. The sea door's frozen lake and far shore, which fill its arch's view, keep 2048 where the
+# budget allows (SHELL_EXTRA_BIG). MB as section 9 counts them: millions of bytes.
+SHELL_TEXEL_M, SHELL_UV_USE, SHELL_PX_MAX, SHELL_EXTRA_PX, SHELL_MB = 0.015, 0.45, 4096, 1024, 150.0
+SHELL_EXTRA_BIG = {"HM_Mere": 2048, "HM_FarShore": 2048}
+# A cave place's fog: the ink, one value for the three places and for a --no-bake run (docs/walk-areas.md section 4:
+# a cave's fog colour is meant to be the ink; the rock's navy-blue fade was the look's sky horizon, sweep 2026-12-03)
+CAVE_FOG = "#12141C"
+# A cave place's water pieces (the puddles, the engine pits) are baked like the shell, their albedo lifted to at least
+# this share of the floor's mean (drawn lit by the cave's few lamps alone they were flat black holes in the floor:
+# sweep 2026-12-03, the Tin Gallery mouth and the sinkhole landing)
+WATER_LIFT = 0.6
+LIGHT_SMOOTH_ITERS = 2      # smooth_corner_light's passes over a shell's baked light
+CAVE_WATER = ("HM_Water",)
 SHELL_NAMES = ("HM_Ground", "HM_Rock")       # a cave's shell (the name, or the name and a suffix)
 # A cave place's other pieces baked like its shell (albedo map, light in the vertices, unlit): the sea door's frozen
 # lake and far shore, which the viewer otherwise lit with the cave's few lamps alone (owner, 2026-12-01: the arch's
@@ -278,6 +342,18 @@ def rgb_to_const(m) -> None:
     m.node_tree.links.remove(b.inputs["Base Color"].links[0])
 
 
+def matte_material():
+    """A plain white matte surface (a water piece's stand-in while its light is baked)."""
+    m = bpy.data.materials.get("WW_matte")
+    if m is None:
+        m = bpy.data.materials.new("WW_matte")
+        m.use_nodes = True
+        b = principled(m)
+        b.inputs["Base Color"].default_value = (0.8, 0.8, 0.8, 1.0)
+        b.inputs["Roughness"].default_value = 1.0
+    return m
+
+
 def baked_material(name: str, img, uv: str, unlit: bool, light_attr: str | None = None):
     nm = bpy.data.materials.new(name)
     nm.use_nodes = True
@@ -327,20 +403,158 @@ def mesh_area(me) -> float:
     return sum(p.area for p in me.polygons)
 
 
-def decimated(me, target: int, sc):
+def near_stand(o, stands, r: float = 0.0) -> bool:
+    """Whether any part of `o` (its bounding box in the plan) comes within TREE_CLOSE_M of a spawn or door."""
+    M = o.matrix_world
+    xs = [(M @ Vector(c)).x for c in o.bound_box]
+    ys = [(M @ Vector(c)).y for c in o.bound_box]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    lim = (TREE_CLOSE_M + r) ** 2
+    for qx, qy in stands:
+        dx = max(x0 - qx, 0.0, qx - x1)
+        dy = max(y0 - qy, 0.0, qy - y1)
+        if dx * dx + dy * dy <= lim:
+            return True
+    return False
+
+
+def walk_export():
+    """The village exporter's meshoptimizer path (imported when first needed: definitions only at its import)."""
+    import meshy_walk_export as we  # noqa: E402
+    return we
+
+
+_BOX: dict = {}
+
+
+def mesh_box(me) -> np.ndarray:
+    if me.name not in _BOX:
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        _BOX[me.name] = np.stack([co.min(axis=0), co.max(axis=0)]) if len(co) else np.zeros((2, 3))
+    return _BOX[me.name]
+
+
+def model_meshes() -> dict:
+    """{model or master name: the meshes of every object of it}: the hidden masters (`HM_Sources`, named as the
+    model) and the placed copies (wdi_model; the near pines' welded masters, their snow skirt sunk, are placed ones)."""
+    out = defaultdict(set)
+    for ob in bpy.data.objects:
+        if ob.type != "MESH":
+            continue
+        for k in (ob.get("wdi_model"), ob.name):
+            if isinstance(k, str) and k:
+                out[k].add(ob.data)
+    return out
+
+
+def master_of(o, me, models: dict):
+    """The mesh `o`'s placed mesh `me` was decimated from: of the meshes of its model (or of the name before its
+    `@<lod>`), the one with the most triangles (more than `me`'s) that has as many material slots and the same box
+    (the same frame: the near pines' sunk snow skirt is a frame of its own); None when there is none."""
     n = tris_of(me)
-    if n <= target:
-        return me
-    tmp = bpy.data.objects.new("WW_decimate", me)
-    sc.collection.objects.link(tmp)
-    mod = tmp.modifiers.new("d", "DECIMATE")
-    mod.ratio = max(0.01, target / n)
-    mod.use_collapse_triangulate = True
-    dg = bpy.context.evaluated_depsgraph_get()
-    new = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
-    new.name = f"{me.name}@ww{target}"
-    bpy.data.objects.remove(tmp, do_unlink=True)
-    return new
+    b = mesh_box(me)
+    tol = 0.03 * float(np.ptp(b, axis=0).max()) + 0.01
+    best = None
+    for k in (o.get("wdi_model"), o.name.split("@")[0]):
+        for m in models.get(k, ()) if isinstance(k, str) and k else ():
+            if m is me or len(m.materials) != len(me.materials) or tris_of(m) <= n:
+                continue
+            if np.abs(mesh_box(m) - b).max() > tol:
+                continue
+            if best is None or tris_of(m) > tris_of(best):
+                best = m
+    return best
+
+
+def with_materials(new, mats) -> None:
+    """`new`'s slots the placed mesh's own (its grade: the bramble and russet copies)."""
+    new.materials.clear()
+    for m in mats:
+        new.materials.append(m)
+
+
+def rebake_lod(we, W: dict, name: str, target: int, free: bool, crown=None):
+    """The positions-only LOD (the master's look baked across later): the pines' needle cards with their borders free,
+    `crown` for their tips, as the master is (welded at 0.1 mm); any other piece with its borders locked on the master
+    welded shut first (`meshy_walk_export.weld_copy` at REBAKE_WELDS up to WELD_CAP of its size, as that exporter's
+    rebake path), the first that the see-through probe passes (an edge collapse before a clustered one), else the one
+    it passes best. (mesh, info)."""
+    if free:
+        return we.lod_shape(W, name, target, options=0, crown=crown, sloppy=True)
+    size = float(np.ptp(W["co"], axis=0).max())
+    cands = []
+    for d in [d for d in we.REBAKE_WELDS if d <= we.WELD_CAP * size] or [0.0]:
+        Wd = W if d == 0.0 else we.weld_copy(W, d)
+        me, info = we.lod_shape(Wd, f"{name}~{len(cands)}", target, options=we.LOCK_BORDER, sloppy=True)
+        st = we.see_through(W, me)
+        info.update(weld_m=d, see_through_pct=st["through_pct"])
+        cands.append((me, info, st["through_pct"] + 0.2 * st["miss_pct"]))
+    ok = [c for c in cands if c[1]["see_through_pct"] <= we.SEE_MAX and c[1]["tris"] <= we.LOD_SLACK * target]
+    pick = min(ok or cands, key=lambda c: ((c[1]["method"] == "sloppy") if ok else 0, c[2]))
+    for me, _i, _s in cands:
+        if me is not pick[0]:
+            bpy.data.meshes.remove(me)
+    return pick[0], pick[1]
+
+
+def simplified(src, target: int, name: str, mats, cap: int, tree: bool = False, crown=None):
+    """A copy of `src` (the master) with about `target` triangles and never more than `cap`, never by Blender's
+    collapse: the UV path (welded, UVs and maps kept, error bounded: UV_ERRS in turn; the borders locked but on the
+    pines, whose needle cards are all border); where it stalls (above 1.6 x the target, or above `cap`), the UV path at
+    its stall when that is at most `cap`, else the positions-only path (rebake_lod), marked `ww_rebake_from` (its look
+    baked across from `src` in materials()). A pine goes straight to the positions-only path. (mesh, info)."""
+    we = walk_export()
+    W = we.weld_master(src)
+    n0 = len(W["tri"])
+    if target >= 0.9 * n0 and n0 <= cap:
+        new = src.copy()
+        new.name = name
+        with_materials(new, mats)
+        return new, dict(path="whole", tris=tris_of(new))
+    pine = crown is not None
+    opts = 0 if pine else we.LOCK_BORDER
+    uv_name = src.uv_layers[0].name if len(src.uv_layers) else "UVMap"
+    me, info, stall = None, None, None
+
+    def uv(t, err):
+        m, i = we.lod_uv(W, name, t, max_err=err, options=opts)
+        if m is not None and tris_of(m) > cap:     # inside 1.6 x the target but over the cap: a stall
+            i["strict_tris"] = tris_of(m)
+            bpy.data.meshes.remove(m)
+            m = None
+        return m, i
+
+    for err in UV_ERRS:
+        me, info = uv(target, err)
+        if me is not None:
+            break
+        stall = info["strict_tris"] if stall is None else min(stall, info["strict_tris"])
+    if me is None and not tree and stall is not None and stall <= cap:
+        me, info = uv(stall, UV_ERRS[-1])
+    if me is None:
+        # the positions-only path; over the cap (the crown pass and the clustering land above the target), asked
+        # again for less, twice; a tree still over it keeps it (its placed mesh is the build's far heavier LOD)
+        t = target
+        for _ in range(3):
+            me, info = rebake_lod(we, W, name, t, free=pine, crown=crown)
+            if tris_of(me) <= cap:
+                break
+            t = max(1, int(t * cap / tris_of(me) * 0.97))
+            if _ < 2:
+                bpy.data.meshes.remove(me)
+        if tris_of(me) > cap and not tree:
+            bpy.data.meshes.remove(me)
+            return None, dict(path="stalled", stall=stall)
+        me["ww_rebake_from"] = src.name
+        me["ww_err"] = float(info.get("error_m") or 0.0)
+    if len(me.uv_layers):
+        me.uv_layers[0].name = uv_name
+    with_materials(me, mats)
+    me.name = name
+    return me, dict(path=info.get("path"), method=info.get("method"), tris=tris_of(me), error_m=info.get("error_m"),
+                    borders="free" if pine else "locked", weld_m=info.get("weld_m"), stall=stall)
 
 
 def apply_modifiers(o) -> None:
@@ -363,7 +577,12 @@ def in_view(o):
     return vl
 
 
-def smart_uv(o, layer: str) -> None:
+def smart_uv(o, layer: str, px: int = 1024, cube: bool = False) -> None:
+    """Fresh UVs on `layer` for a map of `px`: Smart UV Project (or, `cube`, a cube projection: a cave shell's rock,
+    whose Smart UV islands were a few faces each), then the islands packed again UV_PACK_PX texels apart.
+    Smart UV Project's own margin (0.004 of the square round each of 1,500 islands) left 69 % of a shell's map empty
+    and each island a few texels, which drew as a patchwork of flat blocks (sweep 2026-12-03: the Flooded Gallery's
+    vault; the village exporter's unwrap packs likewise, meshy_walk_export.Bakery.unwrap)."""
     in_view(o)
     me = o.data
     uv = me.uv_layers.get(layer) or me.uv_layers.new(name=layer)
@@ -374,7 +593,19 @@ def smart_uv(o, layer: str) -> None:
     o.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=math.radians(66.0), island_margin=0.004, area_weight=0.0, scale_to_bounds=False)
+    if cube:
+        bpy.ops.uv.cube_project(cube_size=1.0, scale_to_bounds=False)
+    else:
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66.0), island_margin=0.0, area_weight=0.0,
+                                 scale_to_bounds=False)
+    try:
+        bpy.ops.uv.select_all(action="SELECT")
+        bpy.ops.uv.pack_islands(rotate=True, scale=True, merge_overlap=False, margin_method="FRACTION",
+                                margin=UV_PACK_PX / max(64, int(px)), shape_method="AABB")
+    except (RuntimeError, TypeError) as e:   # an operator this Blender lacks: Smart UV Project's own margin
+        log(f"unwrap {o.name}: pack_islands failed ({e})")
+        bpy.ops.uv.smart_project(angle_limit=math.radians(66.0), island_margin=0.004, area_weight=0.0,
+                                 scale_to_bounds=False)
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
@@ -393,6 +624,56 @@ def planar_uv(o, layer: str, rect) -> None:
     uv.data.foreach_set("uv", np.stack([u, v], axis=1).ravel())
 
 
+def map_mb(px: int) -> float:
+    """A square RGBA map with its mip levels in the viewer's memory, in millions of bytes (section 9's MB)."""
+    return px * px * 4 * 4 / 3 / 1e6
+
+
+def shell_px_plan(objs, extra) -> dict:
+    """Each shell piece's map size (see SHELL_TEXEL_M): {name: px}."""
+    plan, area = {}, {}
+    for o in objs:
+        s = max(o.matrix_world.to_scale())
+        a = mesh_area(o.data) * s * s
+        big = [v for k, v in SHELL_EXTRA_BIG.items() if o.name.startswith(k)]
+        cap = (big[0] if big else SHELL_EXTRA_PX) if o.name.startswith(extra) else SHELL_PX_MAX
+        want = math.sqrt(max(a, 1.0) / SHELL_UV_USE) / SHELL_TEXEL_M
+        plan[o.name] = int(max(256, min(cap, 2 ** math.ceil(math.log2(want)))))
+        area[o.name] = a
+    while sum(map_mb(p) for p in plan.values()) > SHELL_MB:
+        # the finest map (the least area a texel) halves
+        k = min((k for k in plan if plan[k] > 256), key=lambda k: area[k] / plan[k] ** 2, default=None)
+        if k is None:
+            break
+        plan[k] //= 2
+    return plan
+
+
+def lift_albedo(img, floor_rgb) -> None:
+    """Texels darker than `floor_rgb`'s luminance raised to it (scaled up at most 4 x, and never below `floor_rgb`;
+    a black texel takes it). Values as `Image.pixels` holds them (a byte image's: sRGB-encoded)."""
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
+    lum_w = np.array([0.2126, 0.7152, 0.0722], np.float32)
+    f = np.asarray(floor_rgb, np.float32)
+    L0 = float(f @ lum_w)
+    lum = px[:, :3] @ lum_w
+    dark = lum < L0
+    k = np.where(lum[dark] > 1e-4, L0 / np.maximum(lum[dark], 1e-4), 0.0)[:, None]
+    mixed = np.where(k > 0.0, px[dark, :3] * np.minimum(k, 4.0), f[None, :])
+    px[dark, :3] = np.maximum(mixed, f[None, :])
+    img.pixels.foreach_set(px.ravel())
+
+
+def image_mean(img) -> list:
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(px)
+    return [float(v) for v in px.reshape(-1, 4)[:, :3].mean(axis=0)]
+
+
 def fill_unbaked(img) -> float:
     """The texels no island covers (left black by the bake's clear) set to the mean of the baked ones; returns their
     share. Black between the islands bled into them in the viewer's smaller mip levels, so far rock drew as black
@@ -409,13 +690,17 @@ def fill_unbaked(img) -> float:
     return share
 
 
-def bake_object(o, img, uv: str, mats, light: bool, samples: int) -> float:
+def bake_object(o, img, uv: str, mats, light: bool, samples: int, source=None, extrusion: float = 0.0,
+                post=None) -> float:
     """Cycles: bake `mats` of `o` into `img` on its UV set `uv`: the albedo, or with `light` the diffuse light
-    (direct, indirect, colour)."""
+    (direct, indirect, colour). With `source` (an object), selected to active: rays from `o`'s faces, pushed out by
+    `extrusion`, cast back onto `source` (a simplified tree's look taken from its master). `post(img)` runs on the
+    pixels before the image is packed."""
     t = time.time()
     sc = bpy.context.scene
     sc.cycles.samples = samples if light else 4
-    log(f"bake {'light' if light else 'albedo'} {o.name}: {img.size[0]} px, {len(o.data.polygons)} faces, {len(mats)} materials")
+    log(f"bake {'light' if light else 'albedo'} {o.name}: {img.size[0]} px, {len(o.data.polygons)} faces, "
+        f"{len(mats)} materials" + (f", from {source.data.name}" if source is not None else ""))
     for m in mats:
         nt = m.node_tree
         node = nt.nodes.get("WW_target") or nt.nodes.new("ShaderNodeTexImage")
@@ -426,11 +711,19 @@ def bake_object(o, img, uv: str, mats, light: bool, samples: int) -> float:
     vl = in_view(o)
     for ob in vl.objects:
         ob.select_set(False)
+    kw = {}
+    if source is not None:
+        in_view(source)
+        source.select_set(True)
+        kw = dict(use_selected_to_active=True, cage_extrusion=float(extrusion), max_ray_distance=4.0 * float(extrusion))
     vl.objects.active = o
     o.select_set(True)
     bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT", "COLOR"} if light else {"COLOR"},
-                        margin=BAKE_MARGIN, margin_type="EXTEND", uv_layer=uv, use_clear=True, target="IMAGE_TEXTURES")
+                        margin=BAKE_MARGIN, margin_type="EXTEND", uv_layer=uv, use_clear=True, target="IMAGE_TEXTURES",
+                        **kw)
     fill_unbaked(img)
+    if post is not None:
+        post(img)
     img.pack()
     return time.time() - t
 
@@ -455,6 +748,38 @@ def bake_vertex_light(o, mats, samples: int) -> float:
     return time.time() - t
 
 
+def smooth_corner_light(o, iters: int = LIGHT_SMOOTH_ITERS) -> None:
+    """`o`'s WalkLight (one Cycles sample set a face corner) made one value a vertex, the mean of its corners, then
+    smoothed `iters` times with its neighbours (half its own, half theirs). Each corner was baked on its own, so the
+    48-sample noise differed corner to corner and every face of the rock drew a shade of its own: the mosaic of square
+    patches over the caves' vaults (sweep 2026-12-03; the albedo alone is smooth)."""
+    me = o.data
+    attr = me.color_attributes["WalkLight"]
+    nl, nv = len(me.loops), len(me.vertices)
+    if not nl or not nv:
+        return
+    c = np.empty(nl * 4, np.float32)
+    attr.data.foreach_get("color", c)
+    c = c.reshape(-1, 4).astype(np.float64)
+    lv = np.empty(nl, np.int64)
+    me.loops.foreach_get("vertex_index", lv)
+    acc = np.zeros((nv, 4))
+    np.add.at(acc, lv, c)
+    cnt = np.bincount(lv, minlength=nv).astype(np.float64)
+    v = acc / np.maximum(cnt, 1.0)[:, None]
+    ev = np.empty(len(me.edges) * 2, np.int64)
+    me.edges.foreach_get("vertices", ev)
+    ev = ev.reshape(-1, 2)
+    deg = np.bincount(ev.ravel(), minlength=nv).astype(np.float64)
+    for _ in range(iters):
+        nb = np.zeros_like(v)
+        np.add.at(nb, ev[:, 0], v[ev[:, 1]])
+        np.add.at(nb, ev[:, 1], v[ev[:, 0]])
+        has = deg > 0
+        v[has] = 0.5 * v[has] + 0.5 * nb[has] / deg[has, None]
+    attr.data.foreach_set("color", v[lv].astype(np.float32).ravel())
+
+
 def q_moon_on(look: dict) -> bool:
     return bool(look.get("moon", {}).get("on", True))
 
@@ -475,6 +800,100 @@ def add_fill(o, fill: float) -> tuple[float, float]:
     attr.data.foreach_set("color", c.ravel())
     dark1 = float(((c[:, :3] @ lum) < 1.0 / 255.0).mean()) if n else 0.0
     return dark0, dark1
+
+
+def view_bvh(objs, centres, r: float = 8.0):
+    """A BVH of what is drawn within `r` (in the plan) of `centres`, the plants' alpha cards left out (the walker sees
+    through them), in world space; None when nothing is there."""
+    verts, tris, off = [], [], 0
+    for o in objs:
+        mats = [m for m in o.data.materials if m is not None]
+        if mats and all(m.name.startswith("WF_") for m in mats):
+            continue
+        M = o.matrix_world
+        bb = [M @ Vector(c) for c in o.bound_box]
+        xa, xb = min(v.x for v in bb), max(v.x for v in bb)
+        ya, yb = min(v.y for v in bb), max(v.y for v in bb)
+        if not any(max(xa - cx, 0.0, cx - xb) ** 2 + max(ya - cy, 0.0, cy - yb) ** 2 <= r * r for cx, cy in centres):
+            continue
+        me = o.data
+        me.calc_loop_triangles()
+        if not len(me.loop_triangles):
+            continue
+        co = np.empty(len(me.vertices) * 3)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3) @ np.array(M.to_3x3()).T + np.array(M.translation)
+        t = np.empty(len(me.loop_triangles) * 3, np.int64)
+        me.loop_triangles.foreach_get("vertices", t)
+        verts.append(co)
+        tris.append(t.reshape(-1, 3) + off)
+        off += len(co)
+    if not verts:
+        return None
+    return BVHTree.FromPolygons(np.concatenate(verts).tolist(), np.concatenate(tris).tolist(), all_triangles=True)
+
+
+def clearance(bvh, x: float, y: float, z: float, far: float = 3.0, n: int = 32) -> float:
+    """The nearest drawn surface round (x, y) at eye and chest height over the floor z (metres, `far` at most)."""
+    best = far
+    if bvh is None:
+        return best
+    for h in (CHEST_M, EYE_M):
+        o = Vector((x, y, z + h))
+        for k in range(n):
+            a = 2.0 * math.pi * k / n
+            hit = bvh.ray_cast(o, Vector((math.cos(a), math.sin(a), 0.0)), far)
+            if hit[0] is not None:
+                best = min(best, hit[3])
+    return best
+
+
+def inside_drawn(bvh, x: float, y: float, z: float) -> bool:
+    """(x, y) at chest or eye height over the floor z is inside something drawn: the first surface straight above is
+    seen from its back (its normal points up, away from the point), as from inside a boulder or a wall."""
+    if bvh is None:
+        return False
+    for h in (CHEST_M, EYE_M):
+        hit = bvh.ray_cast(Vector((x, y, z + h)), Vector((0.0, 0.0, 1.0)), 50.0)
+        if hit[0] is not None and hit[1].z > 0.0:
+            return True
+    return False
+
+
+def in_sight(bvh, a: tuple, b: tuple) -> bool:
+    """Nothing drawn between the points a and b ((x, y, floor z) each) at chest and eye height."""
+    if bvh is None:
+        return True
+    for h in (CHEST_M, EYE_M):
+        p, q = Vector((a[0], a[1], a[2] + h)), Vector((b[0], b[1], b[2] + h))
+        d = q - p
+        if d.length > 1e-6 and bvh.ray_cast(p, d.normalized(), d.length)[0] is not None:
+            return False
+    return True
+
+
+def view_run(bvh, x: float, y: float, z: float, facing: str, far: float = 50.0) -> float:
+    """Metres clear at eye height along `facing` (the least of three rays, 10 degrees either side and straight)."""
+    if bvh is None:
+        return far
+    best = far
+    for da in (-10.0, 0.0, 10.0):
+        a = math.radians(FACING[facing] + da)
+        hit = bvh.ray_cast(Vector((x, y, z + EYE_M)), Vector((math.cos(a), math.sin(a), 0.0)), far)
+        if hit[0] is not None:
+            best = min(best, hit[3])
+    return best
+
+
+def spawn_facing(bvh, x: float, y: float, z: float, facing: str) -> tuple:
+    """The facing a spawn arrives with, and the clear run along it (rooms commit 267f2d61's rule)."""
+    facing = facing if facing in FACING else "n"
+    runs = {f: view_run(bvh, x, y, z, f) for f in FACING_TURN[facing]}
+    for f in FACING_TURN[facing]:
+        if runs[f] >= SPAWN_VIEW_M:
+            return f, runs[f]
+    f = max(FACING_TURN[facing], key=lambda k: runs[k])
+    return f, runs[f]
 
 
 # ================================================================ the run
@@ -555,7 +974,6 @@ class Wild:
 
     # ------------------------------------------------------------ 3. geometry
     def geometry(self):
-        sc = self.sc
         x0, y0, x1, y1 = self.rect
         forest = bpy.data.collections.get("HM_Forest")
         forest_objs = set(forest.all_objects) if forest else set()
@@ -574,6 +992,41 @@ class Wild:
         # where the walker stands: the scene's spawns and its doors (tile centres, as nodes() places them)
         stands = [tile_centre(self.W, self.H, q["x"], q["y"]) for q in self.game["spawns"] + self.game["portals"]]
         n_close = 0
+        cache = {}       # (source mesh, target, slots) -> the mesh every such group shares
+        lods = []        # the report's row of each new mesh
+        paths = defaultdict(int)
+
+        def lod(o0, me, master, target, tree, group=(), cap=None):
+            """The mesh for the instances of `me` at `target` triangles and at most `cap` (None: the whole master, as
+            the close caps allow, for the instances `group`), from the master."""
+            src = master or me
+            mats = list(me.materials)
+            want = tris_of(src) if target is None else target
+            if str(o0.get("wdi_part", "")).startswith("meshy:") or tree:
+                top = MASTER_CLOSE_MAX
+            else:
+                size = max((max(o.dimensions) for o in group), default=0.0)
+                top = min(SCAN_CLOSE_MAX, max(1000, int(SCAN_CLOSE_PER_M * size)))
+            if target is None and tris_of(src) > top:
+                want = max(tris_of(me), top)
+            cap = want if cap is None else cap
+            key = (src.name, want, cap, tuple(m.name if m else "" for m in mats))
+            if key in cache:
+                return cache[key]
+            if src is me and want >= tris_of(me):
+                cache[key] = me
+                return me
+            crown = walk_export().PINE_CROWN if tree and o0.get("wdi_model") in PINE_MODELS else None
+            new, info = simplified(src, want, f"{src.name}@ww{want}", mats, cap, tree=tree, crown=crown)
+            if new is None:     # nothing at most the cap: the placed mesh as the build made it
+                new = me
+            paths[info["path"]] += 1
+            lods.append(dict(mesh=new.name, source=src.name, placed=me.name, master=master is not None, target=want,
+                             **info))
+            cache[key] = new
+            return new
+
+        models = model_meshes()
         for mname, users in by_mesh.items():
             me = users[0].data
             n = tris_of(me)
@@ -582,31 +1035,46 @@ class Wild:
             if o0.name.startswith(SHELL_NAMES) or o0.name.startswith(FLOOR_NAMES) or o0.name.startswith(FLOOR_PREFIX):
                 after += n * len(users)
                 continue
+            master = master_of(o0, me, models)
             if o0 in forest_objs:
                 close, near, far = [], [], []
                 for o in users:
                     p = o.matrix_world.translation
                     inside = x0 - TREE_FAR_M <= p.x <= x1 + TREE_FAR_M and y0 - TREE_FAR_M <= p.y <= y1 + TREE_FAR_M
-                    if any((p.x - qx) ** 2 + (p.y - qy) ** 2 <= TREE_CLOSE_M ** 2 for qx, qy in stands):
+                    if near_stand(o, stands, TREE_CLOSE_TREES_M - TREE_CLOSE_M):
                         close.append(o)
                     else:
                         (near if inside else far).append(o)
-                after += n * len(close)
                 n_close += len(close)
-                for group, cap in ((near, TREE_TRIS), (far, TREE_FAR_TRIS)):
+                tree = o0.get("wdi_model") in TREE_MODELS
+                close_t = max(n, TREE_CLOSE_TRIS)
+                for group, target, cap in ((close, close_t, close_t), (near, min(TREE_TRIS, n), TREE_TRIS),
+                                           (far, min(TREE_FAR_TRIS, n), TREE_FAR_TRIS)):
                     if group:
-                        new = decimated(me, cap, sc)
+                        # the grass, ferns and roots by the walker: the placed mesh (their masters put the forests
+                        # over budget, and the build's LOD of them never sharded)
+                        new = me if group is close and not tree else lod(o0, me, master, target, tree=tree,
+                                                                        group=group, cap=cap)
                         for o in group:
                             o.data = new
                         after += tris_of(new) * len(group)
                 continue
             cap = (MODEL_TRIS if n > 30000 else MODEL_SMALL_TRIS) if o0.get("wdi_model") else OTHER_TRIS
-            new = decimated(me, cap, sc)
-            for o in users:
-                o.data = new
-            after += tris_of(new) * len(users)
+            # a piece the walker stands beside keeps its master: the collapse decimate broke the Tin Mine, the
+            # scanned rocks and the pickaxe into shards at arm's length (owner, 2026-12-03)
+            close = [o for o in users if near_stand(o, stands)]
+            rest = [o for o in users if o not in close]
+            n_close += len(close)
+            for group, target in ((close, None), (rest, min(cap, n))):
+                if group:
+                    new = lod(o0, me, master, target, tree=False, group=group, cap=None if target is None else cap)
+                    for o in group:
+                        o.data = new
+                    after += tris_of(new) * len(group)
         self.rep["triangles_before"], self.rep["triangles_after"] = before, after
-        self.rep["trees_close"] = dict(count=n_close, radius_m=TREE_CLOSE_M)
+        self.rep["kept_master_close"] = dict(count=n_close, radius_m=TREE_CLOSE_M, trees_radius_m=TREE_CLOSE_TREES_M)
+        self.rep["trees_close"] = self.rep["kept_master_close"]     # the old key, kept for readers of older reports
+        self.rep["simplified"] = dict(paths=dict(paths), meshes=lods)
         heavy = defaultdict(lambda: [0, 0])
         for o in self.objs:
             h = heavy[o.data.name]
@@ -630,30 +1098,46 @@ class Wild:
         n_bakes, bake_s, light_s = 0, 0.0, 0.0
         if self.cave and not self.a.no_bake:
             # the shell's light first, while every material still is the build's own
-            shell = SHELL_NAMES + SHELL_EXTRA.get(self.scene_id, ())
+            extra = SHELL_EXTRA.get(self.scene_id, ()) + CAVE_WATER
+            shell = SHELL_NAMES + extra
             fill = WALK_FILL.get(self.scene_id, 0.0)
             fills = {}
-            for o in self.objs:
-                if not o.name.startswith(shell):
-                    continue
+            # the floor first (the water's albedo is lifted towards its mean), the water last
+            pieces = sorted((o for o in self.objs if o.name.startswith(shell)),
+                            key=lambda o: (not o.name.startswith("HM_Ground"), o.name.startswith(CAVE_WATER), o.name))
+            plan = shell_px_plan(pieces, extra)     # by area (--shell-px is the forests' ground only)
+            self.rep["shell_maps"] = dict(px=plan, mb=round(sum(map_mb(p) for p in plan.values()), 1))
+            floor_rgb, means = None, {}
+            for o in pieces:
                 if o.data.users > 1:
                     o.data = o.data.copy()
                 me = o.data
-                px = self.a.shell_px
+                px = plan[o.name]
                 img = bpy.data.images.new(f"WL_{o.name}", px, px, alpha=False)
-                if o.name.startswith("HM_Ground"):
-                    planar_uv(o, "WalkBake", self.rect)
-                else:
-                    smart_uv(o, "WalkBake")
+                # a cube projection packed (the ground too: its top-down map streaked the walls it rises into)
+                smart_uv(o, "WalkBake", px, cube=True)
                 mats = [s.material for s in o.material_slots if s.material]
                 # the albedo on the map, the light in the vertices (the viewer's lantern lights the albedo and adds
                 # to the baked light: apps/walk lantern.ts)
-                bake_s += bake_object(o, img, "WalkBake", mats, False, 4)
+                water = o.name.startswith(CAVE_WATER)
+                lift = None
+                if water and floor_rgb is not None:
+                    lift = (lambda im, f=[WATER_LIFT * c for c in floor_rgb]: lift_albedo(im, f))
+                bake_s += bake_object(o, img, "WalkBake", mats, False, 4, post=lift)
+                means[o.name] = image_mean(img)
+                if o.name.startswith("HM_Ground") and floor_rgb is None:
+                    floor_rgb = means[o.name]
+                if water:
+                    # the light a matte surface there would take: the water's own shader has no diffuse part, so its
+                    # diffuse light baked to 0 and the puddles stayed black under the fill
+                    me.materials.clear()
+                    me.materials.append(matte_material())
                 light_s += bake_vertex_light(o, mats, self.a.bake_samples)
+                smooth_corner_light(o)
                 if fill > 0.0:
                     d0, d1 = add_fill(o, fill)
                     fills[o.name] = dict(dark_before=round(d0, 4), dark_after=round(d1, 4))
-                nm =baked_material(f"WL_{o.name}", img, "WalkBake", unlit=True, light_attr="WalkLight")
+                nm = baked_material(f"WL_{o.name}", img, "WalkBake", unlit=True, light_attr="WalkLight")
                 me.materials.clear()
                 me.materials.append(nm)
                 for uvl in [u.name for u in me.uv_layers if u.name != "WalkBake"]:
@@ -663,17 +1147,22 @@ class Wild:
                 log(f"shell light bake {o.name}: {px} px, {light_s:.0f}s so far")
             self.rep["fill"] = dict(luminance=fill, tint=list(FILL_TINT), objects=fills,
                                     moon_in_bake=self.scene_id in MOON_BAKE and q_moon_on(self.look))
+        n_rebaked = 0
         for mname, users in by_mesh.items():
             o = users[0]
             if o.get("wdi_shell_baked"):
                 continue
             me = o.data
             need = []
+            rebake = me.get("ww_rebake_from")   # a positions-only LOD (simplified()): every map baked from its master
+            orig = list(me.materials)
             for i, m in enumerate(me.materials):
                 k = kinds.get(m.name) if m else "const"
                 if m is not None and k is None:
                     k = kinds[m.name] = classify(m)
-                if k == "rgb":
+                if rebake and k in ("img", "foliage", "bake"):
+                    need.append(i)
+                elif k == "rgb":
                     rgb_to_const(m)
                     kinds[m.name] = "const"
                 elif k == "foliage":
@@ -694,21 +1183,32 @@ class Wild:
                     u.data = me
             ground = o.name.startswith("HM_Ground")
             if ground:
-                px = self.a.shell_px
+                px = self.a.shell_px or 2048
                 planar_uv(o, "WalkBake", self.rect)
             else:
                 area = sum(p.area for p in me.polygons if p.material_index in need) * max(o.matrix_world.to_scale()) ** 2
                 px = int(2 ** math.ceil(math.log2(max(64.0, math.sqrt(max(area, 1e-4)) / ALBEDO_TEXEL_M))))
                 px = max(64, min(TEX_PX if len(me.polygons) >= 1000 else 256, px))   # a far LOD: 256 at most
                 first = me.uv_layers[0].name if len(me.uv_layers) else None
-                smart_uv(o, "WalkBake")
+                smart_uv(o, "WalkBake", px)
                 if first:
                     me.uv_layers[first].active_render = True
             img = bpy.data.images.new(f"WA_{me.name}", px, px, alpha=False)
             # every material of the object takes the target (Cycles wants one in each); only `need` is replaced
             mats = list({m.name: m for m in me.materials if m is not None}.values())
+            src = None
+            if rebake:   # the master, with this mesh's own materials, where this instance stands
+                sme = bpy.data.meshes[rebake].copy()
+                with_materials(sme, orig)
+                src = bpy.data.objects.new("WW_bake_source", sme)
+                src.matrix_world = o.matrix_world.copy()
+                self.sc.collection.objects.link(src)
+                smooth = np.empty(len(me.polygons), bool)
+                me.polygons.foreach_get("use_smooth", smooth)
+                me.shade_flat()   # rays along the face normals (as the village's rebake: thin parts' normals cancel)
             try:
-                bake_s += bake_object(o, img, "WalkBake", mats, False, 4)
+                ext = min(0.6, max(0.03, 1.5 * float(me.get("ww_err", 0.0)) * max(o.matrix_world.to_scale())))
+                bake_s += bake_object(o, img, "WalkBake", mats, False, 4, source=src, extrusion=ext)
             except RuntimeError as e:   # written down, and the faces take the grey stand-in
                 self.rep.setdefault("bake_failed", []).append(f"{o.name}: {e}")
                 log("BAKE FAILED", o.name, e)
@@ -716,6 +1216,12 @@ class Wild:
                 for i in need:
                     me.materials[i] = grey
                 continue
+            finally:
+                if src is not None:
+                    bpy.data.objects.remove(src, do_unlink=True)
+                    bpy.data.meshes.remove(sme)
+                    me.polygons.foreach_set("use_smooth", smooth)
+            n_rebaked += 1 if src is not None else 0
             nm = baked_material(f"WA_{me.name}", img, "WalkBake", unlit=False)
             for i in need:
                 me.materials[i] = nm
@@ -730,7 +1236,8 @@ class Wild:
                 f = TEX_PX / max(w, h)
                 img.scale(max(1, int(w * f)), max(1, int(h * f)))
                 scaled += 1
-        self.rep["bakes"] = dict(count=n_bakes, albedo_s=round(bake_s, 1), light_s=round(light_s, 1), maps_scaled=scaled)
+        self.rep["bakes"] = dict(count=n_bakes, albedo_s=round(bake_s, 1), light_s=round(light_s, 1),
+                                 maps_scaled=scaled, rebaked_from_master=n_rebaked)
         self.rep["material_kinds"] = dict(sorted({k: sum(1 for v in kinds.values() if v == k) for k in set(kinds.values())}.items()))
         log(f"materials: {self.rep['material_kinds']}, {n_bakes} bakes ({bake_s:.0f}s albedo, {light_s:.0f}s light), {scaled} maps scaled")
 
@@ -852,15 +1359,25 @@ class Wild:
         self.sc.collection.objects.link(co)
         co["wdi_collision"] = True
         self.coll = co
+        self.coll_bvh = BVHTree.FromPolygons(verts, faces, all_triangles=True)
         self.rep["collision"] = dict(triangles=len(faces), ground_triangles=ground_tris, blocks=blocks, floor_misses=miss,
                                      ground_z=[round(lo, 3), round(hi, 3)])
         log("collision", self.rep["collision"])
 
     def floor_at(self, x, y) -> float:
+        """The collision floor's height at its grid node nearest (x, y)."""
         x0, y0, nx, ny = self.grid
         i = min(nx, max(0, int(round((x - x0) / GRID_M))))
         j = min(ny, max(0, int(round((y - y0) / GRID_M))))
         return float(self.hz[j, i])
+
+    def surface_at(self, x, y) -> float:
+        """The collision mesh's height under (x, y): a ray down from 1.5 m over the nearest grid node, as walk_index's
+        stand_on_ground looks (the floor runs straight between the nodes, so a point off a node is not at its height);
+        the node's height when the ray misses."""
+        z = self.floor_at(x, y)
+        hit = self.coll_bvh.ray_cast(Vector((x, y, z + 1.5)), Vector((0.0, 0.0, -1.0)), 10.0)
+        return float(hit[0].z) if hit[0] is not None else z
 
     # ------------------------------------------------------------ 7. the Area, spawns, portals
     def nodes(self):
@@ -874,7 +1391,7 @@ class Wild:
         root["wdi_name"] = self.game["name"]
         root["wdi_walk_region"] = [float(v) for v in self.rect]
         root["wdi_exposure"] = 2.0 ** float(q["color"]["exposure"])
-        root["fog_color"] = [round(float(v), 4) for v in q["sky"]["horizon"][:3]]
+        root["fog_color"] = CAVE_FOG if self.cave else [round(float(v), 4) for v in q["sky"]["horizon"][:3]]
         root["fog_density"] = float(q["fog"]["density"])
         if self.cave:
             root["wdi_indoor"] = True
@@ -884,25 +1401,40 @@ class Wild:
         self.root = root
         W, H = self.W, self.H
         spawns, portals = [], []
+        doors = [tile_centre(W, H, p["x"], p["y"]) for p in self.game["portals"] if p.get("to") and p.get("toSpawn")]
+        centres = [tile_centre(W, H, s["x"], s["y"]) for s in self.game["spawns"]]
+        bvh = view_bvh(self.objs, centres)
         for s in self.game["spawns"]:
             x, y = tile_centre(W, H, s["x"], s["y"])
-            z = self.floor_at(x, y) + SPAWN_LIFT
+            x, y, room0, room = self.spawn_place(bvh, x, y, doors)
+            z = self.surface_at(x, y) + SPAWN_LIFT
             e = bpy.data.objects.new(f"Spawn_{self.scene_id}_{s['id']}", None)
             sc.collection.objects.link(e)
-            theta = FACING[s["facing"]]
+            scene_facing = s.get("facing", "n")
+            facing, run = spawn_facing(bvh, x, y, z, scene_facing)
+            theta = FACING[facing]
             e.location = (x, y, z)
             e.rotation_euler = (0.0, 0.0, math.radians(theta - 90.0))   # local +Y (glTF -Z) along the facing
             e["wdi_spawn"] = SPAWN_WORDS.get((self.scene_id, s["id"]), s["id"].replace("_", " ").capitalize())
             e["wdi_district"] = self.game["name"]
-            e["wdi_facing"] = s["facing"]
+            e["wdi_facing"] = facing
             e["wdi_facing_deg"] = theta
+            row = dict(id=e.name[6:], xy=[round(x, 3), round(y, 3)], z=round(z, 3), facing=facing,
+                       clear_ahead_m=round(run, 2), room_m=round(room, 2))
+            if facing != scene_facing:     # only a turned spawn gets the extra
+                e["wdi_facing_scene"] = scene_facing
+                row["facing_scene"] = scene_facing
+            cx, cy = tile_centre(W, H, s["x"], s["y"])
+            if (x, y) != (cx, cy):
+                e["wdi_nudged_m"] = round(math.hypot(x - cx, y - cy), 3)
+                row.update(nudged_from=[round(cx, 3), round(cy, 3)], room_before_m=round(room0, 2))
             e.parent = root
-            spawns.append(dict(id=e.name[6:], xy=[round(x, 3), round(y, 3)], z=round(z, 3)))
+            spawns.append(row)
         for p in self.game["portals"]:
             if not p.get("to") or not p.get("toSpawn"):
                 continue
             x, y = tile_centre(W, H, p["x"], p["y"])
-            z = self.floor_at(x, y) + 0.02
+            z = self.surface_at(x, y) + 0.02
             e = bpy.data.objects.new(f"Portal_{p['id']}", None)
             sc.collection.objects.link(e)
             e.location = (x, y, z)
@@ -916,6 +1448,39 @@ class Wild:
             portals.append(dict(id=p["id"], to=p["to"], toSpawn=p["toSpawn"], xy=[round(x, 3), round(y, 3)]))
         self.rep["spawns"], self.rep["portals"] = spawns, portals
         log(f"{len(spawns)} spawns, {len(portals)} portals")
+
+    def spawn_place(self, bvh, x: float, y: float, doors) -> tuple:
+        """(x, y, room before, room after): the tile centre, or the most clear point within SPAWN_NUDGE_M of it when
+        something drawn stands within SPAWN_ROOM_M (see SPAWN_ROOM_M); never a point inside something drawn, or with
+        something drawn between it and the tile centre."""
+        z0 = self.surface_at(x, y)
+        room0 = clearance(bvh, x, y, z0)
+        if room0 >= SPAWN_ROOM_M:
+            return x, y, room0, room0
+        door0 = min((math.hypot(x - dx, y - dy) for dx, dy in doors), default=math.inf)
+        in0 = inside_drawn(bvh, x, y, z0)
+        steps = np.linspace(-SPAWN_NUDGE_M, SPAWN_NUDGE_M, 7)
+        best = (room0, 0.0, x, y)
+        for ox in steps:
+            for oy in steps:
+                if ox == 0.0 and oy == 0.0:
+                    continue
+                px, py = x + float(ox), y + float(oy)
+                z = self.surface_at(px, py)
+                if abs(z - z0) > SPAWN_STEP_M:
+                    continue
+                if (inside_drawn(bvh, px, py, z) and not in0) or not in_sight(bvh, (x, y, z0), (px, py, z)):
+                    continue
+                door = min((math.hypot(px - dx, py - dy) for dx, dy in doors), default=math.inf)
+                if door < min(SPAWN_PORTAL_M, door0):
+                    continue
+                room = clearance(bvh, px, py, z)
+                off = math.hypot(ox, oy)
+                if room > best[0] + 1e-6 or (abs(room - best[0]) <= 1e-6 and off < best[1]):
+                    best = (room, off, px, py)
+        if best[0] < room0 + 0.25:     # no real gain: the tile centre stays
+            return x, y, room0, room0
+        return best[2], best[3], room0, best[0]
 
     # ------------------------------------------------------------ the hierarchy and the file
     def hierarchy(self):
@@ -1030,7 +1595,9 @@ def main() -> None:
     p.add_argument("--out", required=True)
     p.add_argument("--report", default=None, help="default: <out> with _report.json")
     p.add_argument("--bake-samples", type=int, default=48, help="Cycles samples of a cave shell's light bake")
-    p.add_argument("--shell-px", type=int, default=2048, help="the ground's map, and a cave shell's light map")
+    p.add_argument("--shell-px", type=int, default=None,
+                   help="the forests' ground map (default 2048); not used in a cave place, whose shell maps are "
+                        "sized by area (SHELL_PX_MAX at most, SHELL_MB in all)")
     p.add_argument("--no-bake", action="store_true", help="smoke run: no Cycles bakes (grey where a bake would go)")
     p.add_argument("--no-decode", action="store_true", help="do not write <file>.collision.f32")
     a = p.parse_args(argv)
