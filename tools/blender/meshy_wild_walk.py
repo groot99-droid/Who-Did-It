@@ -68,6 +68,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -114,9 +115,19 @@ SPAWN_LIFT = 0.05
 # door's portal than SPAWN_PORTAL_M) to where it is most clear. Then the scene's facing is kept when the eye-height view
 # along it runs SPAWN_VIEW_M clear, else the first of its opposite and the two sides that does, else the longest.
 EYE_M, CHEST_M = 1.6, 1.0
-SPAWN_ROOM_M, SPAWN_NUDGE_M, SPAWN_STEP_M, SPAWN_PORTAL_M, SPAWN_VIEW_M = 1.5, 0.6, 0.35, 1.2, 2.0
+# (round 3, sweep 2026-12-04: a trunk point-blank at the Fenwood's wood_side, turned west; the sea passage's boarded
+# door filling the view turned round: SPAWN_ROOM_M 2.0, was 1.5, and the nudge to 0.7 m, was 0.6, within the tile)
+SPAWN_ROOM_M, SPAWN_NUDGE_M, SPAWN_STEP_M, SPAWN_PORTAL_M, SPAWN_VIEW_M = 2.0, 0.7, 0.35, 1.2, 2.0
+# A spawn whose tile centre is within SPAWN_PROMPT_M of a door's portal stays within it when nudged: the walker shows
+# the door's "E - enter" prompt within 2 m (apps/walk portals.ts, PortalTrigger useRadius), and the 0.7 m nudge put the
+# Tin Gallery mouth's two passage spawns 2.2 m from their doors, without the prompt (round 3b, sweep 2026-12-04)
+SPAWN_PROMPT_M = 1.9
 FACING_TURN = {"n": "nsew", "s": "snew", "e": "ewns", "w": "wens"}   # the scene's own, its opposite, then the sides
 MAX_LIGHTS = 24
+# A forest's teal light (round 3, sweep 2026-12-04: the teal glow on the snow by the Fenwood's drowned adit; the moss
+# glows are teal for the stills' mist): red under TEAL_LIGHT[0] of the lesser of green and blue. Its colour becomes
+# TEAL_LIGHT[2] of its own and the rest a cool white of the same luminance, its power TEAL_LIGHT[3] of what it was.
+TEAL_LIGHT = (0.6, (0.85, 0.92, 1.0), 0.3, 0.5)
 TREE_TRIS, TREE_FAR_TRIS, TREE_FAR_M = 2500, 600, 6.0
 TREE_CLOSE_M = 12.0          # a piece this near a spawn or a door is drawn from its master (MASTER_CLOSE_MAX and
                              # the caps below): Blender's collapse cut pieces into shards at walking distance (12-03)
@@ -147,6 +158,22 @@ TREE_MODELS = PINE_MODELS + ("dead_tree",)   # the forest's trees (its grass, fe
 # path from its master at this many (as a tree placed as its master keeps it): all close pines as masters put Gallows
 # Wood at 4.04 M, this at about 3.9 M, as the 2026-12-03 build with its shards
 TREE_CLOSE_TRIS = 12000
+# The pines (round 3, sweep 2026-12-04: the canopies grey triangle shards in both forests, on the 12,000-triangle UV
+# LOD by the spawns and the 2,500 and 600 re-baked ones beyond; the village's fix 14 in meshy_walk_export.py came to
+# the same): a pine within TREE_CLOSE_TREES_M of a spawn or a door is its whole master on its own Meshy UVs and map;
+# every other pine is a crossed-card impostor rendered from that master (pine_impostor: IMPOSTOR_VIEWS vertical cards
+# through the trunk, each two-sided, the master rendered square and orthographic along each card's normal in Cycles
+# under an even grey sky of IMPOSTOR_SKY, IMPOSTOR_PX a view, alpha mask; the cards' normals lean up by IMPOSTOR_UP),
+# two triangles a card side. (The first try, a white sky and the normals leaning 0.75 up, drew the far pines pale grey
+# ghosts beside the dark near ones: the moon lit every card as a crown's top.)
+PINE_IMPOSTOR = True
+IMPOSTOR_VIEWS, IMPOSTOR_PX, IMPOSTOR_SAMPLES, IMPOSTOR_UP, IMPOSTOR_SKY = 3, 512, 16, 0.25, 0.55
+# Each card's corner normals lean IMPOSTOR_ROUND of the way out to the corner's side of the trunk (round 3b, sweep
+# 2026-12-04: with one normal a card, a card that faced the moon drew as a pale grey strip down the tree, with a
+# straight edge at the trunk, beside its dark crossed cards: the Fenwood's adit_side, x 520 / 625 / 720). This dims the
+# strips but does not remove them. Tried and reverted: normals without the card's facing (out and up only) removed
+# the strips but drew every pine flat pale grey, also with the cards rendered under half the sky.
+IMPOSTOR_ROUND = 0.6
 TEX_PX = 1024
 ALBEDO_TEXEL_M = 0.02
 BAKE_MARGIN = 16            # texels the bake extends each island by (4 left the gaps to the mip levels)
@@ -171,8 +198,9 @@ SHELL_EXTRA_BIG = {"HM_Mere": 2048, "HM_FarShore": 2048}
 CAVE_FOG = "#12141C"
 # A cave place's water pieces (the puddles, the engine pits) are baked like the shell, their albedo lifted to at least
 # this share of the floor's mean (drawn lit by the cave's few lamps alone they were flat black holes in the floor:
-# sweep 2026-12-03, the Tin Gallery mouth and the sinkhole landing)
-WATER_LIFT = 0.6
+# sweep 2026-12-03, the Tin Gallery mouth and the sinkhole landing; at 0.6 still the black octagon at the mouth, west,
+# round 3)
+WATER_LIFT = 0.8
 LIGHT_SMOOTH_ITERS = 2      # smooth_corner_light's passes over a shell's baked light
 CAVE_WATER = ("HM_Water",)
 # ... and a cave place's pools (cave_entry's and cave_gallery's `HM_Mere`, a clear water shader with no diffuse part:
@@ -180,9 +208,59 @@ CAVE_WATER = ("HM_Water",)
 # the place's SHELL_EXTRA does not already take it (the sea door's frozen lake)
 CAVE_POOLS = ("HM_Mere",)
 SHELL_NAMES = ("HM_Ground", "HM_Rock")       # a cave's shell (the name, or the name and a suffix)
+# The shell's look in the walker (round 3, sweep 2026-12-04: flat brown card panels with hard edges on the Flooded
+# Gallery's walls, a beige cut-out, a harsher tile patchwork, the red-brown band in the Tin Gallery mouth). The viewer's
+# lantern samples every unlit map it patches stochastically (apps/walk lantern.ts, wdiStochastic: each hex cell of the
+# texture coordinates, about a fifth of the unit square, rotated and offset at random, which suits a tiling scan), so on
+# the shell's packed albedo atlas each cell drew another island's texels: the margin's flat fill, the sinkhole's sand.
+# So the shell (HM_Ground, HM_Rock*) carries no atlas: each material slot tiles its own scan (tile_source: the
+# material's first diffuse map, at the scale its coordinates take there; box-projected along each face's dominant axis
+# in object space, or the floor's own UV map, as the material reads it) and the colour of the whole material is in the
+# vertices: COLOR_0 is the baked light times the material's albedo there over the scan's mean (Cycles' diffuse colour
+# baked to the vertices, smoothed ALBEDO_SMOOTH_ITERS times, the ratio held within TILE_RATIO), and `_TINT` (the
+# lantern's albedo grade, LANTERN.tintRef and tintGamma in apps/walk/src/config.ts) the same ratio, so the lantern too
+# lights the rock in its own colour. The meshy_cave_build.py caves are written the same way. (Round 3b: the faces'
+# material indices are set after the materials are replaced, as `Mesh.materials.clear()` sets them all to 0: round 3
+# drew every face of a tiled shell in its first slot's scan, one primitive in the file.)
+SHELL_TILE = True
+ALBEDO_SMOOTH_ITERS = 3
+TILE_RATIO = (0.15, 6.0)
+TINT_REF, TINT_GAMMA = 0.26, 0.75
+TILE_FALLBACK_SCALE = 0.5   # a slot with no diffuse map of its own: box-projected at this scale on another slot's scan
+# A cave place's models (scans, timbers, the Meshy props) keep their lit materials and the place's few lamps, and the
+# lantern lights only unlit materials: away from a lamp they drew pure black (round 3: the jagged rock at the gallery's
+# upper spawn, the sea door's stalactites, the cube on the fen's floor). Each takes its own base colour as an emission,
+# scaled so that the emission alone draws CAVE_PROP_FILL of the brightness of the shell round it (the median of the
+# baked shell's drawn luminance, light times the scan's mean, at the PROP_FILL_NEAR nearest shell vertices to its
+# bounding box, the least over the objects that share the material), within PROP_FILL_MAX. (Round 3 gave every model
+# one strength, 0.08: the pale mine timbers and the boarded doors drew flat grey and brighter than the rock round them,
+# and the bat roost's dark guano patch at the mouth, albedo 0.03, stayed a black octagon.) A pine's cards
+# (pine_impostor, the woods seen through a cave's mouth) carry their shade in their map and take IMPOSTOR_CAVE_FILL
+# flat, as do the trees there (TREE_MODELS): on the shell's brightness the cards by the snowy apron drew white, and with no fill (round 3b's first try)
+# they drew as black cut-outs past the Tin Gallery mouth's timbers, as before round 3.
+CAVE_PROP_FILL = 0.7
+PROP_FILL_NEAR, PROP_FILL_MAX = 24, 4.0
+IMPOSTOR_CAVE_FILL = 0.08
+# The lantern's light on the rock at walking distance, as the shell's brightness it adds (the models take no lantern):
+# CAVE_PROP_FILL is of the shell's baked brightness plus this. (Calibrated on round 3's frames: at a strength of 0.08
+# the mine timbers, albedo 0.2, drew a little brighter than the lantern-lit rock beside them, 0.078 to 0.053 linear.)
+PROP_FILL_LANTERN = 0.009
+# A cave place's floor decals, baked like the shell (albedo map, light in the vertices, unlit, so the lantern lights
+# them as it does the floor round them), their albedo lifted to at least DECAL_LIFT of the floor's: the bat roost's
+# guano patch at the Tin Gallery mouth, albedo 0.03 and drawn lit, was a black octagon on the lantern-lit floor
+# (round 3b, sweep 2026-12-04, the mouth spawn turned east). Their maps are flat, so the lantern's stochastic
+# sampler has nothing to scramble.
+CAVE_DECALS = ("WP_bat_roost",)
+DECAL_LIFT = 0.85
+# The cave hull (the box round the shell that held the stills' light in) drawn in the ink, unlit and seen from inside,
+# where the shell leaves the night sky in view (round 3: the Flooded Gallery's fen spawn, east; the sea door's navy
+# roof void). Each hull is open where the place opens: the gallery's over the sinkhole, the mouth's to the south, the
+# sea door's at its arch, so the outside stays in view there.
+HULL_DRAWN = ("cave_entry", "cave_gallery", "sea_exit")
 # A cave place's other pieces baked like its shell (albedo map, light in the vertices, unlit): the sea door's frozen
 # lake and far shore, which the viewer otherwise lit with the cave's few lamps alone (owner, 2026-12-01: the arch's
-# view onto the ice was black).
+# view onto the ice was black). They keep packed atlases, so they are written with the lantern off (material extras
+# `wdi_lantern: false`, lantern.ts takesLantern), as its stochastic sampler would scramble them as it did the shell.
 SHELL_EXTRA = {"sea_exit": ("HM_Mere", "HM_Water_pools", "HM_FarShore", "HM_LakeDrifts", "HM_LakeRidge")}
 # The look's moon (HM_Moon, a sun, set by meshy_village_look.apply_moon) takes part in these places' bakes; it is
 # never written to the file (a GLB's sun would light the cave's models through the rock).
@@ -196,8 +274,10 @@ FLOOR_NAMES = ("HM_Ground", "HM_Mere", "HM_GalleryBoards")
 FLOOR_PREFIX = ("HM_Water",)
 NOT_DRAWN_PREFIX = ("HM_Section", "HM_Cut", "HM_CaveHull", "HM_StillCam")
 DRACO = dict(export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=6,
-             export_draco_position_quantization=16, export_draco_texcoord_quantization=14,
-             export_draco_color_quantization=10)
+             export_draco_position_quantization=16, export_draco_texcoord_quantization=16,
+             export_draco_color_quantization=10, export_draco_generic_quantization=12)
+# (texture coordinates at 16 bits: the shell's tiling coordinates span tens of units, which 14 bits left a texel or two
+# of a 1k scan apart from vertex to vertex)
 
 
 def log(*a) -> None:
@@ -365,6 +445,33 @@ def matte_material():
         b = principled(m)
         b.inputs["Base Color"].default_value = (0.8, 0.8, 0.8, 1.0)
         b.inputs["Roughness"].default_value = 1.0
+    return m
+
+
+def ink_material():
+    """The cave's ink (CAVE_FOG), unlit, both sides, the lantern off: the drawn hull (HULL_DRAWN)."""
+    m = bpy.data.materials.get("WW_ink")
+    if m is not None:
+        return m
+    m = bpy.data.materials.new("WW_ink")
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in [n for n in nt.nodes if n.type != "OUTPUT_MATERIAL"]:
+        nt.nodes.remove(n)
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    h = CAVE_FOG.lstrip("#")
+    srgb = np.array([int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)])
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (*[float(v) for v in srgb_to_linear(srgb)], 1.0)
+    em.inputs["Strength"].default_value = 1.0
+    lp = nt.nodes.new("ShaderNodeLightPath")
+    ms = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(lp.outputs["Is Camera Ray"], ms.inputs[0])
+    nt.links.new(nt.nodes.new("ShaderNodeBsdfTransparent").outputs[0], ms.inputs[1])
+    nt.links.new(em.outputs[0], ms.inputs[2])
+    nt.links.new(ms.outputs[0], out.inputs["Surface"])
+    m.use_backface_culling = False
+    m["wdi_lantern"] = False
     return m
 
 
@@ -570,6 +677,136 @@ def simplified(src, target: int, name: str, mats, cap: int, tree: bool = False, 
     me.name = name
     return me, dict(path=info.get("path"), method=info.get("method"), tris=tris_of(me), error_m=info.get("error_m"),
                     borders="free" if pine else "locked", weld_m=info.get("weld_m"), stall=stall, attrs=carried)
+
+
+def pine_impostor(src, mats, name: str):
+    """A pine's crossed-card impostor (see PINE_IMPOSTOR) from `src` (its master) with the placed mesh's materials
+    `mats`: IMPOSTOR_VIEWS vertical cards through the crown's centre, k x 180 / IMPOSTOR_VIEWS degrees round, each a
+    square from the lowest point up as wide as the crown and as high as the tree, two-sided (two faces, culled), its
+    view of the master rendered orthographic along its normal (Cycles, a grey sky, no lamp: the colour with its own
+    shade), the views side by side in one map whose alpha cuts the cards (alpha mask). (mesh, info)."""
+    t0 = time.time()
+    co = np.empty(len(src.vertices) * 3)
+    src.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    lo, hi = co.min(axis=0), co.max(axis=0)
+    cx, cy = float(lo[0] + hi[0]) / 2.0, float(lo[1] + hi[1]) / 2.0
+    rad = float(np.hypot(co[:, 0] - cx, co[:, 1] - cy).max())
+    z0 = float(lo[2])
+    side = 1.02 * max(2.0 * rad, float(hi[2] - lo[2]))
+    px, nv = IMPOSTOR_PX, IMPOSTOR_VIEWS
+    tmp = bpy.data.scenes.new("WW_impostor")
+    tmp.render.engine = "CYCLES"
+    tmp.cycles.device = "CPU"
+    tmp.cycles.samples = IMPOSTOR_SAMPLES
+    tmp.cycles.use_denoising = False
+    tmp.render.film_transparent = True
+    tmp.render.resolution_x = tmp.render.resolution_y = px
+    tmp.render.resolution_percentage = 100
+    tmp.view_settings.view_transform = "Standard"
+    tmp.view_settings.look = "None"
+    tmp.view_settings.exposure = 0.0
+    tmp.view_settings.gamma = 1.0
+    tmp.render.image_settings.file_format = "PNG"
+    tmp.render.image_settings.color_mode = "RGBA"
+    tmp.render.image_settings.color_depth = "8"
+    world = bpy.data.worlds.new("WW_impostor_sky")
+    world.use_nodes = True
+    bg = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
+    bg.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    bg.inputs["Strength"].default_value = IMPOSTOR_SKY
+    tmp.world = world
+    sme = src.copy()
+    with_materials(sme, mats)
+    tree = bpy.data.objects.new("WW_impostor_tree", sme)
+    tmp.collection.objects.link(tree)
+    cam_d = bpy.data.cameras.new("WW_impostor_cam")
+    cam_d.type = "ORTHO"
+    cam_d.ortho_scale = side
+    cam_d.clip_start, cam_d.clip_end = 0.01, 4.0 * rad + 20.0
+    cam = bpy.data.objects.new("WW_impostor_cam", cam_d)
+    tmp.collection.objects.link(cam)
+    tmp.camera = cam
+    up = Vector((0.0, 0.0, 1.0))
+    centre = Vector((cx, cy, z0 + side / 2.0))
+    atlas = np.zeros((px, px * nv, 4), np.float32)
+    rights, looks = [], []
+    folder = bpy.app.tempdir or os.path.join(ROOT, "tools", "blender", "build")
+    try:
+        for k in range(nv):
+            a = math.pi * k / nv
+            d = Vector((math.cos(a), math.sin(a), 0.0))
+            cam.location = centre - d * (rad + 10.0)
+            cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+            right = d.cross(up).normalized()
+            rights.append(right)
+            looks.append(d)
+            tmp.render.filepath = os.path.join(folder, f"ww_imp_{os.getpid()}_{k}.png")
+            bpy.ops.render.render(write_still=True, scene=tmp.name)
+            im = bpy.data.images.load(tmp.render.filepath)
+            v = np.empty(px * px * 4, np.float32)
+            im.pixels.foreach_get(v)
+            atlas[:, k * px:(k + 1) * px] = v.reshape(px, px, 4)
+            bpy.data.images.remove(im)
+            try:
+                os.remove(tmp.render.filepath)
+            except OSError:
+                pass
+    finally:
+        bpy.data.objects.remove(tree, do_unlink=True)
+        bpy.data.meshes.remove(sme)
+        bpy.data.objects.remove(cam, do_unlink=True)
+        bpy.data.cameras.remove(cam_d)
+        bpy.data.scenes.remove(tmp)
+        bpy.data.worlds.remove(world)
+    solid = atlas[..., 3] >= 0.5
+    cover = float(solid.mean())
+    if solid.any():   # the colour under the cut-out the crown's own (no halo in the smaller mip levels)
+        atlas[~solid, :3] = atlas[solid, :3].mean(axis=0)
+    img = bpy.data.images.new(f"WI_{name}_albedo", px * nv, px, alpha=True)
+    img.alpha_mode = "STRAIGHT"
+    img.pixels.foreach_set(atlas.ravel())
+    img.pack()
+    # the cards: per view a front face (towards its camera) and a back face, its own UV third of the map
+    verts, faces, uvs, nrm = [], [], [], []
+    base = Vector((cx, cy, z0))
+    for k, (r, d) in enumerate(zip(rights, looks)):
+        c = [base - r * side / 2.0, base + r * side / 2.0, base + r * side / 2.0 + up * side,
+             base - r * side / 2.0 + up * side]
+        u = [(k / nv, 0.0), ((k + 1) / nv, 0.0), ((k + 1) / nv, 1.0), (k / nv, 1.0)]
+        i0 = len(verts)
+        verts.extend(c + c)
+        for order, facing in (((0, 1, 2, 3), -d), ((4, 7, 6, 5), d)):
+            faces.append(tuple(i0 + j for j in order))
+            n = (facing * (1.0 - IMPOSTOR_UP) + up * IMPOSTOR_UP).normalized()
+            for j in order:
+                uvs.append(u[j % 4])
+                out = r if j % 4 in (1, 2) else -r   # the corner's side of the trunk (IMPOSTOR_ROUND)
+                nrm.append(tuple((n * (1.0 - IMPOSTOR_ROUND) + out * IMPOSTOR_ROUND).normalized()))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([tuple(v) for v in verts], [], faces)
+    me.uv_layers.new(name="UVMap").data.foreach_set("uv", np.asarray(uvs, np.float32).ravel())
+    me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
+    me.normals_split_custom_set(nrm)
+    nm = bpy.data.materials.new(f"WF_impostor_{name}")
+    nm.use_nodes = True
+    nt = nm.node_tree
+    bsdf = principled(nm)
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    tex.interpolation = "Linear"
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    rnd = nt.nodes.new("ShaderNodeMath")
+    rnd.operation = "ROUND"
+    nt.links.new(tex.outputs["Alpha"], rnd.inputs[0])
+    nt.links.new(rnd.outputs[0], bsdf.inputs["Alpha"])
+    bsdf.inputs["Roughness"].default_value = 0.9
+    nm.surface_render_method = "DITHERED"
+    nm.use_backface_culling = True
+    nm["ww_impostor"] = True
+    me.materials.append(nm)
+    return me, dict(path="impostor", tris=tris_of(me), side_m=round(side, 2), cover=round(cover, 3),
+                    seconds=round(time.time() - t0, 1))
 
 
 CARRY_TYPES = {"FLOAT": ("value", 1), "FLOAT_VECTOR": ("vector", 3), "FLOAT_COLOR": ("color", 4),
@@ -917,33 +1154,33 @@ def bake_object(o, img, uv: str, mats, light: bool, samples: int, source=None, e
     return time.time() - t
 
 
-def bake_vertex_light(o, mats, samples: int) -> float:
+def bake_vertex_light(o, mats, samples: int, name: str = "WalkLight", passes=("DIRECT", "INDIRECT")) -> float:
     """Cycles: the diffuse light (direct and indirect, without the surface's colour) at each corner of `o`, into its
-    colour attribute `WalkLight` (float, linear)."""
+    colour attribute `name` (float, linear); with `passes` ("COLOR",) the surface's diffuse colour (its albedo)."""
     t = time.time()
     sc = bpy.context.scene
     sc.cycles.samples = samples
     me = o.data
-    attr = me.color_attributes.get("WalkLight") or me.color_attributes.new("WalkLight", "FLOAT_COLOR", "CORNER")
+    attr = me.color_attributes.get(name) or me.color_attributes.new(name, "FLOAT_COLOR", "CORNER")
     me.color_attributes.active_color = attr
-    me.color_attributes.render_color_index = me.color_attributes.find("WalkLight")
-    log(f"bake light {o.name}: {len(me.loops)} corners, {samples} samples")
+    me.color_attributes.render_color_index = me.color_attributes.find(name)
+    log(f"bake {'+'.join(passes).lower()} {o.name} to {name}: {len(me.loops)} corners, {samples} samples")
     vl = in_view(o)
     for ob in vl.objects:
         ob.select_set(False)
     vl.objects.active = o
     o.select_set(True)
-    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, target="VERTEX_COLORS", use_clear=True)
+    bpy.ops.object.bake(type="DIFFUSE", pass_filter=set(passes), target="VERTEX_COLORS", use_clear=True)
     return time.time() - t
 
 
-def smooth_corner_light(o, iters: int = LIGHT_SMOOTH_ITERS) -> None:
+def smooth_corner_light(o, iters: int = LIGHT_SMOOTH_ITERS, name: str = "WalkLight") -> None:
     """`o`'s WalkLight (one Cycles sample set a face corner) made one value a vertex, the mean of its corners, then
     smoothed `iters` times with its neighbours (half its own, half theirs). Each corner was baked on its own, so the
     48-sample noise differed corner to corner and every face of the rock drew a shade of its own: the mosaic of square
     patches over the caves' vaults (sweep 2026-12-03; the albedo alone is smooth)."""
     me = o.data
-    attr = me.color_attributes["WalkLight"]
+    attr = me.color_attributes[name]
     nl, nv = len(me.loops), len(me.vertices)
     if not nl or not nv:
         return
@@ -989,6 +1226,218 @@ def add_fill(o, fill: float) -> tuple[float, float]:
     attr.data.foreach_set("color", c.ravel())
     dark1 = float(((c[:, :3] @ lum) < 1.0 / 255.0).mean()) if n else 0.0
     return dark0, dark1
+
+
+# ================================================================ the shell's tiling scans (SHELL_TILE)
+
+
+def srgb_to_linear(c: np.ndarray) -> np.ndarray:
+    c = np.clip(c, 0.0, 1.0)
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def linear_to_srgb(c: np.ndarray) -> np.ndarray:
+    c = np.clip(c, 0.0, 1.0)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1.0 / 2.4) - 0.055)
+
+
+def tile_sources(m) -> list:
+    """The scans a shell material tiles (see SHELL_TILE): each diffuse map in node order (one entry an
+    image), the scale its coordinates take on the way in (Vector Math SCALE, a Mapping's scale) and what they are
+    (`box`: object coordinates, the map box-projected; `uv`: the mesh's UV map). [dict(image, scale, mode, nodes)],
+    `nodes` every image node of that map; empty when it has no diffuse map."""
+    if m is None or not m.use_nodes or m.node_tree is None:
+        return []
+    out = {}
+    for n in m.node_tree.nodes:
+        if n.type != "TEX_IMAGE" or n.image is None:
+            continue
+        low = n.image.name.lower()
+        if "diff" not in low or "nor" in low or not n.image.size[0]:   # (size 0: its file is missing)
+            continue
+        if n.image.name in out:
+            out[n.image.name]["nodes"].append(n.name)
+            continue
+        scale, mode = 1.0, ("box" if n.projection == "BOX" else "uv")
+        sock = n.inputs["Vector"]
+        for _ in range(6):
+            if not sock.is_linked:
+                break
+            f = sock.links[0].from_node
+            if f.type == "VECT_MATH" and f.operation == "SCALE":
+                scale *= float(f.inputs["Scale"].default_value)
+                sock = f.inputs[0]
+            elif f.type == "MAPPING":
+                scale *= float(f.inputs["Scale"].default_value[0])
+                sock = f.inputs["Vector"]
+            elif f.type == "TEX_COORD":
+                mode = "uv" if sock.links[0].from_socket.name == "UV" else "box"
+                break
+            elif f.type == "UVMAP":
+                mode = "uv"
+                break
+            else:
+                break
+        out[n.image.name] = dict(image=n.image, scale=float(scale), mode=mode, nodes=[n.name])
+    return list(out.values())
+
+
+def tile_source(m):
+    """A shell material's first scan (tile_sources), or None when it has none."""
+    s = tile_sources(m)
+    return s[0] if s else None
+
+
+def image_mean_linear(img) -> np.ndarray:
+    """An image's mean colour in linear light (a byte image's pixels are as encoded: sRGB for a scan)."""
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32)
+    img.pixels.foreach_get(px)
+    rgb = px.reshape(-1, 4)[:, :3].astype(np.float64)
+    if not img.is_float and img.colorspace_settings.name.lower().startswith("srgb"):
+        rgb = srgb_to_linear(rgb)
+    return rgb.mean(axis=0)
+
+
+def loop_polys(me) -> np.ndarray:
+    """The polygon of each loop."""
+    tot = np.empty(len(me.polygons), np.int64)
+    me.polygons.foreach_get("loop_total", tot)
+    return np.repeat(np.arange(len(me.polygons)), tot)
+
+
+def tile_uvs(o, layer: str, srcs: list) -> dict:
+    """`o`'s UV layer `layer` for its slots' scans `srcs` (tile_source, None where a slot has none): a `uv` slot its
+    mesh's first UV map times the scale; a `box` slot (or none) each face's corners in object space on the two axes
+    across its dominant normal axis, times the scale. The UV layers it had are left as they were. Counts by mode."""
+    me = o.data
+    nl = len(me.loops)
+    lp = loop_polys(me)
+    mi = np.empty(len(me.polygons), np.int64)
+    me.polygons.foreach_get("material_index", mi)
+    nrm = np.empty(len(me.polygons) * 3)
+    me.polygons.foreach_get("normal", nrm)
+    axis = np.abs(nrm.reshape(-1, 3)).argmax(axis=1)[lp]
+    lv = np.empty(nl, np.int64)
+    me.loops.foreach_get("vertex_index", lv)
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    P = co.reshape(-1, 3)[lv]
+    box = np.where(axis[:, None] == 0, P[:, [1, 2]], np.where(axis[:, None] == 1, P[:, [0, 2]], P[:, [0, 1]]))
+    base = None
+    first = next((u.name for u in me.uv_layers if u.name != layer), None)
+    if first is not None:
+        base = np.empty(nl * 2, np.float32)
+        me.uv_layers[first].data.foreach_get("uv", base)
+        base = base.reshape(-1, 2).astype(np.float64)
+    known = [s for s in srcs if s is not None]
+    uv = np.zeros((nl, 2))
+    counts = defaultdict(int)
+    lmi = mi[lp]
+    for k in range(max(1, len(srcs))):
+        sel = lmi == k if len(srcs) > 1 else np.ones(nl, bool)
+        s = srcs[k] if k < len(srcs) and srcs[k] is not None else None
+        scale = s["scale"] if s else (known[0]["scale"] if known else TILE_FALLBACK_SCALE)
+        if s and s["mode"] == "uv" and base is not None:
+            uv[sel] = base[sel] * scale
+            counts["uv"] += int(sel.sum())
+        else:
+            uv[sel] = box[sel] * scale
+            counts["box"] += int(sel.sum())
+    out = me.uv_layers.get(layer) or me.uv_layers.new(name=layer)
+    out.data.foreach_set("uv", uv.astype(np.float32).ravel())
+    return dict(counts)
+
+
+def corner_world(o) -> np.ndarray:
+    """Each face corner's position in world space."""
+    me = o.data
+    lv = np.empty(len(me.loops), np.int64)
+    me.loops.foreach_get("vertex_index", lv)
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    M = np.array(o.matrix_world)
+    return (co.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3])[lv]
+
+
+def corner_values(me, name: str) -> np.ndarray:
+    a = me.color_attributes[name]
+    c = np.empty(len(a.data) * 4, np.float32)
+    a.data.foreach_get("color", c)
+    return c.reshape(-1, 4).astype(np.float64)
+
+
+def tile_shell(o, means: list) -> dict:
+    """The shell piece `o` (its light in `WalkLight`, its smoothed albedo in `WalkAlbedo`, one value a vertex) made to
+    carry its scans (see SHELL_TILE): WalkLight times the albedo over the mean of its corner's slot's scan (`means`,
+    linear RGB a slot), the ratio within TILE_RATIO, and the lantern's grade `_tint` (a point attribute) from the same
+    ratio. WalkAlbedo is removed. Stats."""
+    me = o.data
+    L = corner_values(me, "WalkLight")
+    A = corner_values(me, "WalkAlbedo")[:, :3]
+    mi = np.empty(len(me.polygons), np.int64)
+    me.polygons.foreach_get("material_index", mi)
+    M = np.asarray(means, np.float64).reshape(-1, 3)
+    D = M[np.clip(mi[loop_polys(me)], 0, len(M) - 1)]
+    R = np.clip(A / np.maximum(D, 1e-4), TILE_RATIO[0], TILE_RATIO[1])
+    L[:, :3] *= R
+    me.color_attributes["WalkLight"].data.foreach_set("color", L.astype(np.float32).ravel())
+    lv = np.empty(len(me.loops), np.int64)
+    me.loops.foreach_get("vertex_index", lv)
+    nv = len(me.vertices)
+    acc = np.zeros((nv, 3))
+    np.add.at(acc, lv, R)
+    Rv = acc / np.maximum(np.bincount(lv, minlength=nv), 1)[:, None]
+    tint = TINT_REF * Rv ** (1.0 / TINT_GAMMA)
+    if "_tint" in me.attributes:
+        me.attributes.remove(me.attributes["_tint"])
+    me.attributes.new("_tint", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", tint.astype(np.float32).ravel())
+    me.color_attributes.remove(me.color_attributes["WalkAlbedo"])
+    i = me.color_attributes.find("WalkLight")
+    me.color_attributes.active_color_index = i
+    me.color_attributes.render_color_index = i
+    lum = np.array([0.2126, 0.7152, 0.0722])
+    rl = R @ lum
+    return dict(ratio_p5=round(float(np.percentile(rl, 5)), 3), ratio_p50=round(float(np.median(rl)), 3),
+                ratio_p95=round(float(np.percentile(rl, 95)), 3),
+                clipped=round(float(((A / np.maximum(D, 1e-4) @ lum) > TILE_RATIO[1]).mean()), 4),
+                albedo_mean=[round(float(v), 4) for v in A.mean(axis=0)])
+
+
+def material_albedo(m):
+    """A lit material's base colour luminance (linear): its map's mean, or its constant; None without a Principled."""
+    b = principled(m)
+    if b is None:
+        return None
+    bc = b.inputs["Base Color"]
+    lum = np.array([0.2126, 0.7152, 0.0722])
+    if bc.is_linked:
+        f = bc.links[0].from_node
+        if f.type != "TEX_IMAGE" or f.image is None or not f.image.size[0]:
+            return None
+        return float(image_mean_linear(f.image) @ lum)
+    return float(np.asarray(bc.default_value[:3]) @ lum)
+
+
+def prop_fill(m, k: float) -> bool:
+    """A lit material's own base colour (its map, or its constant) added as an emission of strength `k` (see
+    CAVE_PROP_FILL); False when it has no Principled or already emits."""
+    b = principled(m)
+    if b is None:
+        return False
+    ec, es = b.inputs["Emission Color"], b.inputs["Emission Strength"]
+    if ec.is_linked or (es.default_value > 0.0 and max(ec.default_value[:3]) > 0.0):
+        return False
+    bc = b.inputs["Base Color"]
+    if bc.is_linked:
+        f = bc.links[0].from_node
+        if f.type != "TEX_IMAGE":
+            return False
+        m.node_tree.links.new(f.outputs["Color"], ec)
+    else:
+        ec.default_value = tuple(bc.default_value)
+    es.default_value = float(k)
+    return True
 
 
 def view_bvh(objs, centres, r: float = 8.0):
@@ -1145,6 +1594,18 @@ class Wild:
                 o.hide_render = True    # a still's own light (the cutaway's fill and moon) is in no bake and no file
                 continue
             lights.append(o)
+        if not self.cave:   # a teal light (the moss and the drowned adit's glow) on the snow (TEAL_LIGHT)
+            toned = []
+            for o in lights:
+                c = tuple(o.data.color)
+                if c[0] < TEAL_LIGHT[0] * min(c[1], c[2]):
+                    o.data = o.data.copy()
+                    lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+                    cool = np.array(TEAL_LIGHT[1]) * lum / float(np.dot(TEAL_LIGHT[1], (0.2126, 0.7152, 0.0722)))
+                    o.data.color = tuple(float(v) for v in TEAL_LIGHT[2] * np.array(c) + (1 - TEAL_LIGHT[2]) * cool)
+                    o.data.energy *= TEAL_LIGHT[3]
+                    toned.append(o.name)
+            self.rep["teal_lights_toned"] = toned
         lights.sort(key=lambda o: -o.data.energy)
         self.lights = lights[:MAX_LIGHTS]
         self.rep["lights"] = [dict(name=o.name, kind=o.get("wdi_light"), type=o.data.type, energy=round(o.data.energy, 2))
@@ -1236,6 +1697,30 @@ class Wild:
                         (near if inside else far).append(o)
                 n_close += len(close)
                 tree = o0.get("wdi_model") in TREE_MODELS
+                if PINE_IMPOSTOR and o0.get("wdi_model") in PINE_MODELS:
+                    # the whole master by the walker, the cards beyond (PINE_IMPOSTOR)
+                    src = master or me
+                    if close:
+                        whole = tris_of(src)
+                        new = lod(o0, me, master, whole, tree=True, group=close, cap=whole)
+                        for o in close:
+                            o.data = new
+                        after += tris_of(new) * len(close)
+                    rest = near + far
+                    if rest:
+                        key = ("impostor", src.name, tuple(m.name if m else "" for m in me.materials))
+                        if key not in cache:
+                            imp, info = pine_impostor(src, list(me.materials), f"{src.name}@imp")
+                            cache[key] = imp
+                            paths["impostor"] += 1
+                            lods.append(dict(mesh=imp.name, source=src.name, placed=me.name,
+                                             master=master is not None, target=tris_of(imp), objects=len(rest),
+                                             **info))
+                            log(f"impostor {imp.name}: {info}")
+                        for o in rest:
+                            o.data = cache[key]
+                        after += tris_of(cache[key]) * len(rest)
+                    continue
                 close_t = max(n, TREE_CLOSE_TRIS)
                 for group, target, cap in ((close, close_t, close_t), (near, min(TREE_TRIS, n), TREE_TRIS),
                                            (far, min(TREE_FAR_TRIS, n), TREE_FAR_TRIS)):
@@ -1289,42 +1774,71 @@ class Wild:
             # the shell's light first, while every material still is the build's own
             own = SHELL_EXTRA.get(self.scene_id, ())
             water_names = CAVE_WATER + tuple(n for n in CAVE_POOLS if n not in own)
-            extra = own + water_names
+            extra = own + water_names + CAVE_DECALS
             shell = SHELL_NAMES + extra
             fill = WALK_FILL.get(self.scene_id, 0.0)
             fills = {}
             # the floor first (the water's albedo is lifted towards its mean), the water last
             pieces = sorted((o for o in self.objs if o.name.startswith(shell)),
                             key=lambda o: (not o.name.startswith("HM_Ground"), o.name.startswith(water_names), o.name))
-            plan = shell_px_plan(pieces, extra, self.rect)   # by area (--shell-px is the forests' ground only)
+            # the rock and the floor tile their scans (SHELL_TILE); the water and the sea door's lake keep a map
+            tiled = {}
+            if SHELL_TILE:
+                for o in pieces:
+                    if o.name.startswith(SHELL_NAMES):
+                        srcs = [tile_sources(s.material) for s in o.material_slots]
+                        if any(srcs):
+                            tiled[o.name] = srcs
+            plan = shell_px_plan([o for o in pieces if o.name not in tiled], extra, self.rect)
             self.rep["shell_maps"] = dict(px=plan, mb=round(sum(map_mb(p) for p in plan.values()), 1))
-            floor_rgb, means = None, {}
+            floor_rgb, means, done = None, {}, []
+            tiles_rep = {}
+            shell_pts, shell_lum = [], []   # the drawn shell's brightness by place, for the models' fill
+            # every bake first, with every material still the build's own (an unlit replacement is transparent to the
+            # bake's rays: the floor replaced first let the rock's light bake through it); then the materials
             for o in pieces:
                 if o.data.users > 1:
                     o.data = o.data.copy()
                 me = o.data
-                px = plan[o.name]
-                img = bpy.data.images.new(f"WL_{o.name}", px, px, alpha=False)
-                # a cube projection packed; the floor (HM_Ground) top-down over the walk's rectangle, as before the
-                # 2026-12-03 fix pass: packed whole, the 90 x 82 m ground (its snowy apron round the mouth included)
-                # left the walk's 30 x 21 m a tenth of the map, and the floor drew pale and smeared, the snow of the
-                # apron in view past the rectangle's edge (sweep 2026-12-03, cave_entry and cave_gallery: "brown dirt
-                # to white"); beyond the rectangle the map repeats, as it did
-                if o.name.startswith("HM_Ground"):
-                    planar_uv(o, "WalkBake", self.rect)
-                else:
-                    smart_uv(o, "WalkBake", px, cube=True)
                 mats = [s.material for s in o.material_slots if s.material]
-                # the albedo on the map, the light in the vertices (the viewer's lantern lights the albedo and adds
-                # to the baked light: apps/walk lantern.ts)
                 water = o.name.startswith(water_names)
-                lift = None
-                if water and floor_rgb is not None:
-                    lift = (lambda im, f=[WATER_LIFT * c for c in floor_rgb]: lift_albedo(im, f))
-                bake_s += bake_object(o, img, "WalkBake", mats, False, 4, post=lift)
-                means[o.name] = image_mean(img)
-                if o.name.startswith("HM_Ground") and floor_rgb is None:
-                    floor_rgb = means[o.name]
+                img = None
+                if o.name in tiled:
+                    # the albedo, one value a vertex (smoothed), for the scans' colour (tile_shell)
+                    bake_s += bake_vertex_light(o, mats, 4, name="WalkAlbedo", passes=("COLOR",))
+                    smooth_corner_light(o, ALBEDO_SMOOTH_ITERS, name="WalkAlbedo")
+                    if o.name.startswith("HM_Ground") and floor_rgb is None:
+                        # the floor's albedo inside the walk's rectangle only (round 3b: the whole ground's mean took
+                        # in the 90 x 82 m snowy apron round the Tin Gallery mouth, and the lifted water drew as pale
+                        # grey cards, 0.51 against the Flooded Gallery's 0.25)
+                        A = corner_values(me, "WalkAlbedo")[:, :3]
+                        P = corner_world(o)
+                        x0, y0, x1, y1 = self.rect
+                        ins = (P[:, 0] >= x0) & (P[:, 0] <= x1) & (P[:, 1] >= y0) & (P[:, 1] <= y1)
+                        a = A[ins].mean(axis=0) if ins.sum() >= 64 else A.mean(axis=0)
+                        floor_rgb = [float(v) for v in linear_to_srgb(a)]
+                        self.rep["floor_rgb"] = dict(srgb=[round(v, 4) for v in floor_rgb], corners_inside=int(ins.sum()),
+                                                     corners=len(A))
+                else:
+                    px = plan[o.name]
+                    img = bpy.data.images.new(f"WL_{o.name}", px, px, alpha=False)
+                    # a cube projection packed; the floor (HM_Ground) top-down over the walk's rectangle, as before the
+                    # 2026-12-03 fix pass: packed whole, the 90 x 82 m ground (its snowy apron round the mouth
+                    # included) left the walk's 30 x 21 m a tenth of the map, and the floor drew pale and smeared
+                    # (sweep 2026-12-03, cave_entry and cave_gallery: "brown dirt to white"); beyond the rectangle
+                    # the map repeats, as it did
+                    if o.name.startswith("HM_Ground"):
+                        planar_uv(o, "WalkBake", self.rect)
+                    else:
+                        smart_uv(o, "WalkBake", px, cube=True)
+                    lift = None
+                    k_lift = WATER_LIFT if water else DECAL_LIFT if o.name.startswith(CAVE_DECALS) else 0.0
+                    if k_lift > 0.0 and floor_rgb is not None:
+                        lift = (lambda im, f=[k_lift * c for c in floor_rgb]: lift_albedo(im, f))
+                    bake_s += bake_object(o, img, "WalkBake", mats, False, 4, post=lift)
+                    means[o.name] = image_mean(img)
+                    if o.name.startswith("HM_Ground") and floor_rgb is None:
+                        floor_rgb = means[o.name]
                 if water:
                     # the light a matte surface there would take: the water's own shader has no diffuse part, so its
                     # diffuse light baked to 0 and the puddles stayed black under the fill
@@ -1335,14 +1849,53 @@ class Wild:
                 if fill > 0.0:
                     d0, d1 = add_fill(o, fill)
                     fills[o.name] = dict(dark_before=round(d0, 4), dark_after=round(d1, 4))
-                nm = baked_material(f"WL_{o.name}", img, "WalkBake", unlit=True, light_attr="WalkLight")
-                me.materials.clear()
-                me.materials.append(nm)
-                for uvl in [u.name for u in me.uv_layers if u.name != "WalkBake"]:
+                done.append((o, img))
+                log(f"shell bakes {o.name}: {'tiled' if img is None else str(img.size[0]) + ' px'}, "
+                    f"{light_s:.0f}s light so far")
+            for o, img in done:
+                me = o.data
+                if img is None:
+                    # one material a slot, its first scan (a slot with none takes the first slot's that has one)
+                    slots = tiled[o.name]
+                    known = next(x[0] for x in slots if x)
+                    use = [x[0] if x else known for x in slots] or [known]
+                    new_mi = np.empty(len(me.polygons), np.int64)
+                    me.polygons.foreach_get("material_index", new_mi)
+                    new_mi = np.clip(new_mi, 0, len(use) - 1)
+                    scan_means = [image_mean_linear(x["image"]) for x in use]
+                    row = dict(scans=[x["image"].name for x in use], scale=[round(x["scale"], 4) for x in use],
+                               mode=[x["mode"] for x in use], uv=tile_uvs(o, "WalkTile", use),
+                               scan_mean=[[round(float(v), 4) for v in mm] for mm in scan_means],
+                               faces=np.bincount(new_mi, minlength=len(use)).tolist())
+                    row.update(tile_shell(o, scan_means))
+                    lum_w = np.array([0.2126, 0.7152, 0.0722])
+                    D = np.array([float(np.dot(mm, lum_w)) for mm in scan_means])[new_mi[loop_polys(me)]]
+                    tiles_rep[o.name] = row
+                    new = [baked_material(f"WT_{o.name}_{k}", x["image"], "WalkTile", unlit=True,
+                                          light_attr="WalkLight") for k, x in enumerate(use)]
+                    me.materials.clear()   # (which sets every face's index to 0: so the indices after it; until
+                    for nm in new:         # round 3b every face of a tiled shell drew its first slot's scan)
+                        me.materials.append(nm)
+                    me.polygons.foreach_set("material_index", new_mi)
+                    keep = "WalkTile"
+                else:
+                    D = float(np.dot(image_mean_linear(img), [0.2126, 0.7152, 0.0722]))
+                    nm = baked_material(f"WL_{o.name}", img, "WalkBake", unlit=True, light_attr="WalkLight")
+                    if o.name.startswith(own):   # an atlas the lantern's sampler would scramble (SHELL_EXTRA)
+                        nm["wdi_lantern"] = False
+                    me.materials.clear()
+                    me.materials.append(nm)
+                    keep = "WalkBake"
+                for uvl in [u.name for u in me.uv_layers if u.name != keep]:
                     me.uv_layers.remove(me.uv_layers[uvl])
                 o["wdi_shell_baked"] = True
                 n_bakes += 1
-                log(f"shell light bake {o.name}: {px} px, {light_s:.0f}s so far")
+                # what the shell draws there (light times the map's mean), for the models' fill (CAVE_PROP_FILL)
+                Lc = corner_values(me, "WalkLight")[:, :3] @ np.array([0.2126, 0.7152, 0.0722])
+                shell_pts.append(corner_world(o))
+                shell_lum.append(Lc * D)
+            self.shell_light = (np.concatenate(shell_pts), np.concatenate(shell_lum)) if shell_pts else None
+            self.rep["shell_tiles"] = tiles_rep
             self.rep["fill"] = dict(luminance=fill, tint=list(FILL_TINT), objects=fills,
                                     moon_in_bake=self.scene_id in MOON_BAKE and q_moon_on(self.look))
         n_rebaked = n_atlas = 0
@@ -1356,6 +1909,8 @@ class Wild:
             rebake = me.get("ww_rebake_from")   # a positions-only LOD (simplified()): every map baked from its master
             orig = list(me.materials)
             for i, m in enumerate(me.materials):
+                if m is not None and m.get("ww_impostor"):   # a pine's cards (pine_impostor): as made
+                    continue
                 k = kinds.get(m.name) if m else "const"
                 if m is not None and k is None:
                     k = kinds[m.name] = classify(m)
@@ -1441,12 +1996,45 @@ class Wild:
         scaled = 0
         for img in bpy.data.images:
             if img.size[0] > TEX_PX or img.size[1] > TEX_PX:
-                if img.name.startswith(("WL_", "WA_HM_Ground")):
+                if img.name.startswith(("WL_", "WA_HM_Ground", "WI_")):
                     continue
                 w, h = img.size
                 f = TEX_PX / max(w, h)
                 img.scale(max(1, int(w * f)), max(1, int(h * f)))
                 scaled += 1
+        if self.cave and CAVE_PROP_FILL > 0.0 and getattr(self, "shell_light", None) is not None:
+            # the models' own colour as an emission, CAVE_PROP_FILL of the shell's brightness round them
+            pts, lum = self.shell_light
+            kd = KDTree(len(pts))
+            for i, p in enumerate(pts):
+                kd.insert(Vector(p), i)
+            kd.balance()
+            near, trees = {}, set()
+            for o in self.objs:
+                if o.get("wdi_shell_baked") or o.type != "MESH":
+                    continue
+                if o.get("wdi_model") in TREE_MODELS:   # the woods past the mouth: flat (IMPOSTOR_CAVE_FILL)
+                    trees.update(m.name for m in o.data.materials if m is not None)
+                bb = [o.matrix_world @ Vector(c) for c in o.bound_box]
+                probe = bb + [sum(bb, Vector()) / 8.0]
+                vals = [lum[i] for q in probe for (_, i, _) in kd.find_n(q, PROP_FILL_NEAR)]
+                here = float(np.median(vals)) if vals else 0.0
+                for m in o.data.materials:
+                    if m is not None:
+                        near[m.name] = min(near.get(m.name, math.inf), here)
+            rows, filled = {}, 0
+            for name, here in near.items():
+                m = bpy.data.materials[name]
+                alb = material_albedo(m)
+                if alb is None:
+                    continue
+                k = min(PROP_FILL_MAX, CAVE_PROP_FILL * (here + PROP_FILL_LANTERN) / max(alb, 1e-3))
+                if m.get("ww_impostor") or name in trees:   # a pine's cards, a tree: flat (IMPOSTOR_CAVE_FILL)
+                    k = IMPOSTOR_CAVE_FILL
+                if prop_fill(m, k):
+                    filled += 1
+                    rows[name] = dict(shell=round(here, 4), albedo=round(alb, 4), strength=round(k, 3))
+            self.rep["prop_fill"] = dict(share=CAVE_PROP_FILL, materials=filled, of=len(near), each=rows)
         self.rep["bakes"] = dict(count=n_bakes, albedo_s=round(bake_s, 1), light_s=round(light_s, 1),
                                  maps_scaled=scaled, rebaked_from_master=n_rebaked, on_own_atlas=n_atlas,
                                  black=black)
@@ -1686,6 +2274,8 @@ class Wild:
                 door = min((math.hypot(px - dx, py - dy) for dx, dy in doors), default=math.inf)
                 if door < min(SPAWN_PORTAL_M, door0):
                     continue
+                if door0 <= SPAWN_PROMPT_M and door > SPAWN_PROMPT_M:   # the door's prompt kept (SPAWN_PROMPT_M)
+                    continue
                 room = clearance(bvh, px, py, z)
                 off = math.hypot(ox, oy)
                 if room > best[0] + 1e-6 or (abs(room - best[0]) <= 1e-6 and off < best[1]):
@@ -1699,7 +2289,21 @@ class Wild:
         sc = self.sc
         root = self.root
         keep = set(self.objs) | set(self.lights) | {root, self.coll} | set(root.children)
-        for o in self.objs + self.lights:   # loose from parents that are not kept, where they stand
+        hull = bpy.data.objects.get("HM_CaveHull") if self.cave and self.scene_id in HULL_DRAWN else None
+        if hull is not None and hull.type == "MESH":   # the ink round the shell (HULL_DRAWN)
+            hull.data = hull.data.copy()
+            hull.modifiers.clear()
+            hull.data.materials.clear()
+            hull.data.materials.append(ink_material())
+            hull.hide_render = False
+            hull.visible_camera = True
+            if sc.collection not in hull.users_collection:
+                sc.collection.objects.link(hull)
+            keep.add(hull)
+            self.rep["hull_drawn"] = dict(name=hull.name, triangles=tris_of(hull.data))
+        else:
+            hull = None
+        for o in self.objs + self.lights + ([hull] if hull else []):   # loose from parents not kept, where they stand
             if o.parent is not None:
                 mw = o.matrix_world.copy()
                 o.parent = None
@@ -1730,7 +2334,7 @@ class Wild:
                 o.parent = parent
                 o.matrix_parent_inverse = Matrix.Identity(4)
                 o.matrix_world = mw
-        for o in self.lights:
+        for o in self.lights + ([hull] if hull else []):
             mw = o.matrix_world.copy()
             o.parent = root
             o.matrix_parent_inverse = Matrix.Identity(4)
@@ -1751,15 +2355,18 @@ class Wild:
         os.makedirs(os.path.dirname(out), exist_ok=True)
         for o in self.objs:
             if o.get("wdi_shell_baked"):
+                mi = np.empty(len(o.data.polygons), np.int64)
+                o.data.polygons.foreach_get("material_index", mi)
                 log(f"shell {o.name}: colour attributes {[a.name for a in o.data.color_attributes]}, "
-                    f"materials {[m.name for m in o.data.materials]}")
+                    f"materials {[m.name for m in o.data.materials]}, faces a material {np.bincount(mi).tolist()}")
         bpy.ops.export_scene.gltf(
             filepath=out, export_format="GLB", use_active_scene=True, use_renderable=True,
             export_apply=False, export_gpu_instances=True, export_extras=True, export_yup=True,
             export_image_format="WEBP", export_image_quality=80, export_lights=True,
             export_import_convert_lighting_mode="COMPAT", export_animations=False, export_cameras=False,
             export_vertex_color="MATERIAL", export_all_vertex_colors=False,
-            export_active_vertex_color_when_no_material=False, export_tangents=False, **DRACO)
+            export_active_vertex_color_when_no_material=False, export_tangents=False,
+            export_attributes=True, **DRACO)   # the shell's `_tint` (SHELL_TILE): only names starting with "_"
         self.rep["bytes"] = os.path.getsize(out)
         log("exported", out, self.rep["bytes"])
 
