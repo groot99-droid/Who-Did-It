@@ -17,8 +17,9 @@ try:
     import numpy as np
     import meshy_cave_build as cb
     import meshy_cave_core as core
+    import meshy_cave_lightmap as lmap
 except ImportError:  # no numpy here
-    np = cb = core = None
+    np = cb = core = lmap = None
 
 
 def gltf(v):
@@ -955,6 +956,152 @@ class RockColourTest(unittest.TestCase):
         self.assertTrue(np.allclose(rel["uv"][0], Vc[F[0]][:, [1, 2]] / 1.5, atol=1e-6))
         self.assertEqual(rel["uv"].shape, (2, 3, 2))
 
+
+    def test_a_seam_stub_fades_into_the_ink_at_its_far_end_only(self):
+        sec, _w = core.load_section(os.path.join(UNDERMERE, "gallery.json"))
+        ends = cb.stub_ends(sec.d)
+        self.assertTrue(ends)
+        self.assertEqual(len(ends), len([sm for sm in sec.d["seams"] if float(sm.get("stub_m", 0)) > 0]))
+        for sid, ax, at, sign, stub, L, (u0, z0, u1, z1) in ends:
+            self.assertAlmostEqual(L, max(stub - cb.STUB_FADE_END - cb.STUB_FADE_START, 0.5))
+            uc, zc = 0.5 * (u0 + u1), 0.5 * (z0 + z1)
+
+            def at_s(s_, u=uc, z=zc):
+                q = np.zeros((1, 3))
+                q[0, ax], q[0, 1 - ax], q[0, 2] = at + sign * s_, u, z
+                return float(cb.stub_fade_weight(q, [ends[[e[0] for e in ends].index(sid)]])[0])
+            # this file's side of the plane, the arrival's place and the stub's first part keep their light
+            self.assertEqual(at_s(-1.65), 0.0)
+            self.assertEqual(at_s(0.5), 0.0)
+            self.assertEqual(at_s(cb.STUB_FADE_START - 0.01), 0.0)   # the stitch band both files share
+            self.assertEqual(at_s(stub - cb.STUB_FADE_END - L - 0.01), 0.0)
+            # it rises without a step and is complete before the far end
+            ws = [at_s(s_) for s_ in np.linspace(stub - cb.STUB_FADE_END - L, stub, 40)]
+            self.assertTrue(all(b >= a - 1e-12 for a, b in zip(ws, ws[1:])))
+            self.assertTrue(max(abs(b - a) for a, b in zip(ws, ws[1:])) < 0.12)
+            self.assertAlmostEqual(at_s(stub - cb.STUB_FADE_END), cb.STUB_FADE_MAX)
+            self.assertAlmostEqual(at_s(stub), cb.STUB_FADE_MAX)
+            self.assertLess(cb.STUB_FADE_MAX, 1.0)   # the far rock keeps a trace of its light
+            # outside the stub's prism nothing fades: beside the window, and past the stub
+            self.assertEqual(at_s(stub - 0.1, u=u1 + cb.STUB_FADE_SIDE + 0.2), 0.0)
+            self.assertEqual(at_s(stub - 0.1, z=z1 + cb.STUB_FADE_SIDE + 0.2), 0.0)
+            self.assertEqual(at_s(stub + 0.6), 0.0)
+        # the stub's faces are vertex-lit already: the page's seam weight is 0 over the whole stub
+        for sid, ax, at, sign, stub, L, (u0, z0, u1, z1) in ends:
+            q = np.zeros((30, 3))
+            q[:, ax] = at + sign * np.linspace(0.05, stub, 30)
+            q[:, 1 - ax], q[:, 2] = 0.5 * (u0 + u1), 0.5 * (z0 + z1)
+            planes = [(sid, ax, at, sign, (u0, z0, u1, z1), stub)]
+            self.assertTrue(np.all(lmap.seam_weight(q, planes) <= 1e-9))
+
+    @staticmethod
+    def _tube(length: float, bend_at: float | None = None):
+        """A square tube 1 m wide and high along +x from x = 0 (open at both ends), or one closed by a wall at
+        x = bend_at that turns off along +y (a bend: the far wall faces the plane)."""
+        def quad(a, b, c, d):
+            return [a, b, c], [a, c, d]
+        end = length if bend_at is None else bend_at
+        P = [[0, -0.5, 0], [end, -0.5, 0], [end, 0.5, 0], [0, 0.5, 0],
+             [0, -0.5, 1], [end, -0.5, 1], [end, 0.5, 1], [0, 0.5, 1]]
+        F = quad(0, 1, 2, 3) + quad(4, 5, 6, 7) + quad(0, 1, 5, 4) + quad(3, 2, 6, 7)
+        if bend_at is not None:
+            F += quad(1, 2, 6, 5)
+        return np.array(P, float), np.array(F, np.int64)
+
+    def test_a_bent_stub_is_not_faded_a_straight_one_is(self):
+        end = ("s", 0, 0.0, 1.0, 8.0, 6.7, (-0.5, 0.0, 0.5, 1.0))
+        V, F = self._tube(8.0)
+        ok, free = cb.stub_open(V, F, end)
+        self.assertTrue(ok)
+        self.assertTrue(np.all(free >= 8.0 - cb.STUB_OPEN_FROM - cb.STUB_OPEN_SLACK))
+        V, F = self._tube(8.0, bend_at=5.0)
+        ok, free = cb.stub_open(V, F, end)
+        self.assertFalse(ok)
+        self.assertTrue(np.allclose(free, 5.0 - cb.STUB_OPEN_FROM, atol=1e-6))
+        # a near bend keeps the full fade (the Adit), a far one keeps over half its light (the Rising's crawl)
+        self.assertAlmostEqual(cb.bent_fade_max(3.6), cb.STUB_FADE_MAX)
+        self.assertAlmostEqual(cb.bent_fade_max(7.8), cb.STUB_BEND_MAX)
+        self.assertLess(cb.STUB_BEND_MAX, 0.5)
+        hs = np.linspace(3.0, 9.0, 25)
+        ms = [cb.bent_fade_max(h) for h in hs]
+        self.assertTrue(all(b <= a + 1e-12 for a, b in zip(ms, ms[1:])))
+        q = np.array([[7.9, 0.0, 0.5]])
+        self.assertAlmostEqual(float(cb.stub_fade_weight(q, [end + (0.45,)])[0]), 0.45 * float(
+            cb.stub_fade_weight(q, [end])[0]) / cb.STUB_FADE_MAX, places=6)
+
+    def test_a_card_takes_the_light_of_the_wall_round_it_not_under_it(self):
+        # a wall in the plane x = 0 on a 0.1 m grid: dark (its shadow) under the card, lit round it
+        ys, zs = np.meshgrid(np.linspace(-1.0, 1.0, 21), np.linspace(-1.0, 1.0, 21))
+        Ps = np.stack([np.zeros(ys.size), ys.ravel(), zs.ravel()], 1)
+        under = (np.abs(Ps[:, 1]) <= 0.21) & (np.abs(Ps[:, 2]) <= 0.21)
+        Cs = np.where(under[:, None], 0.05, 0.4).astype(np.float32) * np.ones((1, 4), np.float32)
+        Os = np.where(under, 0.8, 0.1)
+        # a card 0.4 m square, 5 cm proud, centred on the wall's origin (piece 7)
+        Pc = np.array([[0.05, y, z] for y in (-0.2, 0.0, 0.2) for z in (-0.2, 0.0, 0.2)])
+        own = np.full((len(Pc), 4), 0.3, np.float32)
+        C, O, ok = cb.card_light_rows(Pc, np.full(len(Pc), 7), Ps, Cs, Os, own, np.full(len(Pc), 0.5))
+        self.assertTrue(np.allclose(C[:, :3], 0.4))
+        self.assertTrue(np.allclose(O, 0.1))
+        self.assertEqual(C.shape, (9, 4))
+        self.assertTrue(ok.all())
+
+    def test_a_shadowed_wall_vertex_does_not_smudge_a_card_and_it_is_never_darker_than_its_own_light(self):
+        # round 3's smudge: the ring held a few vertices in a formation's shadow, and a card vertex took one of them
+        ys, zs = np.meshgrid(np.linspace(-1.0, 1.0, 21), np.linspace(-1.0, 1.0, 21))
+        Ps = np.stack([np.zeros(ys.size), ys.ravel(), zs.ravel()], 1)
+        dark = (Ps[:, 1] > 0.25) & (Ps[:, 1] < 0.45) & (Ps[:, 2] > 0.25) & (Ps[:, 2] < 0.45)
+        Cs = np.where(dark[:, None], 0.01, 0.4).astype(np.float32) * np.ones((1, 4), np.float32)
+        Os = np.where(dark, 0.9, 0.1)
+        Pc = np.array([[0.05, y, z] for y in (-0.2, 0.0, 0.2) for z in (-0.2, 0.0, 0.2)])
+        own = np.full((len(Pc), 4), 0.2, np.float32)
+        C, O, ok = cb.card_light_rows(Pc, np.zeros(len(Pc), int), Ps, Cs, Os, own, np.full(len(Pc), 0.3))
+        lum = C[:, :3] @ np.array([0.2126, 0.7152, 0.0722])
+        self.assertTrue(ok.all())
+        self.assertGreater(lum.min(), cb.CARD_RING_SHARE * 0.4 - 1e-6)   # no smudge at the corner by the shadow
+        self.assertTrue(np.all(O <= 0.3 + 1e-9))                         # the lantern never dimmer than its own
+        # a card whose own light is brighter than the wall round it keeps at least CARD_OWN_FLOOR of it
+        own = np.full((len(Pc), 4), 0.7, np.float32)
+        C, O, ok = cb.card_light_rows(Pc, np.zeros(len(Pc), int), Ps, Cs, Os, own, np.full(len(Pc), 0.3))
+        lum = C[:, :3] @ np.array([0.2126, 0.7152, 0.0722])
+        self.assertTrue(np.all(lum >= cb.CARD_OWN_FLOOR * 0.7 - 1e-5))
+
+    def test_a_card_with_no_wall_round_it_keeps_its_own_look(self):
+        Ps = np.array([[5.0, 5.0, 5.0], [5.1, 5.0, 5.0]])     # the shell's nearest rock is metres away
+        Cs = np.full((2, 4), 0.02, np.float32)
+        Pc = np.array([[0.0, y, z] for y in (-0.2, 0.2) for z in (-0.2, 0.2)])
+        own = np.full((len(Pc), 4), 0.3, np.float32)
+        C, O, ok = cb.card_light_rows(Pc, np.zeros(len(Pc), int), Ps, Cs, np.zeros(2), own, np.full(len(Pc), 0.4))
+        self.assertFalse(ok.any())
+        self.assertTrue(np.allclose(C, own))
+        self.assertTrue(np.allclose(O, 0.4))
+
+    def test_the_gate_lamp_is_a_caged_glass_and_the_vista_is_not_lilac(self):
+        hx, hy, hz = cb.LAMP_GLASS_HALF
+        self.assertLess(max(hx, hy), 0.07)
+        parts = cb.lamp_cage((1.0, 2.0, 3.0), (1.0, 0.0))
+        self.assertEqual(len(parts), 5)
+        V, _F = cb.merge(parts)
+        self.assertGreater(V[:, 0].max() - V[:, 0].min(), 2 * hx)
+        self.assertGreater(V[:, 2].max() - V[:, 2].min(), 2 * hz)
+        import meshy_room_build as rb
+        d = rb.agx(np.array([cb.LAMP_GLASS_EMIT]) * self.look["wdi_exposure"])[0]
+        self.assertTrue(np.all(np.asarray(cb.LAMP_GLASS_EMIT) <= 1.0))
+        self.assertGreater(d[0], d[2] + 0.1)            # warm, a lantern ...
+        self.assertGreater(d[1], 0.78)                  # ... yellow-white, not the old peach (#F0B481, green 0.71)
+        self.assertLess(d[0] - d[1], 0.1)
+        for h in (cb.VISTA_SNOW, cb.VISTA_GRAVEL, cb.VISTA_WALL):
+            r, g, b = (int(h[i:i + 2], 16) for i in (1, 3, 5))
+            self.assertGreaterEqual(r, b, h)   # never bluer than red: no lilac under the sky's blue light
+
+    def test_the_vista_light_is_taken_to_a_neutral_grey_at_its_own_luminance(self):
+        blue = np.array([[0.10, 0.14, 0.40], [0.02, 0.03, 0.08]])
+        out = cb.neutral_rows(blue)
+        w = np.array([0.2126, 0.7152, 0.0722])
+        self.assertTrue(np.allclose(out @ w, blue @ w))
+        chroma = lambda x: x.max(1) - x.min(1)
+        self.assertTrue(np.all(chroma(out) <= (1.0 - cb.VISTA_NEUTRAL) * chroma(blue) + 0.1 * (blue @ w)))
+        grey = cb.neutral_rows(blue, 1.0)
+        self.assertTrue((grey[:, 0] > grey[:, 1]).all() and (grey[:, 1] > grey[:, 2]).all())
 
 if __name__ == "__main__":
     unittest.main()

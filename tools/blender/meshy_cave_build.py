@@ -1880,6 +1880,7 @@ def relief_cards(ob, V: np.ndarray, F: np.ndarray, card: np.ndarray, fpiece: np.
     col[m] = rel["tint"][m]
     wet[m] = rel["wet"][m]
     RELIEF[ob.name] = {"faces": int(len(rel["faces"])), "scans": slugs}
+    CARD_ROWS[ob.name] = (np.asarray(rel["faces"], np.int64), np.asarray(rel["face_key"]).astype(str), m)
     return col, wet
 
 
@@ -2284,6 +2285,28 @@ def guard_pieces(z: dict, sec, look: dict, out_dir: str) -> list:
     return out
 
 
+VISTA_SNOW = "#B4B1AA"     # the snow beyond a gate's grille (the look's sky snow, #C8D2E6, read lilac under the sky)
+VISTA_GRAVEL = "#8C8478"   # the Adit cutting's gravel
+VISTA_WALL = "#857F74"     # the dry-stone and ravine walls beyond a grille (were #7E7A70 and #8A857A, read lilac too)
+LAMP_GLASS_HALF = (0.05, 0.05, 0.075)   # metres: the gate lamp's glass, inside an iron cage (was a 14 cm peach box)
+# the glass's emitter (linear, at most 1): a lantern's yellow-white, #E8D2AA through the viewer's exposure and AgX. The
+# look's glass_emit, [1, 0.2, 0] (#F0B481), read peach inside the cage (review of round 3, 2026-12-04)
+LAMP_GLASS_EMIT = (1.0, 0.55, 0.1)
+
+
+def lamp_cage(lamp_at, along) -> list:
+    """The gate lamp's iron cage round its glass: four corner bars and a band at mid height."""
+    hx, hy, hz = LAMP_GLASS_HALF
+    out = []
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            u = np.array([along[0], along[1]]) * sx * (hx + 0.012) + np.array([-along[1], along[0]]) * sy * (hy + 0.012)
+            out.append(box_mesh((lamp_at[0] + u[0], lamp_at[1] + u[1], lamp_at[2]), 0.01, 0.01, hz + 0.02,
+                                along[0], along[1]))
+    out.append(box_mesh((lamp_at[0], lamp_at[1], lamp_at[2]), hx + 0.02, hy + 0.02, 0.008, along[0], along[1]))
+    return out
+
+
 def gate_piece(sec, look: dict, out_dir: str, design_gate: dict | None) -> dict:
     """A gate section's mouth: the grille (iron bars) with its lamp housing, the outcrop face round the mouth's
     opening, a vista beyond it (snow ground, a night backdrop), and the collision plug behind the grille."""
@@ -2337,8 +2360,8 @@ def gate_piece(sec, look: dict, out_dir: str, design_gate: dict | None) -> dict:
     # the lamp: a glass on the cave side above the grille, lit (an emitter at the look's lamp glass colour), under
     # an iron cap, on an iron base and a bracket back to the grille's top rail; the bake's lamp stands inside it
     lamp_at = np.array([gmid[0] + 0.25 * inward[0], gmid[1] + 0.25 * inward[1], gz + 2.05])
-    hv, hf = box_mesh(tuple(lamp_at), 0.07, 0.07, 0.09, along[0], along[1])
-    glass_c = np.array(look["lamp"]["glass_emit"], float)
+    hv, hf = box_mesh(tuple(lamp_at), *LAMP_GLASS_HALF, along[0], along[1])
+    glass_c = np.array(LAMP_GLASS_EMIT, float)
     glass = flat_material("cave_lamp_glass", glass_c, emit=False)
     MATS[glass.name] = {"mat": glass, "kind": "emit_raw", "colour": glass_c}
     housing = mesh_object(f"um_{sec.key}_lamp", hv, hf, "cave", mats=[glass])
@@ -2349,7 +2372,7 @@ def gate_piece(sec, look: dict, out_dir: str, design_gate: dict | None) -> dict:
           box_mesh((gmid[0] + 0.125 * inward[0], gmid[1] + 0.125 * inward[1], gz + 1.95), 0.015, 0.125, 0.015,
                    along[0], along[1]),
           box_mesh((lamp_at[0], lamp_at[1], 0.5 * (gz + 1.95 + lamp_at[2] - 0.12)), 0.015, 0.015,
-                   0.5 * (lamp_at[2] - 0.12 - gz - 1.95) + 0.015, along[0], along[1])]
+                   0.5 * (lamp_at[2] - 0.12 - gz - 1.95) + 0.015, along[0], along[1])] + lamp_cage(lamp_at, along)
     iv, if_ = merge(ip)
     iron_c = np.array(look["lamp"]["iron_emit"], float)
     lamp_iron = flat_material("cave_lamp_iron", iron_c, emit=False)
@@ -2409,8 +2432,16 @@ def gate_piece(sec, look: dict, out_dir: str, design_gate: dict | None) -> dict:
     else:
         sv = np.array([pt(cu - R, g0), pt(cu + R, g0), pt(cu + R, g0 - 1.5, far), pt(cu - R, g0 - 1.5, far)])
         sf = [(0, 1, 2), (0, 2, 3)]
-    snow = textured(f"um_{sec.key}_vista_snow", sv, facing(sv, sf, (0, 0, 1)),
-                    look["kits"]["snow"], look["sky"]["snow"], look, out_dir, repeat=3.0)
+    # the ground beyond the grille: the sweep of 2026-12-04 read the pale snow under the bake's blue sky as a lilac
+    # corridor, a placeholder. The Adit's cutting is the quarried gravel of its mouth kit (mouth_adit's floor scan);
+    # the other gates' snow keeps its scan at a grey, a little warm, that the moonlight does not turn lilac
+    if gtype == "adit":
+        g_slug = look["kits"][mouth_kit_name(look["kits"], design_gate)]["floor"]
+        g_alb = VISTA_GRAVEL
+    else:
+        g_slug, g_alb = look["kits"]["snow"], VISTA_SNOW
+    snow = textured(f"um_{sec.key}_vista_snow", sv, facing(sv, sf, (0, 0, 1)), g_slug, g_alb, look, out_dir,
+                    repeat=3.0)
     out["extras"], out["extra_coll"] = gate_extras(sec, look, out_dir, design_gate, fr, gz, gmid, inward, along, W)
     bd = hex_lin(look["sky"]["backdrop_display"])
     back = flat_material("cave_vista_sky", bd)
@@ -2520,7 +2551,7 @@ def gate_extras(sec, look: dict, out_dir: str, gate_d: dict, fr: dict, gz: float
             wp.append((np.array(Vw, float), np.array(Fw)))
         V, F = merge(wp)
         objs.append(textured(f"um_{sec.key}_vista_walls", V, facing_out(V, F),
-                             kits[mouth_kit_name(kits, gate_d)]["wall"], "#7E7A70", look, out_dir, repeat=1.5))
+                             kits[mouth_kit_name(kits, gate_d)]["wall"], VISTA_WALL, look, out_dir, repeat=1.5))
     elif t == "arch":
         # the icicle fringe on the arch's lip, just outside the grille: cones hung from the roof the field finds
         rng = np.random.default_rng(20261121)
@@ -2556,7 +2587,7 @@ def gate_extras(sec, look: dict, out_dir: str, gate_d: dict, fr: dict, gz: float
         V, F = merge(rw)
         F = facing_point(V, F, g2 - 8.0 * inw + np.array([0, 0, 2.0]))
         objs.append(textured(f"um_{sec.key}_vista_ravine", V, F, kits[mouth_kit_name(kits, gate_d)]["wall"],
-                             "#8A857A", look, out_dir, repeat=3.0))
+                             VISTA_WALL, look, out_dir, repeat=3.0))
         # the broken trestle across the ravine: two bents (the far one has lost a leg), a snapped stringer hanging
         tp = []
         deck = gz + 7.0
@@ -3556,6 +3587,349 @@ def seam_vertex_faces(shell: list, planes: list) -> dict:
     return rep
 
 
+# ---------------------------------------------------------------- the stubs' far ends and the wall cards, after the light
+
+# A seam stub is the neighbour's passage meshed stub_m past the plane and then open: the viewer draws the hole at its
+# far end in the clear colour (the ink), and the sweep of 2026-12-04 read it as a flat navy rectangle closing every
+# crawl and tunnel at a seam, because the lantern and the stitched light keep the stub's rock lit right up to the hole.
+# So the stub's rock fades towards the ink along its length: its vertex light (the stub is drawn vertex-lit: the
+# page's seam weight is 0 over the whole stub, so seam_vertex_faces moved every stub face to its `_seamv` copy) falls from STUB_FADE_START past the plane to STUB_FADE_END before the far end,
+# by STUB_FADE_MAX at most, and `_occl` rises with it (the lantern is scaled by mix(1, 1 - occl, 0.9)). The first smoke
+# (2026-12-04) faded only the last 2.4 m to nothing: where a stub runs into a bend its far wall went flat ink at once
+# behind lit tube walls, a hard navy rectangle again (under_rising, domes_rising_b 180). Over the whole stub, and
+# keeping a little of the light, the passage darkens as it goes and the far rock keeps a trace of its grain, and the
+# hole meets rock already near the ink. The stitch band (SEAM_BAND, 1 m) is left alone: both files share it. Only this
+# file's stub changes: the walker never stands in it (the seam wall is 1.65 m behind the arrival) and the neighbour's
+# file has its own passage there. A stub that bends (rays down its middle hit rock before its far end) shows its far
+# wall face on. Near the plane (the Adit's levels_adit, 3.6 m) the lantern still reaches it and the full fade reads as
+# the passage going dark round the bend (accepted in the review of round 3); far down a long crawl (under_rising,
+# domes_rising_b 180, 7.8 m) only the vertex light shows it, and the full fade made it a near-black rounded plug
+# with a hard edge. So a bent stub's fade is at most STUB_FADE_MAX for a bend wall within STUB_BEND_NEAR of the
+# plane, falling to STUB_BEND_MAX for one at STUB_BEND_FAR or beyond: the far wall stays a dim lit wall.
+STUB_FADE_START = 1.0   # metres past the plane where the fade begins (past the stitch band)
+STUB_FADE_END = 0.3     # metres before the stub's far end where it is complete
+STUB_FADE_MAX = 0.85    # the share of the light taken off at the far end (the ink floor holds the rest over the ink)
+STUB_FADE_SIDE = 0.6    # metres round the seam window (the stub's rock closes at STUB_CLIP) a vertex may lie and fade
+STUB_OPEN_FROM = 0.3    # metres past the plane the straightness rays start
+STUB_OPEN_SLACK = 0.1   # metres short of the stub's end a ray may stop and still count as reaching the hole
+STUB_OPEN_SHARE = 0.6   # the share of the rays that must reach that far for the stub to count as straight
+STUB_BEND_NEAR = 4.0    # metres past the plane: a bend wall this near takes the full fade
+STUB_BEND_FAR = 7.0     # metres past the plane: a bend wall this far or farther takes STUB_BEND_MAX
+STUB_BEND_MAX = 0.45    # the fade's most on a far bend wall (it keeps over half its light)
+
+
+def stub_ends(sec_d: dict) -> list:
+    """Each seam with a stub: (seam id, axis, plane, sign towards the stub, stub length, fade length, window)."""
+    rows = []
+    for sm in sec_d.get("seams", []):
+        stub = float(sm.get("stub_m", 0.0))
+        if stub <= 0.0:
+            continue
+        ax = 0 if sm["plane"]["axis"] == "x" else 1
+        sign = 1.0 if sm["plane"].get("toward", "+") == "+" else -1.0
+        L = max(stub - STUB_FADE_END - STUB_FADE_START, 0.5)
+        rows.append((sm["id"], ax, float(sm["plane"]["at"]), sign, stub, L, tuple(float(v) for v in sm["window"])))
+    return rows
+
+
+def stub_fade_weight(P: np.ndarray, ends: list) -> np.ndarray:
+    """0 to STUB_FADE_MAX per point (or the row's own most, an 8th field: bent_fade_max): how far it has faded to the
+    ink (the most at the stub's far end; 0 before the fade and outside every stub's prism: past the plane by 0 to
+    stub + 0.5 m, within STUB_FADE_SIDE of the window)."""
+    P = np.asarray(P, np.float64)
+    w = np.zeros(len(P))
+    for row in ends:
+        _sid, ax, at, sign, stub, L, (u0, z0, u1, z1) = row[:7]
+        top = float(row[7]) if len(row) > 7 else STUB_FADE_MAX
+        s = (P[:, ax] - at) * sign
+        m = STUB_FADE_SIDE
+        inside = ((s > 0.0) & (s <= stub + 0.5) & (P[:, 1 - ax] >= u0 - m) & (P[:, 1 - ax] <= u1 + m)
+                  & (P[:, 2] >= z0 - m) & (P[:, 2] <= z1 + m))
+        t = np.clip((s - (stub - STUB_FADE_END - L)) / max(L, 1e-6), 0.0, 1.0)
+        w = np.maximum(w, np.where(inside, top * t * t * (3.0 - 2.0 * t), 0.0))
+    return w
+
+
+def _point_rgba(o) -> np.ndarray:
+    a = o.data.color_attributes[ATTR]
+    rgba = np.empty(len(a.data) * 4, np.float32)
+    a.data.foreach_get("color", rgba)
+    return rgba.reshape(-1, 4)
+
+
+def _point_occl(o) -> np.ndarray:
+    me = o.data
+    if OCCL not in me.attributes:
+        return np.zeros(len(me.vertices))
+    v = np.empty(len(me.vertices), np.float32)
+    me.attributes[OCCL].data.foreach_get("value", v)
+    return v.astype(np.float64)
+
+
+def _verts(o) -> np.ndarray:
+    co = np.empty(len(o.data.vertices) * 3, np.float32)
+    o.data.vertices.foreach_get("co", co)
+    return co.reshape(-1, 3).astype(np.float64)
+
+
+def _point_light(o) -> bool:
+    return o.type == "MESH" and ATTR in o.data.color_attributes and o.data.color_attributes[ATTR].domain == "POINT"
+
+
+VISTA_NEUTRAL = 0.9              # the share of the way a vista piece's light is taken to a neutral warm grey
+VISTA_GREY = (1.04, 1.0, 0.93)   # that grey's hue (its luminance is the light's own)
+
+
+def neutral_rows(rgb: np.ndarray, share: float = VISTA_NEUTRAL) -> np.ndarray:
+    """Light rows taken `share` of the way to VISTA_GREY at their own luminance (no Blender)."""
+    rgb = np.asarray(rgb, np.float64)
+    g = np.array(VISTA_GREY)
+    lum = rgb @ np.array([0.2126, 0.7152, 0.0722])
+    grey = lum[:, None] * g[None, :] / float(g @ np.array([0.2126, 0.7152, 0.0722]))
+    return (1.0 - share) * rgb + share * grey
+
+
+def neutral_vista(objs: list) -> int:
+    """The world beyond a gate's grille (the `_vista_` pieces: snow or gravel, the cutting's and the ravine's walls)
+    lit by the bake's night sky came out a saturated blue, which the sweep of 2026-12-04 read as a lilac corridor:
+    their COLOR_0 is taken most of the way to a neutral warm grey at the same luminance. Returns the objects."""
+    n = 0
+    for o in objs:
+        if "_vista_" not in o.name or not _point_light(o):
+            continue
+        rgba = _point_rgba(o)
+        rgba[:, :3] = np.clip(neutral_rows(rgba[:, :3]), 0.0, 1.0)
+        o.data.color_attributes[ATTR].data.foreach_set("color", rgba.ravel())
+        n += 1
+    return n
+
+
+def stub_rays(end: tuple) -> tuple:
+    """The straightness rays of a stub (stub_ends' row): origins STUB_OPEN_FROM past the plane over the window's
+    middle (its centre and four points a quarter of the way out, across and up) and the direction along the stub."""
+    _sid, ax, at, sign, _stub, _L, (u0, z0, u1, z1) = end
+    uc, zc, du, dz = 0.5 * (u0 + u1), 0.5 * (z0 + z1), 0.25 * (u1 - u0), 0.25 * (z1 - z0)
+    O = []
+    for u, z in ((uc, zc), (uc - du, zc), (uc + du, zc), (uc, zc - dz), (uc, zc + dz)):
+        q = np.zeros(3)
+        q[ax], q[1 - ax], q[2] = at + sign * STUB_OPEN_FROM, u, z
+        O.append(q)
+    D = np.zeros(3)
+    D[ax] = sign
+    return np.array(O), D
+
+
+def stub_open(V: np.ndarray, F: np.ndarray, end: tuple) -> tuple:
+    """Whether a stub runs straight to its hole (most of its rays reach within STUB_OPEN_SLACK of its far end
+    without hitting rock), and the rays' free lengths."""
+    stub = float(end[4])
+    O, D = stub_rays(end)
+    want = stub - STUB_OPEN_FROM - STUB_OPEN_SLACK
+    free = np.array([float(ray_dist(V, F, o_, D[None, :], stub + 1.0)[0]) for o_ in O])
+    return bool((free >= want).mean() >= STUB_OPEN_SHARE), free
+
+
+def bent_fade_max(hit: float) -> float:
+    """The fade's most on a bent stub whose bend wall lies `hit` metres past the plane (the block above)."""
+    t = float(np.clip((hit - STUB_BEND_NEAR) / (STUB_BEND_FAR - STUB_BEND_NEAR), 0.0, 1.0))
+    return STUB_FADE_MAX + (STUB_BEND_MAX - STUB_FADE_MAX) * t
+
+
+def fade_stubs(objs: list, ends: list, shell: list = ()) -> dict:
+    """The stubs' far ends faded into the ink (the block above): a bent stub (stub_open, over the shell's rock) by
+    at most bent_fade_max of its bend wall's distance, COLOR_0 times 1 - w and `_occl` at least w."""
+    rep = {"vertices": 0, "objects": 0, "stubs": {}}
+    if not ends:
+        return rep
+    shell = [o for o in shell if o.type == "MESH"]
+    if shell:
+        Vs, Fs, n0 = [], [], 0
+        for o in shell:
+            v = _verts(o)
+            lp = np.empty(len(o.data.loops), np.int32)
+            o.data.loops.foreach_get("vertex_index", lp)
+            Vs.append(v)
+            Fs.append(lp.reshape(-1, 3).astype(np.int64) + n0)
+            n0 += len(v)
+        V, F = np.concatenate(Vs), np.concatenate(Fs)
+        keep = []
+        for e in ends:
+            ok, free = stub_open(V, F, e)
+            top = STUB_FADE_MAX if ok else bent_fade_max(STUB_OPEN_FROM + float(np.median(free)))
+            rep["stubs"][e[0]] = {"straight": ok, "free_m": [round(float(x), 2) for x in free], "stub_m": e[4],
+                                  "fade_max": round(top, 3)}
+            keep.append(tuple(e[:7]) + (top,))
+        ends = keep
+    if not ends:
+        return rep
+    for o in objs:
+        if not _point_light(o):
+            continue
+        w = stub_fade_weight(_verts(o), ends)
+        if not (w > 0).any():
+            continue
+        rgba = _point_rgba(o)
+        rgba[:, :3] *= (1.0 - w)[:, None].astype(np.float32)
+        o.data.color_attributes[ATTR].data.foreach_set("color", rgba.ravel())
+        set_occlusion(o, 1.0 - np.maximum(_point_occl(o), w))
+        rep["vertices"] += int((w > 0).sum())
+        rep["objects"] += 1
+    return rep
+
+
+# The wall cards (relief_cards) kept their own baked light: standing up to ~12 cm off the wall, they catch more of it
+# than the wall behind, and the sweep of 2026-12-04 still read them as ochre plates and flat rectangles (under_north,
+# rising, white, well, domes, highlevel). Their light cannot be baked again without the card (a saved bake is reused),
+# and dropping them leaves their shadow on the wall. So each card is drawn as the wall it swells from: its faces take
+# the shell's own material (the vertex-lit `_seamv` copy: the same scan at the same texel scale), and each card vertex
+# takes the final COLOR_0 and `_occl` of the wall round it (card_light_rows: a robust mean of the ring of wall
+# vertices round the card, never darker than the card's own light). The card then shows the wall's colour, and only
+# its form (the lantern's surface-angle term) tells it from the wall.
+CARD_ROWS: dict = {}   # formation object name -> (card faces, their wall material keys, card vertices)
+
+
+CARD_RING = (0.05, 0.6)   # metres past a card's radius (from its centre) where the wall it takes its light from lies
+CARD_RING_MAX = 1.2       # metres: the ring grows (doubling) to this at most; past it the card keeps its own look
+CARD_RING_MIN = 6         # shell vertices a ring needs to be trusted; with fewer the card keeps its own look
+CARD_K = 8                # nearest ring vertices each card vertex takes its light from (luminance-weighted)
+CARD_RING_PCT = 75        # the ring's luminance percentile a card vertex's light never falls far under ...
+CARD_RING_SHARE = 0.85    # ... (this share of it): a ring vertex in a formation's shadow does not print on the card
+CARD_OWN_FLOOR = 1.0      # nor under this share of the card's own baked light: never darker than its round-2 self
+_LUM3 = np.array([0.2126, 0.7152, 0.0722])
+
+
+def card_light_rows(Pc: np.ndarray, pc: np.ndarray, Ps: np.ndarray, Cs: np.ndarray, Os: np.ndarray,
+                    Cc: np.ndarray | None = None, Oc: np.ndarray | None = None) -> tuple:
+    """For each card vertex (positions Pc, piece numbers pc, its own baked COLOR_0 rows Cc and `_occl` Oc) the
+    COLOR_0 (rgba rows) and `_occl` of the wall in a ring round its card: shell vertices farther from the card's
+    centre than its radius plus CARD_RING[0] and nearer than its radius plus CARD_RING[1] (doubled while the ring
+    has fewer than CARD_RING_MIN vertices, up to CARD_RING_MAX). Not the vertex right under the card: the wall there
+    lies in the card's own shadow in the bake (the dark imprint), and the wall you see is the one round it.
+
+    The light is robust (round 3 took the single nearest ring vertex, and where that lay in a formation's shadow it
+    printed a black smudge on the card: under_rising, 2026-12-04): each card vertex takes the luminance-weighted mean
+    of its CARD_K nearest ring vertices, raised to at least CARD_RING_SHARE of the ring's CARD_RING_PCT percentile
+    and to at least CARD_OWN_FLOOR of its own baked light, and its `_occl` is never over its own. A piece whose ring
+    stays too thin keeps its own light (and match_cards its own material). Returns (C, O, ok): ok per vertex is
+    whether its piece took the wall's light."""
+    Pc, Ps = np.asarray(Pc, np.float64), np.asarray(Ps, np.float64)
+    Cs = np.asarray(Cs)
+    Os = np.asarray(Os, np.float64)
+    Cc = np.zeros((len(Pc), Cs.shape[1]), Cs.dtype) if Cc is None else np.asarray(Cc)
+    Oc = np.ones(len(Pc)) if Oc is None else np.asarray(Oc, np.float64)
+    C = np.array(Cc, Cs.dtype, copy=True)
+    O = np.array(Oc, np.float64, copy=True)
+    ok = np.zeros(len(Pc), bool)
+    top = max(float(Cs[:, :3].max()) if len(Cs) else 1.0, float(Cc[:, :3].max()) if len(Cc) else 1.0, 1.0)
+    for p in np.unique(pc):
+        m = np.nonzero(pc == p)[0]
+        c = Pc[m].mean(0)
+        r = float(np.sqrt(((Pc[m] - c) ** 2).sum(1)).max())
+        near = np.nonzero((np.abs(Ps - c) <= r + CARD_RING_MAX).all(1))[0]
+        d = np.sqrt(((Ps[near] - c) ** 2).sum(1))
+        out = CARD_RING[1]
+        ring = near[(d > r + CARD_RING[0]) & (d < r + out)]
+        while len(ring) < CARD_RING_MIN and out < CARD_RING_MAX:
+            out = min(out * 2.0, CARD_RING_MAX)
+            ring = near[(d > r + CARD_RING[0]) & (d < r + out)]
+        if len(ring) < CARD_RING_MIN:
+            continue
+        lr = Cs[ring, :3].astype(np.float64) @ _LUM3
+        ref = CARD_RING_SHARE * float(np.percentile(lr, CARD_RING_PCT))
+        k = min(CARD_K, len(ring))
+        for lo in range(0, len(m), 256):
+            mm = m[lo:lo + 256]
+            d2 = ((Pc[mm][:, None, :] - Ps[ring][None, :, :]) ** 2).sum(2)
+            idx = np.argpartition(d2, k - 1, axis=1)[:, :k]
+            w = lr[idx] + 1e-6
+            rows = (Cs[ring][idx].astype(np.float64) * w[..., None]).sum(1) / w.sum(1)[:, None]
+            occ = (Os[ring][idx] * w).sum(1) / w.sum(1)
+            have = rows[:, :3] @ _LUM3
+            own = Cc[mm, :3].astype(np.float64) @ _LUM3
+            want = np.maximum(ref, CARD_OWN_FLOOR * own)
+            low = have < want
+            # under the floor: the wall's hue scaled up to it (or the card's own light where the wall is black)
+            sc = np.where(low, want / np.maximum(have, 1e-9), 1.0)
+            rows[:, :3] = np.where((low & (have < 1e-6))[:, None], Cc[mm, :3], rows[:, :3] * sc[:, None])
+            C[mm] = np.clip(rows, 0.0, top).astype(Cs.dtype)
+            O[mm] = np.minimum(occ, Oc[mm])
+        ok[m] = True
+    return C, O, ok
+
+
+def vertex_lit_copy(src: str):
+    """The vertex-lit copy (`<name>_seamv`) of a shell material, made once (seam_vertex_faces makes the same)."""
+    cname = src + SEAMV
+    if cname not in MATS:
+        cp = MATS[src]["mat"].copy()
+        cp.name = cname
+        MATS[cname] = dict(MATS[src], mat=cp)
+    return MATS[cname]["mat"]
+
+
+def match_cards(forms: list, shell: list) -> dict:
+    """The block above: the cards drawn in the shell's material, lit as the wall round them (card_light_rows)."""
+    rep = {}
+    if not shell or not CARD_ROWS:
+        return rep
+    Ps, Cs, Os = [], [], []
+    for o in shell:
+        if _point_light(o):
+            Ps.append(_verts(o))
+            Cs.append(_point_rgba(o))
+            Os.append(_point_occl(o))
+    if not Ps:
+        return rep
+    Ps, Cs, Os = np.concatenate(Ps), np.concatenate(Cs), np.concatenate(Os)
+    for o in forms:
+        rows = CARD_ROWS.get(o.name)
+        if rows is None or not _point_light(o):
+            continue
+        faces, fkeys, verts = rows
+        vi = np.nonzero(verts)[0]
+        if not len(vi):
+            continue
+        me = o.data
+        fpc = np.asarray(FORM_FPIECE[o.name])[faces]
+        piece_v = np.full(len(me.vertices), -1, np.int64)
+        loops = np.empty(len(me.loops), np.int32)
+        me.loops.foreach_get("vertex_index", loops)
+        piece_v[loops.reshape(-1, 3)[faces].ravel()] = np.repeat(fpc, 3)
+        rgba = _point_rgba(o)
+        occ = _point_occl(o)
+        c_, o_, ok_ = card_light_rows(_verts(o)[vi], piece_v[vi], Ps, Cs, Os, rgba[vi], occ[vi])
+        lum0 = rgba[vi, :3].astype(np.float64) @ _LUM3
+        rgba[vi] = c_
+        me.color_attributes[ATTR].data.foreach_set("color", rgba.ravel())
+        occ[vi] = o_
+        set_occlusion(o, 1.0 - occ)
+        # the pieces whose ring was too thin keep their own material (round 2's card) as well as their light
+        kept = set(piece_v[vi][~ok_].tolist())
+        fkeep = np.isin(fpc, list(kept)) if kept else np.zeros(len(faces), bool)
+        lum1 = c_[:, :3].astype(np.float64) @ _LUM3
+        pm = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("material_index", pm)
+        moved = 0
+        for key in sorted(set(fkeys.tolist())):
+            if f"cave_{key}" not in MATS:
+                continue
+            cm = vertex_lit_copy(f"cave_{key}")
+            names = [m.name for m in me.materials]
+            if cm.name not in names:
+                me.materials.append(cm)
+                names.append(cm.name)
+            sel = faces[(fkeys == key) & ~fkeep]
+            pm[sel] = names.index(cm.name)
+            moved += int(len(sel))
+        me.polygons.foreach_set("material_index", pm)
+        me.update()
+        rep[o.name] = {"vertices": int(len(vi)), "faces_in_wall_material": moved,
+                       "pieces_kept_own": len(kept), "pieces": int(len(np.unique(piece_v[vi]))),
+                       "light_ratio_min": round(float((lum1 / np.maximum(lum0, 1e-9)).min()), 3),
+                       "light_ratio_median": round(float(np.median(lum1 / np.maximum(lum0, 1e-9))), 3)}
+    return rep
+
+
 def lm_still_trees() -> None:
     """For the stills: each lightmapped material shows its scan x the saved page (decoded) x its scale, as the
     viewer will (the scan on the first UVs, the page on the `lightmap` UVs)."""
@@ -4194,6 +4568,14 @@ def main(argv) -> int:
             LM["report"]["seam_vertex"] = seam_vertex_faces(shell, lm_seams(sec.d, built))
             log(f"seam faces drawn vertex-lit: {LM['report']['seam_vertex']}")
         LM["report"]["bake_seconds"] = lsecs
+    # the wall cards drawn as the wall behind them, then the stubs' far ends faded into the ink (both on the final
+    # vertex light: the stitch and the page are done)
+    cards_rep = match_cards(forms, shell)
+    if cards_rep:
+        log(f"wall cards lit and drawn as the wall: {cards_rep}")
+    fade_rep = fade_stubs(bake_objs, stub_ends(sec.d), shell)
+    log(f"stub ends faded into the ink: {fade_rep}")
+    log(f"vista pieces taken to a neutral grey: {neutral_vista(bake_objs)}")
     lk = look_report(bake_objs, look, float(E))
     lk["rock_colour"] = tint_stats(bake_objs, sec.key)
     lk["rock_colour"]["wet_share_shell"] = SHELL_WET.get("share")
@@ -4218,6 +4600,7 @@ def main(argv) -> int:
            "collision_triangles": coll_tris, "extras": nodes["extras"],
            "rock": {"moss": dict(MOSS), "formation_objects": {o.name: len(o.data.polygons) for o in forms},
                     "wall_cards_relief": dict(RELIEF), "showpiece_sheets_kept": shows_kept,
+                    "wall_cards_as_wall": cards_rep, "stub_fade": fade_rep,
                     "decor": report.get("formations", {}).get("decor")}}
     if a.glb:
         to_export(bake_objs + others + water, look)
