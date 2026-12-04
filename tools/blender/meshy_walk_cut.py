@@ -54,6 +54,45 @@ FENCE_TOP, ROCK_TOP = 1.25, 1.0   # a box over a fence or a boulder line reaches
 DECK_OVER_BED = 0.08
 STANDIN_RATIO, STANDIN_MIN = 0.05, 500
 SPECIES = ("pine_tall", "pine_short", "dead_tree")
+# fix 13 (look sweep 2026-12-03). The walker's points of a section (walker_points): its spawns (district, door, gate
+# arrivals) and its own seam arrivals and portals. A tree of the near tier whose trunk stands within the exporter's
+# TREE_CLOSE_M of one takes the exporter's `@walk_close` copy; a section over its triangle target (`tris_target` of the
+# section or the cut, else TRIS_TARGET: docs/walk-areas.md section 9) trades the far trees for that: the near trees
+# farthest from every walker's point (beyond TREE_KEEP_M) take the far mesh, then the far trees beyond CARD_KEEP_M
+# take the card, farthest first, until it is under the target or none is left
+TRIS_TARGET = 2_000_000
+TREE_KEEP_M, CARD_KEEP_M = 20.0, 40.0
+# ... a seam arrival's first view (the exporter's spawn_view for the seams): kept when the eye's view along its facing
+# and SEAM_VIEW_SPREAD either side runs SEAM_VIEW_M clear of the trunks in the file (TRUNK_R about their axes), else
+# turned by SEAM_TURN_STEP up to SEAM_TURN_MAX (docs/walk-areas.md section 6: the arrival faces the direction of travel
+# within 15 degrees). fix 13b (review 2026-12-03): no tree is ever left out at an arrival (the neighbour's ring still
+# draws it: a seam look mismatch); a trunk still in the way after the clearest turn within SEAM_TURN_MAX is logged
+SEAM_VIEW_M, SEAM_VIEW_SPREAD = 2.0, 25.0
+# fix 14 (look sweep round 3, 2026-12-04: the pines' canopies grey triangle shards at 5-40 m, everywhere). A pine of
+# the near tier takes, by its distance d to the nearest walker's point of the section: d <= the exporter's TREE_CLOSE_M,
+# the exporter's close copy (now the pine's whole master on its own Meshy map, meshy_walk_export.TREE_CLOSE_FULL);
+# TREE_CLOSE_M < d <= IMPOSTOR_M, the impostor; beyond, the near mesh as before. The impostor (impostor_mesh) is
+# IMPOSTOR_VIEWS vertical cards through the trunk's axis, each showing the master as seen square to it (an orthographic
+# Workbench render of the close mesh's own map, flat, IMPOSTOR_PPM pixels a metre, the colour bled out under the
+# cut-out so the mip levels keep no dark fringe), both faces one-sided with normals tilted up and out of the axis
+# (three.js turns a double-sided face's normal on its back); cut at the alpha (MASK). The far cards beyond the ring and
+# the budget's trade (trade_far_trees) take the same impostor
+IMPOSTOR_M = 40.0
+IMPOSTOR_VIEWS = 4
+IMPOSTOR_PPM = 36.0
+IMPOSTOR_MAX_PX = 1024
+IMPOSTOR_SPECIES = ("pine_tall", "pine_short")
+# fix 14b (review of round 3): the card's own facing in the normal made the impostors view-dependent (front-lit
+# 12-16 % brighter than the live pines, back-lit 15-18 % darker) and drew a hard vertical edge where two crossed cards
+# of unlike facing meet; the facing is now small, the up lower, and the atlas's colour scaled by IMPOSTOR_SHADE (the
+# master's needles shade one another, the flat render does not) to the master's on-screen luminance
+IMPOSTOR_NORMAL = (0.70, 0.10, 0.20)   # (out of the axis, the card's own facing, up) before normalising
+IMPOSTOR_SHADE = 0.90                  # the atlas's colour times this (the alpha kept)
+IMPOSTOR_BLEED = 3                     # rounds of colour bled under the transparent texels ...
+IMPOSTOR_FILL = 0.5                    # ... the rest this share of the opaque texels' mean (a coarse mip's fringe dark)
+CLOSE_KEEP_M = 8.0                     # over the triangle target, close pines farther than this take the impostor
+SEAM_TURN_MAX, SEAM_TURN_STEP = 12.0, 4.0
+TRUNK_R = 0.45
 
 
 def log(*a):
@@ -127,9 +166,11 @@ def rep_uv(me):
     return tuple(pts.mean(0))
 
 
-def box_mesh(name, boxes, mat, uv):
+def box_mesh(name, boxes, mat, uv, metres=None):
     """One mesh of boxes: each (centre xyz, size along (u, v, z), yaw degrees of u), in world coordinates, all UVs in a
-    small patch round `uv` of the material's own image."""
+    small patch round `uv` of the material's own image; fix 13 (the gates, posts, stile and decking flat untextured
+    slabs at the seams): with `metres` (a tiled material's repeat), each face's UVs are its own metres along the box's
+    axes (the long axis along u on the sides and the top) over that repeat (box_uv)."""
     bm = bmesh.new()
     lay = bm.loops.layers.uv.new("UVMap")
     for (cx, cy, cz), (su, sv, sz), yaw in boxes:
@@ -141,16 +182,188 @@ def box_mesh(name, boxes, mat, uv):
                 for dz in (-0.5, 0.5):
                     vs.append(bm.verts.new((cx + u[0] * su * du + v[0] * sv * dv, cy + u[1] * su * du + v[1] * sv * dv,
                                             cz + sz * dz)))
-        for f in ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)):
+        for fi, f in enumerate(((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5))):
             face = bm.faces.new([vs[i] for i in f])
             for k, lp in enumerate(face.loops):
-                lp[lay].uv = (uv[0] + 0.004 * (k in (1, 2)), uv[1] + 0.004 * (k in (2, 3)))
+                if metres:
+                    lp[lay].uv = box_uv(tuple(lp.vert.co), u, v, fi, metres)
+                else:
+                    lp[lay].uv = (uv[0] + 0.004 * (k in (1, 2)), uv[1] + 0.004 * (k in (2, 3)))
     bm.normal_update()
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
     me.materials.append(mat)
     return me
+
+
+def box_uv(p, u, v, face_index, metres):
+    """fix 13: a box corner's tiled UV: its world position along the box's axes (a = along u, b = along v, c = up), in
+    repeats of `metres`; the faces in box_mesh's order: 0, 1 the ends across u (b, c), 2, 3 the sides across v (a, c),
+    4, 5 the bottom and the top (a, b)."""
+    a = p[0] * u[0] + p[1] * u[1]
+    b = p[0] * v[0] + p[1] * v[1]
+    c = p[2]
+    s, t = ((b, c), (b, c), (a, c), (a, c), (a, b), (a, b))[face_index]
+    return (s / metres, t / metres)
+
+
+def walker_points(cut: dict, sid: str, spawn_xy=()) -> list:
+    """fix 13: where the walker stands in section `sid`: the given spawn points (x, y) and the section's own seam
+    arrivals and portals (walk_cut.seam_nodes), [(x, y)]."""
+    pts = [(float(x), float(y)) for x, y in spawn_xy]
+    for seam_id, sides in wc.all_seam_nodes(cut).items():
+        for side in ("a", "b"):
+            if sides[side]["section"] != sid:
+                continue
+            pts += [(float(q["xy"][0]), float(q["xy"][1])) for q in sides[side]["arrivals"] + sides[side]["portals"]]
+    return pts
+
+
+def ray_circles(x: float, y: float, deg: float, circles, far: float = 50.0):
+    """fix 13: the first of the circles (name, cx, cy, r) a 2D ray from (x, y) along `deg` (counter-clockwise from
+    east) meets: (distance, name), or (far, None)."""
+    dx, dy = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    best = (far, None)
+    for name, cx, cy, r in circles:
+        ox, oy = x - cx, y - cy
+        b = ox * dx + oy * dy
+        c = ox * ox + oy * oy - r * r
+        if c <= 0.0:
+            return (0.0, name)             # standing inside its reach
+        disc = b * b - c
+        if disc < 0.0 or b > 0.0:
+            continue
+        t = -b - math.sqrt(disc)
+        if 0.0 <= t < best[0]:
+            best = (t, name)
+    return best
+
+
+def seam_view(x: float, y: float, facing: float, circles) -> tuple:
+    """fix 13: (facing, clear run, blocking trunk or None) for a seam arrival: its facing kept when the view along it
+    and SEAM_VIEW_SPREAD either side runs SEAM_VIEW_M clear of the trunks, else the first of the turns by SEAM_TURN_STEP
+    up to SEAM_TURN_MAX that does, else the clearest turn and the trunk nearest on its view."""
+    turns = [0.0]
+    k = SEAM_TURN_STEP
+    while k <= SEAM_TURN_MAX + 1e-9:
+        turns += [k, -k]
+        k += SEAM_TURN_STEP
+    runs = []
+    for t in turns:
+        hits = [ray_circles(x, y, facing + t + d, circles) for d in (-SEAM_VIEW_SPREAD, 0.0, SEAM_VIEW_SPREAD)]
+        run, who = min(hits)
+        if run >= SEAM_VIEW_M:
+            return facing + t, run, None
+        runs.append((run, t, who))
+    run, t, who = max(runs, key=lambda q: q[0])
+    return facing + t, run, who
+
+
+def demote_order(trees, pts, keep_m: float) -> list:
+    """fix 13: the trees (name, x, y) farther than keep_m from every walker's point, farthest first: [(metres, name)]."""
+    out = []
+    for name, x, y in trees:
+        d = min((math.hypot(x - a, y - b) for a, b in pts), default=1e9)
+        if d > keep_m:
+            out.append((d, name))
+    return sorted(out, reverse=True)
+
+
+def tree_kind(d: float, close_m: float, imp_m: float = IMPOSTOR_M) -> str:
+    """fix 14: a near pine's mesh by its distance `d` to the section's nearest walker's point: close, impostor, near."""
+    if d <= close_m:
+        return "close"
+    if d <= imp_m:
+        return "impostor"
+    return "near"
+
+
+def impostor_layout(r_m: float, h_m: float, views: int = IMPOSTOR_VIEWS, ppm: float = IMPOSTOR_PPM,
+                    max_px: int = IMPOSTOR_MAX_PX) -> dict:
+    """fix 14: the impostor atlas for a tree of crown radius `r_m` (from the trunk's axis) and height `h_m`: each view's
+    cell (w, h) in pixels (multiples of 8) and metres, the grid (cols, rows) and the atlas size, never over `max_px` a
+    side (the exporter's guard: 1024; the pixels a metre lowered to fit)."""
+    cols = int(math.ceil(math.sqrt(views)))
+    rows = int(math.ceil(views / cols))
+    ppm = min(ppm, (max_px // cols - 8) / (2.0 * r_m * 1.02), (max_px // rows - 8) / (h_m * 1.02))
+    cw = int(math.ceil(2.0 * r_m * 1.02 * ppm / 8.0)) * 8
+    ch = int(math.ceil(h_m * 1.02 * ppm / 8.0)) * 8
+    return dict(cell_px=(cw, ch), cell_m=(cw / ppm, ch / ppm), grid=(cols, rows), atlas_px=(cols * cw, rows * ch))
+
+
+def impostor_cards(axis, z0: float, lay: dict, views: int = IMPOSTOR_VIEWS) -> list:
+    """fix 14: the impostor's cards: for view k, its plane through the axis (x, y) at k x 180 / views degrees, the
+    corners (x, y, z) of its front face (seen from +normal, counter-clockwise), their atlas UVs, the plane's normal and
+    its along vector. The view's camera looks along -normal; its image's right is along -along (see render_impostors)."""
+    cx, cy = axis
+    wm, hm = lay["cell_m"]
+    cols, rows = lay["grid"]
+    out = []
+    for k in range(views):
+        th = math.radians(k * 180.0 / views)
+        a = (math.cos(th), math.sin(th))
+        n = (-math.sin(th), math.cos(th))
+        col, row = k % cols, k // cols
+        u0, u1 = col / cols, (col + 1) / cols
+        v0, v1 = row / rows, (row + 1) / rows
+        # seen from +n the image's right is -a: the corner at +a is the image's left
+        corners = [(cx + a[0] * wm / 2, cy + a[1] * wm / 2, z0), (cx - a[0] * wm / 2, cy - a[1] * wm / 2, z0),
+                   (cx - a[0] * wm / 2, cy - a[1] * wm / 2, z0 + hm), (cx + a[0] * wm / 2, cy + a[1] * wm / 2, z0 + hm)]
+        uvs = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+        out.append(dict(corners=corners, uvs=uvs, normal=n, along=a))
+    return out
+
+
+def impostor_normal(side: float, card_n, along, sign: float, w=IMPOSTOR_NORMAL) -> tuple:
+    """fix 14: a corner's normal: out of the axis (`sign` along the card), the face's own facing (`side` x the card's
+    normal), up; normalised."""
+    x = w[0] * sign * along[0] + w[1] * side * card_n[0]
+    y = w[0] * sign * along[1] + w[1] * side * card_n[1]
+    z = w[2]
+    k = math.sqrt(x * x + y * y + z * z)
+    return (x / k, y / k, z / k)
+
+
+def shifted(arr: np.ndarray, dy: int, dx: int) -> np.ndarray:
+    """fix 14b: `arr` moved by (dy, dx) texels with zeros (False) coming in at the edges: np.roll wrapped one side's
+    texels onto the other, across the atlas's edges."""
+    p = max(abs(dy), abs(dx))
+    pad = [(p, p), (p, p)] + [(0, 0)] * (arr.ndim - 2)
+    q = np.pad(arr, pad)
+    h, w = arr.shape[:2]
+    return q[p - dy:p - dy + h, p - dx:p - dx + w]
+
+
+def bleed(rgba: np.ndarray, rounds: int = IMPOSTOR_BLEED, fill: float = IMPOSTOR_FILL) -> np.ndarray:
+    """fix 14: the colour of the opaque texels (alpha over 0.5 / 255) carried out under the transparent ones, `rounds`
+    rounds (their 8-neighbours' mean), the rest `fill` x the opaque mean (look sweep: a light bleed showed as pale
+    bands and blots where a coarse mip of an edge-on card passes the cut); the alpha kept. fix 14b: nothing comes in
+    across the image's edges (padded, not wrapped); render_impostors bleeds each view's cell on its own."""
+    a = rgba.copy()
+    valid = a[..., 3] > 0.002
+    if not valid.any():
+        return a
+    rgb = np.where(valid[..., None], a[..., :3], 0.0)
+    for _ in range(rounds):
+        if valid.all():
+            break
+        acc = np.zeros_like(rgb)
+        cnt = np.zeros(valid.shape, np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == 0 and dx == 0:
+                    continue
+                sv = shifted(valid, dy, dx)
+                acc += shifted(rgb, dy, dx) * sv[..., None]
+                cnt += sv
+        grow = (~valid) & (cnt > 0)
+        rgb[grow] = acc[grow] / cnt[grow][:, None]
+        valid = valid | grow
+    if not valid.all():
+        rgb[~valid] = rgb[a[..., 3] > 0.002].mean(axis=0) * fill
+    a[..., :3] = rgb
+    return a
 
 
 # ------------------------------------------------------------------------------------------------ the cards
@@ -233,6 +446,160 @@ def card_mesh(E, sp, out_dir, info):
     img.name = "HM_Card_" + sp
     mat = bpy.data.materials.new("HM_Card_" + sp)
     E.gltf_material(mat, base=img, rough=0.9, alpha_mask=True)
+    me.materials.append(mat)
+    return me
+
+
+def impostor_source(sp: str, sunk: bool):
+    """fix 14: the mesh the species' impostor is rendered from: the exporter's close copy (the whole master,
+    TREE_CLOSE_FULL), else its near mesh; the `_sunk` copies for the sunk variant. None without one."""
+    for base in ("%s@walk_close" % sp, "%s@walk_near" % sp):
+        me = bpy.data.meshes.get(base + ("_sunk" if sunk else ""))
+        if me is not None and me.materials and me.materials[0] is not None:
+            return me
+    return None
+
+
+def trunk_axis(E, sp: str, me) -> tuple:
+    """fix 14: the bare trunk's axis (x, y) in the mesh's frame: the median of its vertices in the species' bare-trunk
+    band (the exporter's TRUNK_BAND), else the middle of its box."""
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    band = getattr(E, "TRUNK_BAND", {}).get(sp)
+    if band:
+        sel = co[(co[:, 2] > band[0]) & (co[:, 2] < band[1])]
+        if len(sel):
+            return float(np.median(sel[:, 0])), float(np.median(sel[:, 1]))
+    lo, hi = co.min(0), co.max(0)
+    return float(lo[0] + hi[0]) / 2.0, float(lo[1] + hi[1]) / 2.0
+
+
+def impostor_key(tris: int) -> str:
+    """fix 14b: the atlas cache's key: the source's triangles and every parameter the atlas depends on (a reused atlas
+    from other parameters went unnoticed in round 3)."""
+    import hashlib
+    sig = repr((tris, IMPOSTOR_VIEWS, IMPOSTOR_PPM, IMPOSTOR_MAX_PX, IMPOSTOR_SHADE, IMPOSTOR_BLEED, IMPOSTOR_FILL,
+                "cellbleed-pad-1"))
+    return "%d_%s" % (tris, hashlib.sha1(sig.encode()).hexdigest()[:8])
+
+
+def render_impostors(E, out_dir) -> dict:
+    """fix 14: one atlas a species (and its sunk variant), IMPOSTOR_VIEWS orthographic views of impostor_source square
+    to impostor_cards' planes (Workbench, flat, its own map, Standard view), the colour bled under the cut-out
+    (bleed), written once into <out>/impostors/ (the name carries impostor_key: the source's triangles and the
+    parameters) and reused by every section.
+    {key: dict(png, axis, z0, layout, source, sunk)}, key the species or `<species>_sunk`."""
+    done = {}
+    os.makedirs(os.path.join(out_dir, "impostors"), exist_ok=True)
+    for sp in IMPOSTOR_SPECIES:
+        for sunk in (False, True):
+            src = impostor_source(sp, sunk)
+            if src is None:
+                continue
+            key = sp + ("_sunk" if sunk else "")
+            axis = trunk_axis(E, sp, src)
+            co = np.empty(len(src.vertices) * 3)
+            src.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            r = float(np.percentile(np.hypot(co[:, 0] - axis[0], co[:, 1] - axis[1]), 99.7))
+            z0, z1 = float(co[:, 2].min()), float(co[:, 2].max())
+            lay = impostor_layout(r, z1 - z0)
+            cards = impostor_cards(axis, z0, lay)
+            png = os.path.join(out_dir, "impostors", "%s_%s.png" % (key, impostor_key(tris_of(src))))
+            done[key] = dict(png=png, axis=axis, z0=z0, layout=lay, source=src.name, sunk=sunk, cards=cards)
+            if os.path.exists(png):
+                continue
+            cw, ch = lay["cell_px"]
+            wm, hm = lay["cell_m"]
+            cols, rows = lay["grid"]
+            atlas = np.zeros((rows * ch, cols * cw, 4), np.float32)
+            sc = bpy.data.scenes.new("HM_ImpScene")
+            ob = bpy.data.objects.new("imp_src", src)
+            sc.collection.objects.link(ob)
+            cam = bpy.data.cameras.new("imp_cam")
+            cam.type = "ORTHO"
+            cam.ortho_scale = max(wm, hm)
+            cam.clip_start, cam.clip_end = 0.1, 400.0
+            co_ = bpy.data.objects.new("imp_cam", cam)
+            sc.collection.objects.link(co_)
+            sc.camera = co_
+            sc.render.engine = "BLENDER_WORKBENCH"
+            sc.display.shading.light = "FLAT"
+            sc.display.shading.color_type = "TEXTURE"
+            sc.render.film_transparent = True
+            sc.render.resolution_x, sc.render.resolution_y = cw, ch
+            sc.render.resolution_percentage = 100
+            sc.view_settings.view_transform = "Standard"
+            sc.render.image_settings.file_format = "PNG"
+            sc.render.image_settings.color_mode = "RGBA"
+            tmp = os.path.join(out_dir, "impostors", "_view.png")
+            sc.render.filepath = tmp
+            for k, c in enumerate(cards):
+                n = Vector((c["normal"][0], c["normal"][1], 0.0))
+                centre = Vector((axis[0], axis[1], z0 + hm / 2.0))
+                co_.location = centre + n * 150.0
+                co_.rotation_euler = (-n).to_track_quat("-Z", "Y").to_euler()
+                bpy.ops.render.render(write_still=True, scene=sc.name)
+                img = bpy.data.images.load(tmp, check_existing=False)
+                px = np.array(img.pixels[:], np.float32).reshape(ch, cw, 4)
+                bpy.data.images.remove(img)
+                px[..., :3] *= IMPOSTOR_SHADE
+                col, row = k % cols, k // cols
+                atlas[row * ch:(row + 1) * ch, col * cw:(col + 1) * cw] = bleed(px)   # fix 14b: a cell at a time
+            os.remove(tmp)
+            out = bpy.data.images.new("HM_imp_tmp", cols * cw, rows * ch, alpha=True)
+            out.pixels.foreach_set(atlas.ravel())
+            out.filepath_raw = png
+            out.file_format = "PNG"
+            out.save()
+            bpy.data.images.remove(out)
+            bpy.data.objects.remove(ob)
+            bpy.data.objects.remove(co_)
+            bpy.data.cameras.remove(cam)
+            bpy.data.scenes.remove(sc)
+            cover = float((atlas[..., 3] > 0.5).mean())
+            done[key]["cover"] = round(cover, 3)
+            log("impostor", key, "from", src.name, tris_of(src), "tris", "%dx%d" % (cols * cw, rows * ch),
+                "cover %.3f" % cover, png)
+    return done
+
+
+def impostor_mesh(E, key: str, info: dict):
+    """fix 14: the impostor's mesh: each card two one-sided quads (front and back, 4 triangles), their corners'
+    normals by impostor_normal, on the atlas (MASK, back faces culled)."""
+    name = "HM_Imp_" + key
+    if name in bpy.data.meshes:
+        return bpy.data.meshes[name]
+    V, F, UV, N = [], [], [], []
+    for c in info["cards"]:
+        n, a = c["normal"], c["along"]
+        signs = (1.0, -1.0, -1.0, 1.0)  # the corners' side of the axis along the card (impostor_cards' order)
+        for side in (1.0, -1.0):
+            b = len(V)
+            order = (0, 1, 2, 3) if side > 0 else (1, 0, 3, 2)
+            for i in order:
+                V.append(c["corners"][i])
+                UV.append(c["uvs"][i])
+                N.append(impostor_normal(side, n, a, signs[i]))
+            F.append((b, b + 1, b + 2, b + 3))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(V, [], F)
+    uvl = me.uv_layers.new(name="UVMap")
+    for p in me.polygons:
+        for li in p.loop_indices:
+            uvl.data[li].uv = UV[me.loops[li].vertex_index]
+    me.normals_split_custom_set([N[me.loops[li].vertex_index] for li in range(len(me.loops))])
+    img = bpy.data.images.load(info["png"], check_existing=False)
+    img.pack()
+    img.name = name
+    mat = bpy.data.materials.new(name)
+    E.gltf_material(mat, base=img, rough=1.0, alpha_mask=True, cull=True)
+    # no specular (KHR_materials_specular 0): a card seen edge-on caught the grazing Fresnel sheen as a pale line the
+    # height of the tree (look check of the smoke frames)
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = 0.0
     me.materials.append(mat)
     return me
 
@@ -456,7 +823,7 @@ def place_model(E, me, name, centre, yaw_deg, scale_along, z, parent, coll_targe
     return o
 
 
-def cut_section(E, X, cut, sec, args, cards):
+def cut_section(E, X, cut, sec, args, cards, imps=None):
     t0 = time.time()
     sid = sec["id"]
     P = sec["polygon"]
@@ -493,6 +860,10 @@ def cut_section(E, X, cut, sec, args, cards):
     mat_timber = bpy.data.materials.get("split_rail_fence")
     mat_stone = bpy.data.materials.get("drystone_wall")
     uv_timber, uv_stone = rep_uv(mesh["split_rail_fence@walk"]), rep_uv(mesh["drystone_wall@walk"])
+    tiled = tiled_materials(E)            # fix 13
+    mesh["gate_near"] = bpy.data.meshes.get("Frostbound_Gate@walk_mid")
+    info["seam_gate_mesh"] = (mesh["gate_near"] or mesh["Frostbound_Gate@walk"]).name
+    info["tiled"] = {k: [m.name, round(r, 3)] for k, (m, r) in tiled.items()}
     # ---- the objects
     imgs, scache = Images(), {}
     groups = {}
@@ -502,7 +873,28 @@ def cut_section(E, X, cut, sec, args, cards):
             groups[name] = X.empty(name, parent=root)
         return groups[name]
 
+    # fix 13: the walker's points of this section (its spawns inside the polygon, its own seam arrivals and portals)
+    walk_pts = walker_points(cut, sid, [tuple(o.matrix_world.translation)[:2] for o in under(root)
+                                        if o.name.startswith("Spawn_") and wc.poly_contains(P, *tuple(o.matrix_world.translation)[:2])])
+    close_m = float(getattr(E, "TREE_CLOSE_M", 12.0))
+    info["walker_points"] = len(walk_pts)
+
+    imps = imps or {}
+
+    def tree_mesh(sp, kind, o):
+        """the species' `@walk_<kind>` mesh, its `_sunk` copy for a tree the original sank (exporter fix 6); fix 13b:
+        None for a sunk tree when there is no `_sunk` copy of that kind (it keeps its mesh: no snow mound back).
+        fix 14: kind "impostor", the species' impostor (its sunk one for a sunk tree), None without one."""
+        if kind == "impostor":
+            key = sp + ("_sunk" if o.get("wdi_sunk_src") else "")
+            return impostor_mesh(E, key, imps[key]) if key in imps else None
+        base = "%s@walk_%s" % (sp, kind)
+        if o.get("wdi_sunk_src"):
+            return bpy.data.meshes.get(base + "_sunk")
+        return bpy.data.meshes.get(base)
+
     counts = {}
+    n_close = n_imp = 0
     for o in [o for o in under(root) if o.type == "MESH" and o.name != "HM_Gate_pieces"]:
         tier = plan.get(o.name)
         if tier is None:
@@ -511,12 +903,32 @@ def cut_section(E, X, cut, sec, args, cards):
         counts[tier] = counts.get(tier, 0) + 1
         sp = o.get("wdi_model") or o.name.split("@")[0].split(".")[0]
         if tier in ("tree_near", "tree_far"):
-            want = "%s@walk_%s" % (sp, "near" if tier == "tree_near" else "far")
-            if o.data.name != want and want in bpy.data.meshes:
-                o.data = bpy.data.meshes[want]
-                reparent(o, group("I_%s_cut_%s" % (sp, tier[5:])))
+            kind = "near" if tier == "tree_near" else "far"
+            # a near tree keeps the exporter's close copy by a spawn or a door (meshy_walk_export fix 12); fix 13: and
+            # takes it within TREE_CLOSE_M of this file's walker's points (the seams' arrivals too)
+            t = o.matrix_world.translation
+            d_walk = min((math.hypot(t.x - a, t.y - b) for a, b in walk_pts), default=1e9)
+            if sp in IMPOSTOR_SPECIES:
+                # fix 14: a pine by this file's walker's points: close (the whole master) or the impostor, whatever its
+                # tier (a far pine that close too); else its tier's mesh
+                k14 = tree_kind(d_walk, close_m)
+                if k14 != "near" and tree_mesh(sp, k14, o) is not None:
+                    kind = k14
+            elif tier == "tree_near" and d_walk <= close_m and tree_mesh(sp, "close", o) is not None:
+                kind = "close"
+            # (fix 12's close copy by the exporter's own points stays, but for the pines: this file's points decide)
+            keep = (tier == "tree_near" and o.data.name.startswith(sp + "@walk_close") and sp not in IMPOSTOR_SPECIES)
+            want = tree_mesh(sp, kind, o)
+            if want is not None and o.data != want and not keep:
+                o.data = want
+                reparent(o, group("I_%s_cut_%s" % (sp, kind)))
+            n_close += o.data.name.startswith(sp + "@walk_close")
+            n_imp += o.data.name.startswith("HM_Imp_")
         elif tier == "tree_card":
-            if sp in cards:
+            if tree_mesh(sp, "impostor", o) is not None:   # fix 14: the impostor in place of the far mesh's card
+                o.data = tree_mesh(sp, "impostor", o)
+                reparent(o, group("I_%s_cut_impostor" % sp))
+            elif sp in cards:
                 o.data = card_mesh(E, sp, args.cut_out, cards[sp])
                 reparent(o, group("I_card_" + sp))
             else:
@@ -544,7 +956,30 @@ def cut_section(E, X, cut, sec, args, cards):
                 m["wdi_cut_half"] = True
                 halved += 1
     info["tiers"] = counts
+    info["trees_close"] = n_close
+    info["trees_impostor"] = n_imp
     info["ground_materials_halved"] = halved
+    # ---- fix 13: the seam arrivals' first views (seam_view): turned up to SEAM_TURN_MAX (the contract's 15 degrees)
+    # off a trunk in the way; fix 13b: a trunk still in the way is logged, never left out (seam look mismatch)
+    seam_face, blocked = {}, []
+    tcache = {}
+    circles = [(o.name,) + trunk_xy(E, o, tcache) + (TRUNK_R,) for o in under(root)
+               if o.type == "MESH" and X.cat.get(o.name) in wc.TREE_CATS and plan.get(o.name) in ("tree_near", "tree_far")]
+    for seam_id, sides in wc.all_seam_nodes(cut).items():
+        for side in ("a", "b"):
+            if sides[side]["section"] != sid:
+                continue
+            for q in sides[side]["arrivals"]:
+                f, run, who = seam_view(q["xy"][0], q["xy"][1], q["facing_deg"], circles)
+                if who is not None:
+                    blocked.append(dict(arrival=q["name"], tree=who, run_m=round(run, 2),
+                                        turned_deg=round(f - q["facing_deg"], 1)))
+                    log("seam arrival", q["name"], "view meets the trunk of", who, "at %.2f m" % run,
+                        "after the clearest turn of %.1f deg (kept: no tree is left out)" % (f - q["facing_deg"]))
+                if abs(f - q["facing_deg"]) > 1e-6:
+                    seam_face[q["name"]] = f
+    info["seam_arrivals_turned"] = {k: round(v, 1) for k, v in seam_face.items()}
+    info["seam_arrivals_blocked"] = blocked
     # ---- the cave gates' kit: the faces of the gates in this section or its ring
     kit = bpy.data.objects.get("HM_Gate_pieces")
     if kit is not None and getattr(args, "gates", None):
@@ -573,6 +1008,16 @@ def cut_section(E, X, cut, sec, args, cards):
     new_own = new_other = 0
     extra_boxes = []
     per_bar = {}
+    # meshy_walk_export fix 12: a drystone piece whose centre lies within the exporter's NEAR_KIT_M of a spawn of this
+    # section (district, door and gate arrivals inside its polygon) takes the `@walk_mid` copy, as the exporter's own
+    # walls by a spawn do
+    # fix 13b (review 2026-12-03): the drystone barrier pieces' mid copy stays keyed on the section's spawns only, as
+    # before fix 13 (the seam points drive the close trees and the gate, not the kits' mid tiers: budget)
+    near_pts = [tuple(o.matrix_world.translation)[:2] for o in under(root) if o.name.startswith("Spawn_")]
+    near_pts = [(x, y) for x, y in near_pts if wc.poly_dist(P, x, y) <= 0.0]
+    mid_m = getattr(E, "NEAR_KIT_M", {}).get("drystone_wall")
+    mid_wall = bpy.data.meshes.get("drystone_wall@walk_mid")
+    n_mid = 0
     for p in pieces:
         own = sid in p["sections"]
         half = p["length"] / 2 + 1.0
@@ -583,18 +1028,25 @@ def cut_section(E, X, cut, sec, args, cards):
         if p["kind"] in ("box_gate", "box_post"):
             a, b = p["a"], p["b"]
             z = min(ground_at(ground_bvh, *a), ground_at(ground_bvh, *b))
-            me = gate_leaves_mesh("HM_Cut_%s" % p["barrier"], a, b, z, mat_timber, uv_timber, leaves=(p["kind"] == "box_gate"))
+            wood_m, wood_r = tiled.get("wood", (mat_timber, None))
+            me = gate_leaves_mesh("HM_Cut_%s" % p["barrier"], a, b, z, wood_m, uv_timber, leaves=(p["kind"] == "box_gate"),
+                                  metres=wood_r)
             o = bpy.data.objects.new(me.name, me)
             target.objects.link(o)
             o.parent = root
         else:
             m = mesh[p["model"]]
+            gname = "I_cut_%s_%d" % (p["barrier"], (p["index"] - 1) // int(cut.get("barrier_group_pieces", 6)))
+            if (p["model"] == "drystone_wall@walk" and mid_wall is not None and mid_m and near_pts
+                    and min(math.hypot(p["centre"][0] - x, p["centre"][1] - y) for x, y in near_pts)
+                    <= mid_m):
+                m, gname = mid_wall, gname + "_mid"
+                n_mid += 1
             u = (math.cos(math.radians(p["yaw_deg"])), math.sin(math.radians(p["yaw_deg"])))
             ends = [(p["centre"][0] + u[0] * p["length"] / 2 * s, p["centre"][1] + u[1] * p["length"] / 2 * s) for s in (-1, 0, 1)]
             z = min(ground_at(ground_bvh, x, y) for x, y in ends) - 0.05
-            k = (p["index"] - 1) // int(cut.get("barrier_group_pieces", 6))
             o = place_model(E, m, "HM_Cut_%s_%d" % (p["barrier"], p["index"]), p["centre"], p["yaw_deg"], p["scale"], z,
-                            group("I_cut_%s_%d" % (p["barrier"], k)), target)
+                            group(gname), target)
         o["wdi_cut_piece"] = p["barrier"]
         X.cat[o.name] = "walls_fences_gates"
         per_bar[p["barrier"]] = per_bar.get(p["barrier"], 0) + 1
@@ -607,13 +1059,15 @@ def cut_section(E, X, cut, sec, args, cards):
         if not own and not (sec["new_pieces"] and wc.poly_dist(P, *c) <= sec["ring_m"] + w):
             continue
         objs, boxes = seam_device(E, seam, c, n, t, w, mesh, gate_scale, ground_bvh, mat_timber, uv_timber,
-                                  mat_stone, uv_stone, target, root)
+                                  mat_stone, uv_stone, target, root, tiled)
         for o in objs:
             o["wdi_seam_device"] = seam["id"]
             X.cat[o.name] = "walls_fences_gates"
         if own and sid == seam["a"]:
             extra_boxes += boxes
-    info["new_pieces"] = dict(own=new_own, others=new_other, by_barrier=per_bar)
+    info["new_pieces"] = dict(own=new_own, others=new_other, by_barrier=per_bar, drystone_mid=n_mid)
+    # ---- fix 13: over the section's triangle target, the far trees pay for the near detail (demote_order)
+    info["budget"] = trade_far_trees(E, X, cut, sec, root, walk_pts, cards, args, group, tree_mesh)
     # ---- lights: within the polygon and its ring, at most max_lights, nearest first
     lights = sorted((wc.poly_dist(P, o.location.x, o.location.y), o.name) for o in under(root) if o.type == "LIGHT")
     keep_l = {n for d, n in lights if d <= sec["ring_m"]}
@@ -662,10 +1116,14 @@ def cut_section(E, X, cut, sec, args, cards):
                 e.empty_display_type = "SINGLE_ARROW"
                 e.location = (p["xy"][0], p["xy"][1], ground_at(cbvh, *p["xy"], top=60.0) + 0.05)
                 e.rotation_mode = "XYZ"
-                e.rotation_euler = (0.0, 0.0, math.radians(p["facing_deg"] - 90.0))
+                face = seam_face.get(p["name"], p["facing_deg"])  # fix 13: turned off a trunk (seam_view)
+                e.rotation_euler = (0.0, 0.0, math.radians(face - 90.0))
                 e.parent = root
                 for k, v in p["extras"].items():
                     e[k] = v
+                if p["name"] in seam_face:
+                    e["wdi_facing_deg"] = round(((face + 180.0) % 360.0) - 180.0, 3)
+                    e["wdi_facing_seam"] = p["extras"]["wdi_facing_deg"]
                 e["wdi_facing_note"] = "degrees counter-clockwise from east (Blender +X) in the ground plane; glTF -Z of the node"
                 e["wdi_scene"], e["wdi_area"], e["wdi_core"] = "overworld", sid, False
                 n_nodes += 1
@@ -686,8 +1144,91 @@ def cut_section(E, X, cut, sec, args, cards):
     return info
 
 
-def gate_leaves_mesh(name, a, b, z, mat, uv, leaves=True):
-    """Box-built gate leaves on two posts (or one short panel), in the timber of split_rail_fence@walk."""
+def trunk_xy(E, o, cache: dict) -> tuple:
+    """fix 13: a tree's trunk in plan: the median of its mesh's vertices in the species' bare-trunk band (the
+    exporter's TRUNK_BAND, master z) through its matrix; its origin where the band is empty."""
+    me = o.data
+    sp = o.get("wdi_model") or o.name.split("@")[0].split(".")[0]
+    if me.name not in cache:
+        band = getattr(E, "TRUNK_BAND", {}).get(sp)
+        c = None
+        if band:
+            co = np.empty(len(me.vertices) * 3)
+            me.vertices.foreach_get("co", co)
+            co = co.reshape(-1, 3)
+            sel = co[(co[:, 2] > band[0]) & (co[:, 2] < band[1])]
+            if len(sel):
+                c = (float(np.median(sel[:, 0])), float(np.median(sel[:, 1])))
+        cache[me.name] = c
+    c = cache[me.name]
+    if c is None:
+        t = o.matrix_world.translation
+        return (t.x, t.y)
+    w = o.matrix_world @ Vector((c[0], c[1], 0.0))
+    return (w.x, w.y)
+
+
+def trade_far_trees(E, X, cut, sec, root, walk_pts, cards, args, group, tree_mesh=None) -> dict:
+    """fix 13: a section over its triangle target (`tris_target` of the section or the cut, else TRIS_TARGET) trades
+    its far trees for the near detail (fix 14: first the pines farther than IMPOSTOR_M take their impostor, then the
+    close pines farther than CLOSE_KEEP_M): the near
+    trees farther than TREE_KEEP_M from every walker's point take the far
+    mesh, then the far trees farther than CARD_KEEP_M take the card, farthest first, until the file is under the
+    target or none is left. What it did, for the report."""
+    target = int(sec.get("tris_target", cut.get("tris_target", TRIS_TARGET)))
+    meshes = [o for o in under(root) if o.type == "MESH" and not o.name.startswith("HM_Collision")]
+    total = sum(tris_of(o.data) for o in meshes)
+    out = dict(target=target, before=total, to_impostor=0, to_far=0, to_card=0)
+    if total <= target:
+        out["after"] = total
+        return out
+    trees = [o for o in meshes if X.cat.get(o.name) in wc.TREE_CATS]
+    by_name = {o.name: o for o in trees}
+
+    def sp_of(o):
+        return o.get("wdi_model") or o.name.split("@")[0].split(".")[0]
+
+    def imp_of(o):
+        return tree_mesh(sp_of(o), "impostor", o) if tree_mesh is not None else None
+
+    # fix 14: a pine's card is its impostor (from its master); the other species keep the far mesh's card
+    stages = (("impostor", IMPOSTOR_M, lambda o: sp_of(o) in IMPOSTOR_SPECIES and imp_of(o) is not None
+               and ("@walk_near" in o.data.name or "@walk_far" in o.data.name)),
+              ("impostor", CLOSE_KEEP_M, lambda o: sp_of(o) in IMPOSTOR_SPECIES and imp_of(o) is not None
+               and "@walk_close" in o.data.name),
+              ("far", TREE_KEEP_M, lambda o: "@walk_near" in o.data.name),
+              ("card", CARD_KEEP_M, lambda o: "@walk_far" in o.data.name and (sp_of(o) in cards or imp_of(o) is not None)))
+    for kind, keep_m, pick in stages:
+        cand = [(o.name, o.matrix_world.translation.x, o.matrix_world.translation.y) for o in trees if pick(o)]
+        for _d, name in demote_order(cand, walk_pts, keep_m):
+            if total <= target:
+                break
+            o = by_name[name]
+            sp = sp_of(o)
+            if kind == "far":
+                base = sp + "@walk_far"
+                # fix 13b: a sunk tree with no `_sunk` far copy keeps its mesh (no snow mound back)
+                new = bpy.data.meshes.get(base + "_sunk") if o.get("wdi_sunk_src") else bpy.data.meshes.get(base)
+            elif kind == "impostor":
+                new = imp_of(o)
+            else:
+                new = imp_of(o) or (card_mesh(E, sp, args.cut_out, cards[sp]) if sp in cards else None)
+            if new is None:
+                continue
+            total += tris_of(new) - tris_of(o.data)
+            o.data = new
+            reparent(o, group({"far": "I_%s_cut_far" % sp, "impostor": "I_%s_cut_impostor" % sp}.get(kind, "I_card_" + sp)))
+            out["to_" + kind] += 1
+        if total <= target:
+            break
+    out["after"] = total
+    log("budget", sec["id"], out)
+    return out
+
+
+def gate_leaves_mesh(name, a, b, z, mat, uv, leaves=True, metres=None):
+    """Box-built gate leaves on two posts (or one short panel), in the timber of split_rail_fence@walk (fix 13: or the
+    tiled plank wood, `metres` its repeat)."""
     ax, ay = a
     bx, by = b
     L = math.hypot(bx - ax, by - ay)
@@ -702,12 +1243,44 @@ def gate_leaves_mesh(name, a, b, z, mat, uv, leaves=True):
             boxes.append(((cx, cy, z + h), (s1 - s0, 0.05, 0.1), yaw))
         for s in (s0 + 0.05, s1 - 0.05):
             boxes.append(((ax + u[0] * s, ay + u[1] * s, z + 0.72), (0.09, 0.06, 1.0), yaw))
-    return box_mesh(name, boxes, mat, uv)
+    return tiled_rebase(box_mesh(name, boxes, mat, uv, metres=metres), metres)
+
+
+def tiled_rebase(me, metres):
+    """fix 13: a tiled box mesh's UVs moved by whole repeats near the origin (the exporter's rebase_uv)."""
+    if metres:
+        E_ = sys.modules.get("meshy_walk_export") or sys.modules.get("__main__")
+        if E_ is not None and hasattr(E_, "rebase_uv"):
+            E_.rebase_uv(me, 1.0)
+    return me
+
+
+def tiled_materials(E) -> dict:
+    """fix 13: the exporter's tiled materials for the box-built seam pieces: {"wood": (material, metres),
+    "stone": (material, metres)}, each where the blend has it (HM_Planks: the dock's and the sleepers' old wood, the
+    map's plank role; HM_StoneWall: the built walls' rubble stone)."""
+    out = {}
+    for key, mname, role in (("wood", "HM_Planks", None), ("stone", "HM_StoneWall", "stone_wall")):
+        m = bpy.data.materials.get(mname)
+        if m is None:
+            continue
+        try:
+            metres = float(E.vb.ph_metres(role or E.vb.GROUND["w"]))
+        except Exception as e:  # noqa: BLE001  (no lock file: the old flat look, said in the log)
+            log("tiled material", mname, "has no repeat size:", e)
+            continue
+        out[key] = (m, metres)
+    return out
 
 
 def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timber, mat_stone, uv_stone,
-                target, root):
-    """The visible device of one seam; returns its objects and the collision boxes it needs (the decking)."""
+                target, root, tiled=None):
+    """The visible device of one seam; returns its objects and the collision boxes it needs (the decking). fix 13: a
+    Frostbound gate is the exporter's near copy (`Frostbound_Gate@walk_mid`, mesh["gate_near"]) where there is one;
+    the box-built gates, decking and stile take the tiled wood and stone (`tiled`, tiled_materials) where there are."""
+    tiled = tiled or {}
+    wood_m, wood_r = tiled.get("wood", (mat_timber, None))
+    stone_m, stone_r = tiled.get("stone", (mat_stone, None))
     d = seam["device"]
     a = (c[0] - t[0] * w / 2, c[1] - t[1] * w / 2)
     b = (c[0] + t[0] * w / 2, c[1] + t[1] * w / 2)
@@ -715,7 +1288,7 @@ def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timb
     objs, boxes = [], []
     yaw_t = math.degrees(math.atan2(t[1], t[0]))
     if d["kind"] == "frostbound_gate":
-        m = mesh["Frostbound_Gate@walk"]
+        m = mesh.get("gate_near") or mesh["Frostbound_Gate@walk"]
         lo, hi = local_dims(m)
         long_x = (hi[0] - lo[0]) >= (hi[1] - lo[1])
         yaw = math.radians(yaw_t - (0.0 if long_x else 90.0))
@@ -731,7 +1304,7 @@ def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timb
         objs.append(o)
     elif d["kind"] == "box_gate":
         pa, pb = (d["posts"][0], d["posts"][1]) if d.get("posts") else (a, b)
-        me = gate_leaves_mesh("HM_Cut_gate_" + seam["id"], pa, pb, zg, mat_timber, uv_timber)
+        me = gate_leaves_mesh("HM_Cut_gate_" + seam["id"], pa, pb, zg, wood_m, uv_timber, metres=wood_r)
         o = bpy.data.objects.new(me.name, me)
         target.objects.link(o)
         o.parent = root
@@ -747,7 +1320,7 @@ def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timb
                 planks.append((((x0 + x1) / 2, c[1] + s, top - 0.03), (x1 - x0, 0.24, 0.06), 0.0))
                 s += 0.26
                 k += 1
-            dm = box_mesh("HM_Cut_decking_" + seam["id"], planks, mat_timber, uv_timber)
+            dm = tiled_rebase(box_mesh("HM_Cut_decking_" + seam["id"], planks, wood_m, uv_timber, metres=wood_r), wood_r)
             od = bpy.data.objects.new(dm.name, dm)
             target.objects.link(od)
             od.parent = root
@@ -757,7 +1330,11 @@ def seam_device(E, seam, c, n, t, w, mesh, gate_scale, gbvh, mat_timber, uv_timb
         bl = [((c[0], c[1], zg + 0.42), (w, 0.6, 0.9), yaw_t)]
         for sgn in (-1, 1):
             bl.append(((c[0] + n[0] * 0.55 * sgn, c[1] + n[1] * 0.55 * sgn, zg + 0.2), (0.9, 0.45, 0.42), yaw_t))
-        me = box_mesh("HM_Cut_stile_" + seam["id"], bl, mat_stone, uv_stone)
+        me = tiled_rebase(box_mesh("HM_Cut_stile_" + seam["id"], bl, stone_m, uv_stone, metres=stone_r), stone_r)
+        # fix 13b: snow on its up faces, as the built walls' (the exporter's split_up_faces, HM_StoneWall_snow)
+        snow = bpy.data.materials.get("HM_StoneWall_snow")
+        if stone_r and snow is not None and hasattr(E, "split_up_faces"):
+            E.split_up_faces(me, snow, 0.6)
         o = bpy.data.objects.new(me.name, me)
         target.objects.link(o)
         o.parent = root
@@ -880,13 +1457,14 @@ def run(E, args):
         with X.step(sec["id"] + ": base"):
             E.open_base(X, args.base_blend)
         cards = render_cards(args.cut_out)
+        imps = render_impostors(E, args.cut_out)   # fix 14
         if getattr(args, "gates", None):
             import meshy_gates  # noqa: E402
             with X.step(sec["id"] + ": gates"):
                 meshy_gates.add_gates(X, args.gates, dict(
                     log=E.log, fit=lambda: E.fit_textures(X, float(args.tex_budget_mb), getattr(X, "near_meshes", set()))))
         with X.step(sec["id"] + ": cut"):
-            info = cut_section(E, X, cut, sec, args, cards)
+            info = cut_section(E, X, cut, sec, args, cards, imps)
         bad = E.guard_scene()
         if bad:
             for b in bad[:40]:
