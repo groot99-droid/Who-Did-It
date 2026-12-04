@@ -2733,7 +2733,7 @@ PIECES: dict = {}           # id -> dict(obj, body box in world, ...)
 MODEL_OF: dict = {}         # id -> the model its builder is building (place_piece: `rise` for all but the photos)
 MADE: dict = {}             # id -> what a hearth or a day bed built (the manifest's `made`: a v2 piece's numbers)
 WALLS: dict = {}            # id -> a wall-piece's numbers (G21: meshy_room_file.wall_values), for its collision
-GREY = "#808080"            # a grey box's flat mid-grey (M_grey, made the first time a box is built)
+GREY = "#808080"            # the flat mid-grey grey boxes wore until 2026-12-03 (M_grey); no box uses it now (box_skin_mat)
 
 
 def spec_for(piece: dict) -> dict:
@@ -3083,9 +3083,12 @@ def build_glows(mt: dict, lights: list) -> list:
     return rows
 
 
-TEXTURE_MATS = (("wall_plaster", ("M_wall", "M_ceiling", "M_paint")), ("joinery", ("M_wood", "M_outside_wall")),
-                ("linen", ("M_linen",)), ("coverlet", ("M_coverlet",)), ("snow", ("M_snow",)),
-                ("stone_wall", ("M_stone_wall",)))
+TEXTURE_MATS = (("wall_plaster", ("M_wall", "M_ceiling", "M_paint")),
+                ("joinery", ("M_wood", "M_outside_wall", "M_box_leather")),
+                ("linen", ("M_linen", "M_box_sack", "M_box_net", "M_box_paper")), ("coverlet", ("M_coverlet",)),
+                ("snow", ("M_snow",)),
+                ("stone_wall", ("M_stone_wall", "M_box_brass", "M_box_iron", "M_box_marble", "M_box_slate")),
+                ("grass_dry", ("M_box_hay", "M_box_herbs")))
 
 
 def texture_roles(used: set, floor_role: str, rug: bool) -> list:
@@ -3094,7 +3097,7 @@ def texture_roles(used: set, floor_role: str, rug: bool) -> list:
     (M_curtain, M_curtain_<n>, M_blanket), the coverlet, the snow, a stone hearth's stone, and the rug's carpet."""
     out = [floor_role]
     out += [role for role, mats in TEXTURE_MATS if any(m in used for m in mats)]
-    if any(m in ("M_curtain", "M_blanket") or m.startswith("M_curtain_") for m in used):
+    if any(m in ("M_curtain", "M_blanket", "M_box_cloth", "M_box_fur") or m.startswith("M_curtain_") for m in used):
         out.append("wool")
     if rug:
         out.append("carpet")
@@ -3164,20 +3167,115 @@ def build_furniture(fr: Frame, mt: dict) -> dict:
     return anchors
 
 
+# A grey box's skin (the sweep of 2026-12-03: 24 findings of "untextured placeholder boxes", flat M_grey reading as
+# a dark navy slab under the bake). A box with no model keeps its size, place, collision and label, and is dressed
+# in a scan the builder already caches, picked from its label: the words of its head (the label before any ':' or
+# '(') first, then the whole label; the first rule whose words it holds, else the room's joinery wood (M_wood).
+# Each rule: (skin, words, base) where base is the texture (wood: the room's M_wood itself; linen and wool: the
+# shell's T_linen and T_wool detail maps; hay: the grass_dry scan; stone: the hearths' M_stone_wall itself; sdetail:
+# the stone_wall scan as a neutral detail map) and the skin's colour is BOX_SKIN_COLOUR's (sRGB). No new download.
+BOX_SKINS = (
+    ("wood", r"\b(boards?|oak|oaken|wooden|plank|planks|timber|panelled|bentwood|coat stand|hat stand)\b",
+     "wood"),
+    ("linen", r"\b(altar|linen)\b", "linen"),
+    ("fur", r"\b(goat|pelt)\b", "wool"),
+    ("stone", r"\b(ovens?)\b", "stone"),
+    ("hay", r"\b(hay|straw)\b", "hay"),
+    ("herbs", r"\b(herbs?|drying|petals)\b", "hay"),
+    ("sack", r"\b(sacks?|sacking|hessian)\b", "linen"),
+    ("net", r"\b(nets?|rope|bell pull)\b", "linen"),
+    ("cloth", r"\b(curtain|curtains|cot|coat|greatcoat|shawl|blanket)\b", "wool"),
+    ("leather", r"\b(boots?|harness|leather)\b", "wood"),
+    ("brass", r"\b(brass|copper|still|birdcage|lectern|taps)\b", "sdetail"),
+    ("iron", r"\b(iron|steel|safe|churns?|barbell|lantern|votive|stove|bracket)\b", "sdetail"),
+    ("marble", r"\b(marble|memorial)\b", "sdetail"),
+    ("stone", r"\b(stone|font|niche|ossuary|alcove|crypt)\b", "stone"),
+    ("slate", r"\b(slate|chalkboard)\b", "sdetail"),
+    ("paper", r"\b(chart|print|notice)\b", "linen"),
+)
+BOX_SKIN_COLOUR = {"linen": None, "fur": "#CBBDA4", "hay": "#B89C5E", "herbs": "#76744A", "sack": "#9E8763",
+                   "net": "#7E6D52", "cloth": "#715D52", "leather": "#775641", "brass": "#8C6A32", "iron": "#5D5D61",
+                   "marble": "#CFC9BD", "slate": "#585E62", "paper": "#CDBB94"}
+# The darkest skins (cloth, leather, iron, slate) sit at a linear luminance of about 0.11-0.12 with their hue kept:
+# the first picks (#4E4038, #4A3426, #3C3C3F, #3A3E41, about 0.04-0.06) read as black slabs under the bake's ink
+# floor (sweep review, 2026-12-03). No skin goes under BOX_SKIN_MIN_Y (held when the module loads). A bentwood coat stand is
+# wood: its head word 'coat' had dressed the manor's, the parlour's and the shop's door-side post in dark cloth.
+BOX_SKIN_MIN_Y = 0.10
+_dark_skins = {k: round(sum(w * c for w, c in zip((0.2126, 0.7152, 0.0722), hex_lin(v))), 3)
+               for k, v in BOX_SKIN_COLOUR.items() if v is not None}
+if min(_dark_skins.values()) < BOX_SKIN_MIN_Y:
+    raise SystemExit(f"meshy_room_build: a box skin under the luminance floor {BOX_SKIN_MIN_Y}: {_dark_skins}")
+
+
+def box_skin_of(label: str) -> tuple:
+    """(skin, base) for a grey box's label (BOX_SKINS): its head's words first, then the whole label's; wood else."""
+    text = str(label or "").lower()
+    head = re.split(r"[:(]", text, maxsplit=1)[0]
+    for part in (head, text):
+        for skin, words, base in BOX_SKINS:
+            if re.search(words, part):
+                return skin, base
+    return "wood", "wood"
+
+
+def box_skin_mat(label: str):
+    """The material a grey box wears (BOX_SKINS), made the first time a room needs it: M_box_<skin> over a cached
+    scan's detail map tinted to the skin's colour (glTF factors within 0..1), M_wood, M_linen or M_stone_wall
+    themselves for the wood, the linen and the stone."""
+    skin, base = box_skin_of(label)
+    if base == "wood" and skin == "wood":
+        return MATS[nm("M_wood")], skin
+    if skin == "linen":
+        return MATS[nm("M_linen")], skin
+    if base == "stone":
+        key = nm("M_stone_wall")
+        if key not in MATS:
+            img = scan_image("T_stone_wall", mib.mr.texture_path("stone_wall", "diff", res="1k"), 512)
+            f = (0.92, 0.9, 0.86)
+            RMat("M_stone_wall", img, f, rough=0.95, albedo=tuple(scan_mean(img) * np.array(f)),
+                 note="a stone hearth: the stone_wall role's scan")
+        return MATS[key], skin
+    key = nm(f"M_box_{skin}")
+    if key in MATS:
+        return MATS[key], skin
+    if base == "wood":
+        img, mean = bpy.data.images[nm("T_wood")], 0.85
+    elif base in ("linen", "wool"):
+        img, mean = bpy.data.images[nm("T_linen" if base == "linen" else "T_wool")], (0.86 if base == "linen" else 0.8)
+    elif base == "hay":
+        img = bpy.data.images.get(nm("T_box_hay")) or detail_image(
+            "T_box_hay", mib.mr.texture_path("grass_dry", "diff", res="1k"), 512, gain=0.9, mean=0.8)
+        mean = 0.8
+    else:   # sdetail: the stone scan's grain under a metal's, a slate's or a marble's colour
+        img = bpy.data.images.get(nm("T_box_stone")) or detail_image(
+            "T_box_stone", mib.mr.texture_path("stone_wall", "diff", res="1k"), 512, gain=0.45, mean=0.8)
+        mean = 0.8
+    c = hex_lin(BOX_SKIN_COLOUR[skin])
+    f = tuple(min(1.0, v / mean) for v in c)
+    rough = {"brass": 0.45, "iron": 0.55, "marble": 0.35, "leather": 0.6}.get(skin, 0.9)
+    return RMat(f"M_box_{skin}", img, f, rough=rough, albedo=tuple(v * mean for v in f),
+                note=f"grey boxes dressed as {skin}: pieces with no model yet"), skin
+
+
 def build_box(fr: Frame, piece: dict, spec: dict, name: str):
     """A grey box (room file v2, G5): a piece with no model yet, at its real size ([w, d, h]: w along its front, d
-    deep, h high), in one flat mid-grey (M_grey), labelled (`wdi_label`, `wdi_grey`), baked and split like any piece;
-    its collision comes from the same raster. Returns the box and its anchors in the world (an oven's fire, a bar's
-    lamp: `spec.anchors`, in the piece's frame before its face turn)."""
+    deep, h high), labelled (`wdi_label`, `wdi_grey`), baked and split like any piece; its collision comes from the
+    same raster. Its finish `wood` is the room's joinery (a beam, a rafter: G11's first part); a grey one is dressed
+    by its label in a cached scan (box_skin_mat, `wdi_skin`; until 2026-12-03 a flat mid-grey M_grey). Returns the
+    box and its anchors in the world (an oven's fire, a bar's lamp: `spec.anchors`, in the piece's frame before its
+    face turn)."""
     w, d, h = (float(v) for v in spec["size"])
     wood = spec.get("finish", "grey") == "wood"     # a beam or a rafter in the room's joinery (G11's first part)
-    key = nm("M_wood" if wood else "M_grey")
-    mat = MATS[key] if key in MATS else RMat("M_grey", None, hex_lin(GREY), rough=0.8, albedo=hex_lin(GREY),
-                                             note="grey boxes: pieces with no model yet")
+    if wood:
+        mat, skin = MATS[nm("M_wood")], None
+    else:
+        mat, skin = box_skin_mat(spec.get("label"))
     b = Builder()
     b.box((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h), mat)
     ob = b.build(name)
     ob["wdi_grey"] = not wood
+    if skin is not None:
+        ob["wdi_skin"] = skin
     ob["wdi_label"] = str(spec["label"])
     box = place_piece(fr, piece, ob, Vector((-w / 2, -d / 2, 0.0)), Vector((w / 2, d / 2, h)))
     info = {k: tuple(ob.matrix_world @ Vector(tuple(v))) for k, v in (spec.get("anchors") or {}).items()}
@@ -3469,12 +3567,11 @@ def build_hearth(fr: Frame, piece: dict, spec: dict, name: str, mt: dict):
         if r.get("model") == "box":
             gw, gd, gh = r["size"]
             gb = Builder()
-            key = nm("M_grey")
-            gm = MATS[key] if key in MATS else RMat("M_grey", None, hex_lin(GREY), rough=0.8, albedo=hex_lin(GREY),
-                                                    note="grey boxes: pieces with no model yet")
+            gm, g_skin = box_skin_mat(r.get("label"))     # dressed by its label like any grey box (build_box)
             gb.box((x - gw / 2, back - yin - gd, z1 + zup), (x + gw / 2, back - yin, z1 + zup + gh), gm)
             g_ob = gb.build(f"{name}_dress{j}")
             g_ob["wdi_grey"] = True
+            g_ob["wdi_skin"] = g_skin
             g_ob["wdi_label"] = str(r["label"])
             greys.append(g_ob)
             continue
@@ -6340,23 +6437,176 @@ def clear_run(boxes: list, x: float, y: float, d: tuple, z: float = EYE, far: fl
     return best
 
 
-def spawn_facing(boxes: list, x: float, y: float, facing: str) -> tuple:
+SPAWN_FAN_DEG, SPAWN_FAN_RAYS, SPAWN_FAN_CAP = 40.0, 9, 8.0   # a facing's view: 9 eye-height rays over +-40 deg
+SPAWN_KEEP_OPEN = 0.85  # a v2 spawn keeps the scene's facing when its view is this open against the most open one
+SPAWN_DOOR_BACK_M = 1.0  # ... or arrived through a door (a wall this near behind) and its view is all but the most open
+SPAWN_CLEAR_M = 0.4     # a spawn this near a box the capsule meets is moved off it (spawn_clear)
+SPAWN_NUDGE_M = 0.5     # ... by at most this much
+
+
+def view_open(boxes: list, x: float, y: float, facing: str) -> float:
+    """How open a spawn's first view is along `facing`: the mean clear run (capped at SPAWN_FAN_CAP) of
+    SPAWN_FAN_RAYS eye-height rays across +-SPAWN_FAN_DEG (the viewer's 70 deg vertical lens is about 100 deg wide)."""
+    a0 = math.atan2(FACING_XY[facing][1], FACING_XY[facing][0])
+    rs = []
+    for i in range(SPAWN_FAN_RAYS):
+        a = a0 + math.radians(-SPAWN_FAN_DEG + 2.0 * SPAWN_FAN_DEG * i / (SPAWN_FAN_RAYS - 1))
+        rs.append(min(SPAWN_FAN_CAP, clear_run(boxes, x, y, (math.cos(a), math.sin(a)))))
+    return sum(rs) / len(rs)
+
+
+def lights_seen(boxes: list, x: float, y: float, facing: str, points: list) -> int:
+    """How many of the room's lamps (their points) stand inside the first view along `facing` (+-SPAWN_FAN_DEG) with
+    nothing at eye height between: a dim room shows its pieces where its lamps are."""
+    a0 = math.atan2(FACING_XY[facing][1], FACING_XY[facing][0])
+    n = 0
+    for p in points:
+        dx, dy = float(p[0]) - x, float(p[1]) - y
+        dist = math.hypot(dx, dy)
+        if dist < 0.3:
+            continue
+        da = abs((math.atan2(dy, dx) - a0 + math.pi) % (2.0 * math.pi) - math.pi)
+        if da <= math.radians(SPAWN_FAN_DEG) and clear_run(boxes, x, y, (dx / dist, dy / dist)) >= dist - 0.3:
+            n += 1
+    return n
+
+
+def spawn_facing(boxes: list, x: float, y: float, facing: str, lamps: list | None = None) -> tuple:
     """The facing a spawn arrives with in first person, and the clear run along it. A scene's facing is the 2D
     camera's ('s' faces the player's screen): kept when the eye-height view along it runs SPAWN_VIEW_M clear, else
     the first of its opposite and the two sides that does (into the room), else the longest. The county jail's ten
-    spawns all face 's', and its south rows looked at the south wall from 1.5 and 0.5 m (a flat dark frame)."""
+    spawns all face 's', and its south rows looked at the south wall from 1.5 and 0.5 m (a flat dark frame).
+
+    With `lamps` (a v2 room's lamp points; the legacy bedroom passes none and keeps the rule above) the first view
+    must also show the room: the scene's facing is kept when it runs SPAWN_VIEW_M clear and its view is at least
+    SPAWN_KEEP_OPEN as open as the most open facing's (view_open) and sees a lamp when any facing does, or when the
+    spawn stands with a wall or door within SPAWN_DOOR_BACK_M behind it (a door arrival looking straight in) and its
+    view is the most open within 5 %. Otherwise the facing that runs clear, sees a lamp and is the most open. The
+    sweep of 2026-12-03 found the jail's cells arriving on a bare wall 4.5 m off with the lamp and bench behind the
+    shoulder, the apothecary's stair foot looking down a slot between a partition and a bookcase, and the manor's
+    stair foot into the stair's side."""
     facing = facing if facing in FACING_XY else "n"
-    runs = {f: clear_run(boxes, x, y, FACING_XY[f]) for f in FACING_TURN[facing]}
-    for f in FACING_TURN[facing]:
-        if runs[f] >= SPAWN_VIEW_M:
-            return f, runs[f]
-    f = max(FACING_TURN[facing], key=lambda k: runs[k])
+    order = FACING_TURN[facing]
+    runs = {f: clear_run(boxes, x, y, FACING_XY[f]) for f in order}
+    if lamps is None:
+        for f in order:
+            if runs[f] >= SPAWN_VIEW_M:
+                return f, runs[f]
+        f = max(order, key=lambda k: runs[k])
+        return f, runs[f]
+    opens = {f: view_open(boxes, x, y, f) for f in order}
+    seen = {f: lights_seen(boxes, x, y, f, lamps) for f in order}
+    most, any_seen = max(opens.values()), max(seen.values()) > 0
+    back = runs[order[1]]       # the scene facing's opposite
+    if runs[facing] >= SPAWN_VIEW_M and (
+            (opens[facing] >= SPAWN_KEEP_OPEN * most and (seen[facing] > 0 or not any_seen)) or
+            (back < SPAWN_DOOR_BACK_M and opens[facing] >= 0.95 * most)):
+        return facing, runs[facing]
+    ok = [f for f in order if runs[f] >= SPAWN_VIEW_M] or list(order)
+    # the most lamps first, then the most open view (the apothecary's stair foot: w shows two lamps down the shop,
+    # s one; ranking on 'any lamp' alone had turned it to s by a 0.13 view-score margin)
+    f = max(ok, key=lambda k: (seen[k], opens[k]))
     return f, runs[f]
 
 
+def box_gap(b: tuple, x: float, y: float) -> float:
+    """Metres from (x, y) to a box's footprint seen from above (0 inside it)."""
+    return math.hypot(max(b[0] - x, 0.0, x - b[3]), max(b[1] - y, 0.0, y - b[4]))
+
+
+def floor_holes(markers: list) -> list:
+    """The floor's openings seen from above, [x0, y0, x1, y1] each: a down flight's well, a hatch's frame (`outer`:
+    a trap the walker steps on, with no floor of its own under the leaf), a floor drop's or a bare hatch's tile
+    (1 m round its foot: no hole is cut yet, but the portal is a way down). A spawn is never moved onto one."""
+    out = []
+    for e in markers:
+        fl = e.get("flight")
+        if fl and not fl.get("up") and fl.get("well"):
+            out.append(tuple(float(v) for v in fl["well"]))
+        elif e.get("side") == "floor":
+            if e.get("hatch"):
+                out.append(tuple(float(v) for v in e["hatch"]["outer"]))
+            elif e.get("foot"):
+                fx, fy = (float(v) for v in e["foot"][:2])
+                out.append((fx - 0.5, fy - 0.5, fx + 0.5, fy + 0.5))
+    return out
+
+
+def walk_flood_near(stand: list, x: float, y: float, reach: float, step: float = 0.025) -> set:
+    """The floor the capsule (CAPSULE_R; a box under the foot sphere's centre met by its curve, as walk_check) reaches
+    from (x, y) within `reach` metres of it, as (i, j) offsets on a `step` grid centred on (x, y): the walk flood
+    near a spawn. Seeded from the spawn's own cell, or the nearest free cell when the spawn stands in a box's reach."""
+    k = int(math.ceil(reach / step))
+    grown = []
+    for (a0, b0, _c0, a1, b1, c1) in stand:
+        rr = CAPSULE_R if c1 >= STEP_H + CAPSULE_R else \
+            math.sqrt(max(CAPSULE_R ** 2 - (STEP_H + CAPSULE_R - c1) ** 2, 0.0))
+        grown.append((a0, b0, a1, b1, rr))
+
+    def free(i, j):
+        px, py = x + i * step, y + j * step
+        return all(math.hypot(max(a0 - px, 0.0, px - a1), max(b0 - py, 0.0, py - b1)) >= rr
+                   for a0, b0, a1, b1, rr in grown)
+
+    cells = [(i, j) for i in range(-k, k + 1) for j in range(-k, k + 1) if i * i + j * j <= k * k]
+    ok = {c for c in cells if free(*c)}
+    if not ok:
+        return set()
+    seed = (0, 0) if (0, 0) in ok else min(ok, key=lambda c: c[0] * c[0] + c[1] * c[1])
+    seen, stack = {seed}, [seed]
+    while stack:
+        i, j = stack.pop()
+        for c in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+            if c in ok and c not in seen:
+                seen.add(c)
+                stack.append(c)
+    return seen
+
+
+def spawn_clear(boxes: list, x: float, y: float, holes: list | None = None) -> tuple:
+    """A spawn moved off the boxes the capsule meets (between STEP_H and BODY_H; the walls too, so it is never moved
+    into one): kept when every such box stands SPAWN_CLEAR_M off, else the nearest point within SPAWN_NUDGE_M (a
+    2.5 cm grid) that stands SPAWN_CLEAR_M off every box, is reached in a straight line through no box, lies in the
+    walk flood from the spawn (walk_flood_near: the capsule can stand there and walk to it) and over none of the
+    floor's openings (`holes`, floor_holes: a well, a hatch, a drop; the capsule's radius kept off them), else the
+    clearest such point when it is clearer than the spawn. Returns (x, y, clearance before, clearance after)."""
+    stand = [b for n, b in boxes if n not in ("floor", "ceiling") and b[5] > STEP_H and b[2] < BODY_H]
+
+    def gap(px, py, among=stand):
+        return min((box_gap(b, px, py) for b in among), default=99.0)
+
+    away = [b for b in stand if box_gap(b, x, y) > 0.0]     # a spawn inside a box may walk out of that one
+
+    def straight(px, py):
+        n = max(2, int(math.hypot(px - x, py - y) / 0.02) + 1)
+        return all(gap(x + (px - x) * i / n, y + (py - y) * i / n, away) > 0.0 for i in range(1, n + 1))
+
+    def over_hole(px, py):
+        return any(box_gap((h[0], h[1], 0.0, h[2], h[3], 0.0), px, py) < CAPSULE_R for h in holes or ())
+
+    g0 = gap(x, y)
+    if g0 >= SPAWN_CLEAR_M:
+        return x, y, g0, g0
+    step, k = 0.025, int(round(SPAWN_NUDGE_M / 0.025))
+    flood = walk_flood_near(stand, x, y, SPAWN_NUDGE_M + 0.1, step)
+    cands = sorted((math.hypot(i * step, j * step), x + i * step, y + j * step)
+                   for i in range(-k, k + 1) for j in range(-k, k + 1)
+                   if 0.0 < math.hypot(i * step, j * step) <= SPAWN_NUDGE_M + 1e-9 and (i, j) in flood)
+    best = (g0, x, y)
+    for _d, px, py in cands:
+        g = gap(px, py)
+        if g > best[0] + 1e-6 and not over_hole(px, py) and straight(px, py):
+            if g >= SPAWN_CLEAR_M:
+                return px, py, g0, g
+            best = (g, px, py)
+    return best[1], best[2], g0, best[0]
+
+
 def contract_nodes(fr: Frame, doors: list, boxes: list | None = None) -> dict:
-    """Spawn_<sceneId>_<spawnId> at each spawn tile's centre on the floor, looking along its facing (spawn_facing
-    turns one that would look into a wall: the scene's facing then stays in wdi_facing_scene); Portal_<portalId>
+    """Spawn_<sceneId>_<spawnId> at each spawn tile's centre on the floor (spawn_clear moves one that stands within
+    SPAWN_CLEAR_M of a box off it: wdi_spawn_moved, the row's `moved`), looking along its facing (spawn_facing
+    turns one that would look into a wall, or in a v2 room away from the room's lamps and open floor: the scene's
+    facing then stays in wdi_facing_scene); Portal_<portalId>
     with {to, toSpawn, kind} at its doorway's foot on the wall face, a stairs', hatch's or drop's at its marker's foot
     (the wall face at its `at` on a border tile, the tile's centre on an inner tile or in the floor: G12 moves it to
     its flight), a portal with no opening (a skipped one: a scratch room) at its tile's centre. The manifest's row
@@ -6364,10 +6614,22 @@ def contract_nodes(fr: Frame, doors: list, boxes: list | None = None) -> dict:
     elevationDelta; Area_room_<sceneId> on the floor's centre."""
     out = {"spawns": [], "portals": []}
     room = fr.room
+    # a v2 room's lamps (not the moon) for the first view; the legacy bedroom keeps the clear-run rule alone
+    lamps = [tuple(L["at"]) for L in LIGHTS if L.get("at") is not None and L.get("role") != "moon"] \
+        if is_v2() else None
+    holes = floor_holes(fr.markers)      # a spawn is never moved onto a well, a hatch or a drop
     for s in room.spawns:
         x, y = room.centre(s["x"], s["y"])
+        nudged = None
+        if boxes:
+            nx, ny, g0, g1 = spawn_clear(boxes, x, y, holes)
+            if (nx, ny) != (x, y):      # only a moved spawn gets the extra: an unmoved room's GLB keeps its bytes
+                nudged = dict(fromM=[round(x, 3), round(y, 3)], clearBeforeM=round(g0, 3), clearM=round(g1, 3))
+                log(f"spawn {s['id']}: moved {math.hypot(nx - x, ny - y):.3f} m off the boxes "
+                    f"(clearance {g0:.3f} -> {g1:.3f} m)")
+                x, y = nx, ny
         scene_facing = s.get("facing", "n")
-        facing, run = spawn_facing(boxes, x, y, scene_facing) if boxes else (scene_facing, None)
+        facing, run = spawn_facing(boxes, x, y, scene_facing, lamps) if boxes else (scene_facing, None)
         e = bpy.data.objects.new(f"Spawn_{room.id}_{s['id']}", None)
         e.empty_display_type = "SINGLE_ARROW"
         e.location = (x, y, 0.0)
@@ -6380,6 +6642,9 @@ def contract_nodes(fr: Frame, doors: list, boxes: list | None = None) -> dict:
         if facing != scene_facing:      # only a turned spawn gets the extra: an unturned room's GLB keeps its bytes
             e["wdi_facing_scene"] = scene_facing
             row.update(facingScene=scene_facing, clearAheadM=round(run, 2))
+        if nudged is not None:
+            e["wdi_spawn_moved"] = True
+            row["moved"] = nudged
         COL["room"].objects.link(e)
         out["spawns"].append(row)
     by_portal = {d["portal"]["id"]: d for d in doors if d.get("portal")}
