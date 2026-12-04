@@ -99,7 +99,7 @@
       "assistS": 0,
       "skin": { "station": "board", "pieces": ["dart"] },
       "perDay": 5,
-      "boardS": 30,
+      "boardS": 90,
       "stake": 1,
       "payoutMult": 2,
       "oneRound": true

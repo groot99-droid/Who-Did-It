@@ -31,12 +31,25 @@ export type { RakeAnswer, RakePublic } from './rake';
 export type { SafeAnswer, SafePublic } from './safe';
 // The replay and the maths a widget shares with its rule, so the board on the screen is read by the same code that
 // judges the record (the integration pass of A621): a widget imports these and repeats nothing.
-export { bellRead, bellTopNear } from './bell';
-export type { BellOutcome, BellReading } from './bell';
+export { bellJudge, bellRead, bellTopNear } from './bell';
+export type { BellOutcome, BellReading, BellVerdict } from './bell';
 export { cardPips, cardsAdvice, cardsTotal } from './cards';
 export { CIPHER_LETTERS, cipherDecode, cipherLetter, cipherWheelOf } from './cipher';
-export { dartsScoreAt, dartsScores, dartsSwayAt } from './darts';
-export type { DartsSway, DartsThrow, DartsWave } from './darts';
+export {
+  DARTS_OP,
+  DARTS_STEP,
+  dartsAdvance,
+  dartsLanding,
+  dartsLastTick,
+  dartsMove,
+  dartsReady,
+  dartsReplay,
+  dartsScoreAt,
+  dartsStart,
+  dartsSwayAt,
+  dartsThrowsAt,
+} from './darts';
+export type { DartsLanded, DartsOutcome, DartsState, DartsSway, DartsThrow, DartsWave } from './darts';
 export { diceHand, diceHouseOdds, diceScore } from './dice';
 export type { DiceHand, DiceResult } from './dice';
 export {
@@ -48,8 +61,20 @@ export {
   fishingStart,
 } from './fishing';
 export type { FishingOutcome, FishingPhase, FishingState } from './fishing';
-export { foldBack, kneadOutcome } from './knead';
-export type { KneadOutcome, KneadStroke } from './knead';
+export {
+  foldBack,
+  kneadApply,
+  kneadCycles,
+  kneadFold,
+  kneadGain,
+  kneadGrade,
+  kneadOutcome,
+  kneadSpoiled,
+  kneadStart,
+  kneadWon,
+  kneadZone,
+} from './knead';
+export type { KneadGrade, KneadOutcome, KneadState, KneadStroke } from './knead';
 export {
   MEASURE_OP,
   measureLevel,
@@ -60,10 +85,29 @@ export {
   measureStart,
 } from './measure';
 export type { MeasureDose, MeasureOutcome, MeasureState } from './measure';
-export { loafState, peelOutcome } from './peel';
-export type { LoafState, PeelAct, PeelOutcome } from './peel';
-export { bedFlat, glowStartAt, rakeOutcome, rakeStroke } from './rake';
-export type { RakeDrop, RakeOutcome, RakeStroke } from './rake';
+export {
+  loafState,
+  peelAct,
+  peelAge,
+  peelAverage,
+  peelGrade,
+  peelOutcome,
+  peelReach,
+  peelStart,
+} from './peel';
+export type { LoafState, PeelAct, PeelOutcome, PeelResult, PeelState } from './peel';
+export {
+  bedFlat,
+  columnEven,
+  evenColumns,
+  levelPlan,
+  rakeOutcome,
+  rakeStroke,
+  spotAt,
+  strokeAllowed,
+  strokeMoves,
+} from './rake';
+export type { RakeOutcome, RakeStroke } from './rake';
 export { SAFE_MAX_LAPS, safeDist, safeFeel, safeRead } from './safe';
 export type { SafeOutcome, SafeReading, SafeStop } from './safe';
 export { MAX_LIST } from './util';

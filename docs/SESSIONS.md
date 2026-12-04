@@ -4687,7 +4687,7 @@ merges need the owner's word.
 
 ## Station games (started 2026-12-01, on the round-11 base)
 
-The owner's brief and the scaffold are DECISIONS A620; the twelve kinds as built and the integration pass are A621.
+The owner's brief and the scaffold are DECISIONS A620; the twelve kinds as built and the integration pass are A621; the rework of darts, knead, rake, peel and bell after the owner's play is A622.
 The rules are `GDD.md` 3.35 and the builder's contract is `docs/minigames/README.md`. Round 11's ban on the server,
 the wire and the scene files does not apply to this work (the owner, A620); every other rule of this file holds.
 

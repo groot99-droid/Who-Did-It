@@ -39,31 +39,43 @@ export interface CardsBases {
   boardS: number;
 }
 
-/** Darts at the tavern board (skill): `throws` darts at a swaying aim; `targetScore` or more wins. */
+/** Darts at the tavern board (skill): `throws` darts, a hand that shakes and a breath to steady it; `targetScore` wins. */
 export interface DartsBases {
+  /** The darts at difficulty 1; every `throwsDropEvery` levels above it takes one away. */
   throws: number;
-  /** The aim sways across the board once per `swayPeriodS`. */
-  swayPeriodS: number;
-  /** The bull's and the inner ring's radius, as fractions of the board's. */
+  throwsDropEvery: number;
+  /** The score to reach at difficulty 1, and what each level adds. */
+  targetScore: number;
+  targetPerLevel: number;
+  /** The rings' radii as fractions of the board's (the bull, the inner ring, the middle ring) and what each scores. */
   bullFrac: number;
   ringFrac: number;
+  midFrac: number;
   bullScore: number;
   ringScore: number;
+  midScore: number;
   boardScore: number;
-  targetScore: number;
-  /** The least time between two throws, and before the first: the arm draws back. */
+  /** How long the arm takes to come back after a dart. */
   gapS: number;
-  /** How far from the bull an aim may be held on each axis, in board radii. */
+  /** How far from the bull an aim may be put on each axis, in board radii. */
   reach: number;
-  /** The slow sway's reach at difficulty 1 and what each level adds, in board radii. */
-  swayAmp: number;
-  swayAmpPerLevel: number;
-  /** Each level shortens the sway's period by this share. */
+  /** The shake figure's period at difficulty 1, and the share each level takes off it. */
+  swayPeriodS: number;
   quickenPerLevel: number;
-  /** The tremor on top of the sway: nothing at difficulty 1, this much more per level, in board radii. */
-  tremorPerLevel: number;
-  /** The hand rests this far from the bull before each dart, in board radii. */
-  restAt: number;
+  /** The tremor in board radii: where it starts each dart, the least Steady brings it to, and its cap. */
+  tremorStart: number;
+  tremorFloor: number;
+  tremorMax: number;
+  /** The tremor's growth a second at difficulty 1 and what each level adds; Steady's fall a second and what each level takes. */
+  growPerS: number;
+  growPerLevel: number;
+  calmPerS: number;
+  calmLossPerLevel: number;
+  /** Breath, a tank of 1: spent a second of Steady (and what each level adds), regained a second without it, and the least to take Steady. */
+  drainPerS: number;
+  drainPerLevel: number;
+  refillPerS: number;
+  breathMin: number;
   timeLimitS: number;
 }
 
@@ -82,41 +94,66 @@ export interface WellBases {
   spinS: number;
 }
 
-/** Kneading at the trough (skill): `folds` push-and-fold strokes; a push shorter than `tearBelowS` tears the dough. */
+/** Kneading at the trough (skill): push (hold, let go in the green) and fold cycles until the dough is smooth. */
 export interface KneadBases {
-  folds: number;
-  pushMinS: number;
-  pushMaxS: number;
-  tearBelowS: number;
-  maxTears: number;
-  /** Each level of difficulty above 1 takes this share off a stroke's ready window. */
-  narrowPerLevel: number;
-  timeLimitS: number;
+  /** How long the ring takes to fill, in seconds. */
+  ringS: number;
+  /** The green zone's length as a share of the ring at each level, 1 to 5: it narrows as the difficulty rises. */
+  zoneLens: number[];
+  /** The margin outside the green where a push is only poor, as a share of the zone's length. */
+  marginShare: number;
+  /** A zone starts after `zoneMin` and ends before `zoneMax` of the ring. */
+  zoneMin: number;
+  zoneMax: number;
+  /** Smoothness (of 100) a good cycle adds at level 1, and what each level above takes off it. */
+  goodGain: number;
+  gainLossPerLevel: number;
+  /** A poor push adds this share of a good one. */
+  poorShare: number;
+  /** The nth tear spoils the dough. */
+  spoilAt: number;
 }
 
-/** Rake and set at the brick oven (skill): rake `coals` coals flat, then set `timbers` on the glow. */
+/**
+ * Rake and set at the brick oven (skill, no clock): level a bed of `columns` coal columns with a budget of strokes,
+ * then set `timbers` billets on glowing spots.
+ */
 export interface RakeBases {
-  coals: number;
+  /** Columns in the bed at difficulty 1; every two levels add one. */
+  columns: number;
+  /** Billets to set at difficulty 1; every two levels add one. */
   timbers: number;
-  /** How far from level a raked coal may lie, as a fraction of the bed. */
-  flatTolerance: number;
-  /** How wide the glow a timber must land on is, as a fraction of the bed. */
-  glowFrac: number;
-  /** Each level of difficulty above 1 takes this share off `flatTolerance`. */
+  /** The hearth wall, in coals: no column holds more. */
+  depth: number;
+  /** The marked line is this many coals high, or one more (drawn from the board's rng). */
+  level: number;
+  /** How far, in coals, a column of a fresh bed stands off the line at most at difficulty 1; every two levels add one. */
+  spread: number;
+  /** Fewest strokes a dealt bed takes to level at difficulty 1; every two levels add one. */
+  minStrokes: number;
+  /** How many coals a column may stand off the line and still count as even at difficulty 1. */
+  tolerance: number;
+  /** Each level of difficulty above 1 takes this many coals off `tolerance`, down to none: exactly on the line. */
   tolerancePerLevel: number;
-  /** Billets that may miss the glow. */
+  /** Strokes to spare over the fewest that level the bed at difficulty 1, and what each level above takes off. */
+  slack: number;
+  slackLessPerLevel: number;
+  /** Half the width of a glowing spot, as a share of the bed, at difficulty 1. */
+  spotHalf: number;
+  /** Each level of difficulty above 1 takes this share off `spotHalf`. */
+  narrowPerLevel: number;
+  /** Billets that may be let go off the glow at difficulty 1; every two levels take one. */
   spares: number;
-  /** The glow travels the bed and back once in `glowPeriodS` at difficulty 1, `glowFasterPerLevelS` less per level. */
-  glowPeriodS: number;
-  glowFasterPerLevelS: number;
-  /** The least time between two drops. */
-  dropGapS: number;
-  timeLimitS: number;
 }
 
-/** The peel at the bakery oven (skill): slide `loaves` in, pull each inside the baked band before it burns. */
+/**
+ * The peel at the bakery oven (skill): a row of ovens (`ovens`, one more per level), a loaf set in each, then each pulled
+ * inside its golden band, the first before it burns. Walking from one oven to the next takes `travelS`.
+ */
 export interface PeelBases {
-  loaves: number;
+  /** Ovens in the row at difficulty 1, and how many more each level adds. */
+  ovens: number;
+  ovensPerLevel: number;
   bakeS: number;
   bandFrac: number;
   burnAfterS: number;
@@ -125,8 +162,12 @@ export interface PeelBases {
   /** A place's heat lies within `heatSpread` of 1 at difficulty 1, `heatSpreadPerLevel` wider per level. */
   heatSpread: number;
   heatSpreadPerLevel: number;
-  /** The least time between two moves of the peel. */
+  /** Seconds to walk the peel from one oven to the next. */
+  travelS: number;
+  /** The least time between two acts of the peel. */
   gapS: number;
+  /** The average grade (0 to 100) the pulls must reach, for difficulty 1 to 5 in turn. */
+  passScores: number[];
   timeLimitS: number;
 }
 
@@ -168,19 +209,19 @@ export interface MeasureBases {
   timeLimitS: number;
 }
 
-/** Ringing the chapel bell (skill): `pulls` pulls on the swing; a pull under `weakBelow` of full is a weak clang. */
+/** Ringing the chapel bell (skill): `pulls` strokes rung on the swing; a pull off the swing is a weak one. */
 export interface BellBases {
   pulls: number;
   periodS: number;
   bandFrac: number;
-  weakBelow: number;
+  /** The middle of the moment, as a share of it, in which a stroke is Perfect. */
+  perfectFrac: number;
+  /** Weak pulls the ring forgives; one more spoils it. */
   maxWeak: number;
   /** Each level of difficulty above 1 makes the swing this much less even (a share of the period, either way). */
   spreadPerLevel: number;
-  /** Each level above 1 takes this share off the moment a grab may land in. */
+  /** The moment a pull may land in is divided by `1 + narrowPerLevel * (level - 1)`. */
   narrowPerLevel: number;
-  /** A held pull draws the whole rope in this share of the period. */
-  pullFrac: number;
   timeLimitS: number;
 }
 
