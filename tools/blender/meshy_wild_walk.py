@@ -26,10 +26,13 @@ must say `wdi_scene` = `--scene`. What the run does, in memory:
   4. Materials: an image-textured Principled material is kept (its maps at 1024 at most); a constant one too. A
      procedural material (snow-capped Meshy maps, the wood and stone shaders, the ground) is baked in Cycles to its
      albedo on a UV set of its own (`WalkBake`, packed islands, a 2 cm texel, 1024 at most; the ground on a top-down
-     map of `--shell-px`, default 2048). A piece simplified past its UVs has its master's look baked across (selected
-     to active). A Poly Haven plant keeps its own map and its alpha (alpha mask). A lamp's bulb stays an emitter.
+     map of `--shell-px`, default 2048); a piece whose own atlas is clean bakes onto a copy of it (ATLAS_MIN_COVER),
+     a fresh unwrap is checked to lie in the square and cover it (smart_uv), a map that bakes black is listed in the
+     report (`bakes.black`), and a LOD carries its master's colour attributes (carry_attributes). A piece simplified
+     past its UVs has its master's look baked across (selected to active). A Poly Haven plant keeps its own map and its alpha (alpha mask). A lamp's bulb stays an emitter.
      In the three cave places (cave_entry, cave_gallery, sea_exit) the shell (`HM_Ground`, `HM_Rock*`, the water
-     pieces) is written unlit: its albedo on a cube-projected, packed map sized by area within SHELL_MB (`--shell-px`
+     pieces) is written unlit: its albedo on a cube-projected, packed map (the floor's top-down over the walk's
+     rectangle) sized by area within SHELL_MB (`--shell-px`
      is not used there), and its light
      (Cycles diffuse, direct and indirect, `--bake-samples`, one value a vertex, smoothed) in its vertices (COLOR_0),
      the form the walker's lantern reads (apps/walk lantern.ts: it lights the base colour and adds to the baked light);
@@ -148,6 +151,13 @@ TEX_PX = 1024
 ALBEDO_TEXEL_M = 0.02
 BAKE_MARGIN = 16            # texels the bake extends each island by (4 left the gaps to the mip levels)
 UV_PACK_PX = 4.0            # texels between packed islands
+UV_MIN_COVER = 0.1          # a fresh unwrap's islands cover at least this share of the map (smart_uv's tries)
+# A piece whose own first UV layer is a clean atlas (a Meshy model's, a scan's: the LODs keep it) is baked onto a copy
+# of it rather than a fresh unwrap: Smart UV Project cut a scanned cliff into islands of a triangle or two, which drew
+# as shards of unrelated colour (sweep 2026-12-03, the rock faces by the Tin Gallery's mouth). Clean: inside the unit
+# square, covering ATLAS_MIN_COVER of it, its islands overlapping on at most ATLAS_MAX_OVERLAP of what they cover
+# (sampled on an ATLAS_RES grid).
+ATLAS_RES, ATLAS_MIN_COVER, ATLAS_MAX_OVERLAP = 256, 0.2, 0.03
 # A cave shell's albedo map (sweep 2026-12-03: blocky patchwork on the three caves' rock): its size from its area at
 # SHELL_TEXEL_M a texel (SHELL_UV_USE of the packed map covered), at most SHELL_PX_MAX (SHELL_EXTRA_PX for the extra
 # pieces and the water), and all of a place's shell maps within SHELL_MB of the viewer's memory (RGBA with mip levels;
@@ -165,6 +175,10 @@ CAVE_FOG = "#12141C"
 WATER_LIFT = 0.6
 LIGHT_SMOOTH_ITERS = 2      # smooth_corner_light's passes over a shell's baked light
 CAVE_WATER = ("HM_Water",)
+# ... and a cave place's pools (cave_entry's and cave_gallery's `HM_Mere`, a clear water shader with no diffuse part:
+# drawn lit it was the flat black octagons on the floor, sweep 2026-12-03 at the mouth and the sinkhole landing), where
+# the place's SHELL_EXTRA does not already take it (the sea door's frozen lake)
+CAVE_POOLS = ("HM_Mere",)
 SHELL_NAMES = ("HM_Ground", "HM_Rock")       # a cave's shell (the name, or the name and a suffix)
 # A cave place's other pieces baked like its shell (albedo map, light in the vertices, unlit): the sea door's frozen
 # lake and far shore, which the viewer otherwise lit with the cave's few lamps alone (owner, 2026-12-01: the arch's
@@ -551,10 +565,68 @@ def simplified(src, target: int, name: str, mats, cap: int, tree: bool = False, 
         me["ww_err"] = float(info.get("error_m") or 0.0)
     if len(me.uv_layers):
         me.uv_layers[0].name = uv_name
+    carried = carry_attributes(src, me)
     with_materials(me, mats)
     me.name = name
     return me, dict(path=info.get("path"), method=info.get("method"), tris=tris_of(me), error_m=info.get("error_m"),
-                    borders="free" if pine else "locked", weld_m=info.get("weld_m"), stall=stall)
+                    borders="free" if pine else "locked", weld_m=info.get("weld_m"), stall=stall, attrs=carried)
+
+
+CARRY_TYPES = {"FLOAT": ("value", 1), "FLOAT_VECTOR": ("vector", 3), "FLOAT_COLOR": ("color", 4),
+               "BYTE_COLOR": ("color", 4)}
+
+
+def carry_attributes(src, dst) -> list:
+    """`src`'s (the master's) point and corner attributes that a material may read (colours, floats, vectors: not its
+    UVs, not position) written onto `dst` (a meshoptimizer LOD, which keeps positions and UVs only) by nearest vertex,
+    in the point domain, colour attributes as colour attributes with `src`'s active and render ones. The scanned rocks'
+    materials multiply their map by a Color Attribute node (Poly Haven rock_07: its ambient occlusion); read on a LOD
+    without it, the node gave 0 and the bake was black (sweep 2026-12-03, the rock piles by every cave spawn).
+    The names carried."""
+    uv_names = {u.name for u in src.uv_layers}
+    want = [a for a in src.attributes if not a.name.startswith(".") and a.name not in uv_names and a.name != "position"
+            and a.domain in ("POINT", "CORNER") and a.data_type in CARRY_TYPES and a.name not in dst.attributes]
+    if not want or not len(src.vertices) or not len(dst.vertices):
+        return []
+    from mathutils.kdtree import KDTree
+    sco = np.empty(len(src.vertices) * 3)
+    src.vertices.foreach_get("co", sco)
+    sco = sco.reshape(-1, 3)
+    kd = KDTree(len(sco))
+    for i, c in enumerate(sco):
+        kd.insert(c, i)
+    kd.balance()
+    dco = np.empty(len(dst.vertices) * 3)
+    dst.vertices.foreach_get("co", dco)
+    near = np.array([kd.find(c)[1] for c in dco.reshape(-1, 3)], np.int64)
+    lv = None
+    color_names = {c.name for c in src.color_attributes}
+    out = []
+    for a in want:
+        key, k = CARRY_TYPES[a.data_type]
+        v = np.empty(len(a.data) * k, np.float64)
+        a.data.foreach_get(key, v)
+        v = v.reshape(-1, k)
+        if a.domain == "CORNER":   # one value a vertex: the mean of its corners
+            if lv is None:
+                lv = np.empty(len(src.loops), np.int64)
+                src.loops.foreach_get("vertex_index", lv)
+            acc = np.zeros((len(sco), k))
+            np.add.at(acc, lv, v)
+            v = acc / np.maximum(np.bincount(lv, minlength=len(sco)), 1)[:, None]
+        if a.name in color_names:
+            na = dst.color_attributes.new(a.name, a.data_type, "POINT")
+        else:
+            na = dst.attributes.new(a.name, a.data_type, "POINT")
+        na.data.foreach_set(key, v[near].astype(np.float32).ravel())
+        out.append(a.name)
+    for which in ("active_color_index", "render_color_index"):
+        i = getattr(src.color_attributes, which, -1)
+        if 0 <= i < len(src.color_attributes):
+            j = dst.color_attributes.find(src.color_attributes[i].name)
+            if j >= 0:
+                setattr(dst.color_attributes, which, j)
+    return out
 
 
 def apply_modifiers(o) -> None:
@@ -577,36 +649,149 @@ def in_view(o):
     return vl
 
 
+def uv_tris(me, layer: str) -> np.ndarray:
+    """`me`'s triangles in its UV layer `layer`: (n, 3, 2)."""
+    me.calc_loop_triangles()
+    n = len(me.loop_triangles)
+    if not n or layer not in me.uv_layers:
+        return np.zeros((0, 3, 2))
+    u = np.empty(len(me.loops) * 2, np.float32)
+    me.uv_layers[layer].data.foreach_get("uv", u)
+    t = np.empty(n * 3, np.int64)
+    me.loop_triangles.foreach_get("loops", t)
+    return u.reshape(-1, 2)[t].reshape(-1, 3, 2).astype(np.float64)
+
+
+def uv_layout_stats(T: np.ndarray) -> dict:
+    """The UV triangles' bounds and the share of the unit square they cover (their areas summed)."""
+    if not len(T):
+        return dict(lo=[0.0, 0.0], hi=[0.0, 0.0], area=0.0)
+    a, b, c = T[:, 0], T[:, 1], T[:, 2]
+    ar = 0.5 * np.abs((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1]))
+    flat = T.reshape(-1, 2)
+    return dict(lo=[float(v) for v in flat.min(axis=0)], hi=[float(v) for v in flat.max(axis=0)],
+                area=float(ar.sum()))
+
+
+def uv_layout_ok(st: dict, eps: float = 1e-3) -> bool:
+    """A layout a bake can fill: inside the unit square, and covering some of it."""
+    return min(st["lo"]) >= -eps and max(st["hi"]) <= 1.0 + eps and st["area"] > 1e-4
+
+
+def uv_overlap_share(T: np.ndarray, res: int = ATLAS_RES) -> tuple[float, float]:
+    """(covered, overlap): the share of a res x res grid of sample points (texel centres) inside some UV triangle,
+    and the share of those inside more than one (a strict inside test, so two triangles that share an edge do not
+    count twice). Triangles spanning at most 4 x 4 samples are tested together, the larger one by one."""
+    if not len(T):
+        return 0.0, 0.0
+    P = T * res - 0.5                                   # sample (i, j) sits at (i, j) in these units
+    lo = np.ceil(P.min(axis=1)).astype(np.int64)
+    hi = np.floor(P.max(axis=1)).astype(np.int64)
+    lo = np.clip(lo, 0, res - 1)
+    hi = np.clip(hi, -1, res - 1)
+    span = hi - lo + 1
+    cells = []
+
+    def inside(tri, x, y):
+        a, b, c = tri[..., 0, :], tri[..., 1, :], tri[..., 2, :]
+        d = (b[..., 0] - a[..., 0]) * (c[..., 1] - a[..., 1]) - (c[..., 0] - a[..., 0]) * (b[..., 1] - a[..., 1])
+        s = np.sign(d)
+        e0 = ((b[..., 0] - a[..., 0]) * (y - a[..., 1]) - (b[..., 1] - a[..., 1]) * (x - a[..., 0])) * s
+        e1 = ((c[..., 0] - b[..., 0]) * (y - b[..., 1]) - (c[..., 1] - b[..., 1]) * (x - b[..., 0])) * s
+        e2 = ((a[..., 0] - c[..., 0]) * (y - c[..., 1]) - (a[..., 1] - c[..., 1]) * (x - c[..., 0])) * s
+        return (e0 > 0) & (e1 > 0) & (e2 > 0) & (s != 0)
+
+    small = (span[:, 0] <= 4) & (span[:, 1] <= 4) & (span[:, 0] > 0) & (span[:, 1] > 0)
+    if small.any():
+        k = np.arange(4)
+        gx = lo[small, 0][:, None, None] + k[None, :, None]
+        gy = lo[small, 1][:, None, None] + k[None, None, :]
+        ok = (gx <= hi[small, 0][:, None, None]) & (gy <= hi[small, 1][:, None, None])
+        ok &= inside(P[small][:, None, None], gx.astype(np.float64), gy.astype(np.float64))
+        cells.append((gy * res + gx)[ok])
+    for i in np.nonzero(~small & (span[:, 0] > 0) & (span[:, 1] > 0))[0]:
+        gx, gy = np.meshgrid(np.arange(lo[i, 0], hi[i, 0] + 1), np.arange(lo[i, 1], hi[i, 1] + 1), indexing="ij")
+        ok = inside(P[i], gx.astype(np.float64), gy.astype(np.float64))
+        cells.append((gy * res + gx)[ok])
+    if not cells:
+        return 0.0, 0.0
+    cnt = np.bincount(np.concatenate(cells), minlength=res * res)
+    covered = int((cnt > 0).sum())
+    return covered / float(res * res), (float((cnt > 1).sum()) / covered if covered else 0.0)
+
+
+def atlas_ok(me, layer: str) -> tuple[bool, dict]:
+    """Whether `me`'s UV layer `layer` (a Meshy model's or a scan's own atlas, which the LODs keep) can take the bake:
+    inside the unit square, covering at least ATLAS_MIN_COVER of it, and its islands overlapping on at most
+    ATLAS_MAX_OVERLAP of what they cover (tiled or mirrored UVs would bake two places into one texel)."""
+    T = uv_tris(me, layer)
+    st = uv_layout_stats(T)
+    if not uv_layout_ok(st):
+        return False, st
+    st["covered"], st["overlap"] = uv_overlap_share(T)
+    return st["covered"] >= ATLAS_MIN_COVER and st["overlap"] <= ATLAS_MAX_OVERLAP, st
+
+
 def smart_uv(o, layer: str, px: int = 1024, cube: bool = False) -> None:
     """Fresh UVs on `layer` for a map of `px`: Smart UV Project (or, `cube`, a cube projection: a cave shell's rock,
     whose Smart UV islands were a few faces each), then the islands packed again UV_PACK_PX texels apart.
     Smart UV Project's own margin (0.004 of the square round each of 1,500 islands) left 69 % of a shell's map empty
     and each island a few texels, which drew as a patchwork of flat blocks (sweep 2026-12-03: the Flooded Gallery's
-    vault; the village exporter's unwrap packs likewise, meshy_walk_export.Bakery.unwrap)."""
+    vault; the village exporter's unwrap packs likewise, meshy_walk_export.Bakery.unwrap).
+    Each try is checked (uv_layout_ok): pack_islands with a margin of a few texels of a small map (4 of 64 is 6 % of
+    the square round each of a scanned rock's hundreds of islands) shrank the islands to nothing and threw some past
+    the square (a hollow log's to 12.5), and the bake drew nothing: black maps on every small piece (sweep 2026-12-03).
+    In turn: packed UV_PACK_PX texels apart, packed a texel apart, Smart UV Project's own margin, Smart UV Project
+    alone; the first in the square covering UV_MIN_COVER of it, else the one in the square that covers most.
+    The mesh's active UV layer is left as it was: a material's UV Map node with no name reads the active one, so the
+    bake read the cave floor's tiled ground maps through the new layer, and the brown floor baked as snow (sweep
+    2026-12-03, cave_entry and cave_gallery)."""
     in_view(o)
     me = o.data
+    prev = me.uv_layers.active.name if me.uv_layers.active is not None else None
     uv = me.uv_layers.get(layer) or me.uv_layers.new(name=layer)
     me.uv_layers.active = uv
     for ob in bpy.context.view_layer.objects:
         ob.select_set(False)
     bpy.context.view_layer.objects.active = o
     o.select_set(True)
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    if cube:
-        bpy.ops.uv.cube_project(cube_size=1.0, scale_to_bounds=False)
-    else:
-        bpy.ops.uv.smart_project(angle_limit=math.radians(66.0), island_margin=0.0, area_weight=0.0,
-                                 scale_to_bounds=False)
-    try:
-        bpy.ops.uv.select_all(action="SELECT")
-        bpy.ops.uv.pack_islands(rotate=True, scale=True, merge_overlap=False, margin_method="FRACTION",
-                                margin=UV_PACK_PX / max(64, int(px)), shape_method="AABB")
-    except (RuntimeError, TypeError) as e:   # an operator this Blender lacks: Smart UV Project's own margin
-        log(f"unwrap {o.name}: pack_islands failed ({e})")
-        bpy.ops.uv.smart_project(angle_limit=math.radians(66.0), island_margin=0.004, area_weight=0.0,
-                                 scale_to_bounds=False)
-    bpy.ops.object.mode_set(mode="OBJECT")
+    tries = [("pack", UV_PACK_PX), ("pack", 1.0), ("margin", 0.004), ("raw", 0.0)]
+    best, got = None, None
+    for kind, k in tries:
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        if cube and kind == "pack":
+            bpy.ops.uv.cube_project(cube_size=1.0, scale_to_bounds=False)
+        else:
+            bpy.ops.uv.smart_project(angle_limit=math.radians(66.0), island_margin=k if kind == "margin" else 0.0,
+                                     area_weight=0.0, scale_to_bounds=False)
+        if kind == "pack":
+            try:
+                bpy.ops.uv.select_all(action="SELECT")
+                bpy.ops.uv.pack_islands(rotate=True, scale=True, merge_overlap=False, margin_method="FRACTION",
+                                        margin=k / max(64, int(px)), shape_method="AABB")
+            except (RuntimeError, TypeError) as e:   # an operator this Blender lacks: the next try
+                log(f"unwrap {o.name}: pack_islands failed ({e})")
+                bpy.ops.object.mode_set(mode="OBJECT")
+                continue
+        bpy.ops.object.mode_set(mode="OBJECT")
+        st = uv_layout_stats(uv_tris(me, layer))
+        st["how"] = f"{kind}{'' if kind == 'raw' else ' ' + format(k, 'g')}"
+        if uv_layout_ok(st) and st["area"] >= UV_MIN_COVER:
+            got = st
+            break
+        if uv_layout_ok(st) and (best is None or st["area"] > best[1]["area"]):
+            best = (np.empty(len(me.loops) * 2, np.float32), st)
+            uv.data.foreach_get("uv", best[0])
+    if got is None and best is not None:   # none covered enough: the best in the square back
+        uv.data.foreach_set("uv", best[0])
+        got = best[1]
+    if got is None:
+        log(f"unwrap {o.name}: no layout in the square ({st})")
+    elif got["how"] != tries[0][0] + " " + format(tries[0][1], "g"):
+        log(f"unwrap {o.name}: {got['how']} (covers {got['area']:.3f})")
+    if prev is not None and prev in me.uv_layers:
+        me.uv_layers.active = me.uv_layers[prev]
 
 
 def planar_uv(o, layer: str, rect) -> None:
@@ -629,8 +814,9 @@ def map_mb(px: int) -> float:
     return px * px * 4 * 4 / 3 / 1e6
 
 
-def shell_px_plan(objs, extra) -> dict:
-    """Each shell piece's map size (see SHELL_TEXEL_M): {name: px}."""
+def shell_px_plan(objs, extra, rect=None) -> dict:
+    """Each shell piece's map size (see SHELL_TEXEL_M): {name: px}. With `rect`, the floor (`HM_Ground`, mapped
+    top-down over it) is sized by the rectangle (the whole map covered) rather than by its area."""
     plan, area = {}, {}
     for o in objs:
         s = max(o.matrix_world.to_scale())
@@ -638,6 +824,9 @@ def shell_px_plan(objs, extra) -> dict:
         big = [v for k, v in SHELL_EXTRA_BIG.items() if o.name.startswith(k)]
         cap = (big[0] if big else SHELL_EXTRA_PX) if o.name.startswith(extra) else SHELL_PX_MAX
         want = math.sqrt(max(a, 1.0) / SHELL_UV_USE) / SHELL_TEXEL_M
+        if rect is not None and o.name.startswith("HM_Ground"):
+            a = (rect[2] - rect[0]) * (rect[3] - rect[1])
+            want = math.sqrt(max(a, 1.0)) / SHELL_TEXEL_M
         plan[o.name] = int(max(256, min(cap, 2 ** math.ceil(math.log2(want)))))
         area[o.name] = a
     while sum(map_mb(p) for p in plan.values()) > SHELL_MB:
@@ -1098,14 +1287,16 @@ class Wild:
         n_bakes, bake_s, light_s = 0, 0.0, 0.0
         if self.cave and not self.a.no_bake:
             # the shell's light first, while every material still is the build's own
-            extra = SHELL_EXTRA.get(self.scene_id, ()) + CAVE_WATER
+            own = SHELL_EXTRA.get(self.scene_id, ())
+            water_names = CAVE_WATER + tuple(n for n in CAVE_POOLS if n not in own)
+            extra = own + water_names
             shell = SHELL_NAMES + extra
             fill = WALK_FILL.get(self.scene_id, 0.0)
             fills = {}
             # the floor first (the water's albedo is lifted towards its mean), the water last
             pieces = sorted((o for o in self.objs if o.name.startswith(shell)),
-                            key=lambda o: (not o.name.startswith("HM_Ground"), o.name.startswith(CAVE_WATER), o.name))
-            plan = shell_px_plan(pieces, extra)     # by area (--shell-px is the forests' ground only)
+                            key=lambda o: (not o.name.startswith("HM_Ground"), o.name.startswith(water_names), o.name))
+            plan = shell_px_plan(pieces, extra, self.rect)   # by area (--shell-px is the forests' ground only)
             self.rep["shell_maps"] = dict(px=plan, mb=round(sum(map_mb(p) for p in plan.values()), 1))
             floor_rgb, means = None, {}
             for o in pieces:
@@ -1114,12 +1305,19 @@ class Wild:
                 me = o.data
                 px = plan[o.name]
                 img = bpy.data.images.new(f"WL_{o.name}", px, px, alpha=False)
-                # a cube projection packed (the ground too: its top-down map streaked the walls it rises into)
-                smart_uv(o, "WalkBake", px, cube=True)
+                # a cube projection packed; the floor (HM_Ground) top-down over the walk's rectangle, as before the
+                # 2026-12-03 fix pass: packed whole, the 90 x 82 m ground (its snowy apron round the mouth included)
+                # left the walk's 30 x 21 m a tenth of the map, and the floor drew pale and smeared, the snow of the
+                # apron in view past the rectangle's edge (sweep 2026-12-03, cave_entry and cave_gallery: "brown dirt
+                # to white"); beyond the rectangle the map repeats, as it did
+                if o.name.startswith("HM_Ground"):
+                    planar_uv(o, "WalkBake", self.rect)
+                else:
+                    smart_uv(o, "WalkBake", px, cube=True)
                 mats = [s.material for s in o.material_slots if s.material]
                 # the albedo on the map, the light in the vertices (the viewer's lantern lights the albedo and adds
                 # to the baked light: apps/walk lantern.ts)
-                water = o.name.startswith(CAVE_WATER)
+                water = o.name.startswith(water_names)
                 lift = None
                 if water and floor_rgb is not None:
                     lift = (lambda im, f=[WATER_LIFT * c for c in floor_rgb]: lift_albedo(im, f))
@@ -1147,7 +1345,8 @@ class Wild:
                 log(f"shell light bake {o.name}: {px} px, {light_s:.0f}s so far")
             self.rep["fill"] = dict(luminance=fill, tint=list(FILL_TINT), objects=fills,
                                     moon_in_bake=self.scene_id in MOON_BAKE and q_moon_on(self.look))
-        n_rebaked = 0
+        n_rebaked = n_atlas = 0
+        black = []
         for mname, users in by_mesh.items():
             o = users[0]
             if o.get("wdi_shell_baked"):
@@ -1190,7 +1389,16 @@ class Wild:
                 px = int(2 ** math.ceil(math.log2(max(64.0, math.sqrt(max(area, 1e-4)) / ALBEDO_TEXEL_M))))
                 px = max(64, min(TEX_PX if len(me.polygons) >= 1000 else 256, px))   # a far LOD: 256 at most
                 first = me.uv_layers[0].name if len(me.uv_layers) else None
-                smart_uv(o, "WalkBake", px)
+                atlas, ast = atlas_ok(me, first) if first and first != "WalkBake" else (False, None)
+                if atlas:    # the piece's own atlas (see ATLAS_MIN_COVER), copied
+                    u = np.empty(len(me.loops) * 2, np.float32)
+                    me.uv_layers[first].data.foreach_get("uv", u)
+                    wb = me.uv_layers.get("WalkBake") or me.uv_layers.new(name="WalkBake")
+                    wb.data.foreach_set("uv", u)
+                    me.uv_layers.active = me.uv_layers[first]
+                    n_atlas += 1
+                else:
+                    smart_uv(o, "WalkBake", px)
                 if first:
                     me.uv_layers[first].active_render = True
             img = bpy.data.images.new(f"WA_{me.name}", px, px, alpha=False)
@@ -1222,6 +1430,9 @@ class Wild:
                     bpy.data.meshes.remove(sme)
                     me.polygons.foreach_set("use_smooth", smooth)
             n_rebaked += 1 if src is not None else 0
+            if max(image_mean(img)) < 1e-3:   # nothing baked (the 2026-12-03 sweep's black rocks): written down
+                black.append(me.name)
+                log("BLACK MAP", o.name, me.name)
             nm = baked_material(f"WA_{me.name}", img, "WalkBake", unlit=False)
             for i in need:
                 me.materials[i] = nm
@@ -1237,7 +1448,8 @@ class Wild:
                 img.scale(max(1, int(w * f)), max(1, int(h * f)))
                 scaled += 1
         self.rep["bakes"] = dict(count=n_bakes, albedo_s=round(bake_s, 1), light_s=round(light_s, 1),
-                                 maps_scaled=scaled, rebaked_from_master=n_rebaked)
+                                 maps_scaled=scaled, rebaked_from_master=n_rebaked, on_own_atlas=n_atlas,
+                                 black=black)
         self.rep["material_kinds"] = dict(sorted({k: sum(1 for v in kinds.values() if v == k) for k in set(kinds.values())}.items()))
         log(f"materials: {self.rep['material_kinds']}, {n_bakes} bakes ({bake_s:.0f}s albedo, {light_s:.0f}s light), {scaled} maps scaled")
 

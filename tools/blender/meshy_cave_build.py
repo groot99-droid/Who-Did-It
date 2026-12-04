@@ -505,8 +505,8 @@ def aim_spawns(nodes: dict, V: np.ndarray, F: np.ndarray, travel: dict | None = 
 
 
 def aim_mesh(z) -> tuple:
-    """The rock the view meets, from the core's arrays: the shell, the collision and the formations that reach the
-    file (not the wall cards drop_cards leaves out)."""
+    """The rock the view meets, from the core's arrays: the shell, the collision and the formations but the wall cards
+    (card_faces: at most ~12 cm proud of the wall, dressed as the wall itself; left out so the aim is the fix pass's)."""
     parts = [(z["shell_verts_q"], z["shell_faces"]), (z["coll_verts_q"], z["coll_faces"])]
     if "form_faces" in z and len(z["form_faces"]):
         Ff = np.asarray(z["form_faces"])
@@ -1183,6 +1183,10 @@ def build_shell(z: dict, sec, look: dict, out_dir: str, mouth_boxes: list, mouth
     # the ink floor's darkest-texel ratio per vertex, continuous across the materials' edges (lmap.relax_floor)
     r_mat = np.array([float(_rb().lum(MATS[m.name]["dark"] / np.maximum(MATS[m.name]["mean"], 1e-4))) for m in mats])
     r_vert = lmap.relax_floor(V, F, r_mat[fidx], float(look["ink_lift"].get("floor_blend_per_m", 0.25)))
+    vkey = np.zeros(len(V), np.int32)
+    vkey[F.ravel()] = np.repeat(fidx, 3)
+    SHELL_NEAR.clear()
+    SHELL_NEAR.update(V=V, tint=tint_lin, wet=wet_v, key=vkey, keys=list(keys))
     owner = first_chunk(z["chunk_offsets"], z["chunk_faces"], len(F))
     uv = z["shell_uv"]
     objs = []
@@ -1222,6 +1226,7 @@ MOSS_FACE = 0.45   # a face whose vertices' mean moss weight is over this takes 
 MOSS_R = {"mouth": 18.0, "shaft": 9.0, "lamp": 6.0}   # metres the light of each kind of source grows moss
 MOSS: dict = {}
 SHELL_WET: dict = {}
+SHELL_NEAR: dict = {}   # the shell's vertices (V), linear albedo (tint), wetness (wet), material key (key into keys)
 
 
 def vertex_normals(V: np.ndarray, F: np.ndarray) -> np.ndarray:
@@ -1699,8 +1704,11 @@ def form_objects(z, sec, look: dict, out_dir: str) -> list:
         wet = wetv[np.searchsorted(np.unique(kv), kv)]
         wet = np.where(np.array([geo_names[int(g)] == "ice" for g in gv]), np.maximum(wet, 0.5), wet)
         Nv = vertex_normals(Vg, Fl)
-        col = form_colour(group, gv, kv, pv, Vg, Nv, geo_names, sec, look, wet, seed)
-        set_point_colour(ob, TINT_ATTR, srgb_to_lin(col))
+        col = srgb_to_lin(form_colour(group, gv, kv, pv, Vg, Nv, geo_names, sec, look, wet, seed))
+        card = card_faces(kind[fs], piece[fs])
+        if card.any() and SHELL_NEAR:
+            col, wet = relief_cards(ob, Vg, Fl, card, piece[fs], gv, col, wet, geo_names, sec, look, out_dir)
+        set_point_colour(ob, TINT_ATTR, col)
         WET[ob.name] = wet
         FORM_FKIND[ob.name] = kind[fs]
         FORM_FPIECE[ob.name] = piece[fs]
@@ -1710,18 +1718,23 @@ def form_objects(z, sec, look: dict, out_dir: str) -> list:
 
 # The wall-mounted open sheets (flowstone sheets, shelfstone, bosses and crusts, meshy_cave_rock.OPEN_KINDS) are
 # seated in the rock you see since 98267c0f, but the sweep of 2026-12-02 still read them as flat cards pasted on the
-# wall (pale calcite rectangles on darker rock) and the dark bosses and crusts as rock chunks hanging in the air: a
-# swelling 2 to 12 cm proud of a scan-textured wall, vertex-lit beside a lightmapped one, has a hard outline and no
-# relief of its own. They are left out of the file. They are dropped after the light (from the bake or from a saved
-# one), the seam dump and the stitch, with their rows of every per-vertex table, so a saved bake still fits the build,
-# the rest of the formations keep the light they were baked with and the seam light the neighbours read is the same.
+# wall: pale calcite rectangles (the flowstone scan, cropped per piece) on darker rock, and dark bosses and crusts.
+# Dropping them after the bake (169fe716) left their baked shadow on the wall behind as a dark imprint (the sweep of
+# 2026-12-03: under_north, under_river, under_reach ...; the 'dark blue-grey' patches are the same imprints on the
+# cooler walls). So they stay in the file, lit by the bake that saw them, but dressed as the rock they swell from
+# (relief_cards): each card vertex takes the albedo and wetness of the nearest shell vertex, each card the scan of the
+# wall material most of its vertices sit on, and its texture coordinates the shell's own projection (core.face_uv:
+# world position over the geology's repeat_m, along the card's dominant axis), so the scan runs on from the wall
+# into the swelling and the card reads as relief, not as a pasted card. The object split and the vertex order do not
+# change, so a saved bake still fits.
 # The 'cascade' showpieces are a big flowstone sheet (meshy_cave_rock wall_feature(..., big=True): 1.4-3.4 m wide,
-# up to ~0.29 m proud, on a 13 x 13 grid, 288 faces) over rimstone terraces: they stay. An ordinary card is a 9 x 9 grid
-# (128 faces), so a card-kind piece of more than CARD_PIECE_MAX faces is a showpiece.
+# up to ~0.29 m proud, on a 13 x 13 grid, 288 faces) over rimstone terraces: they keep their calcite. An ordinary card
+# is a 9 x 9 grid (128 faces), so a card-kind piece of more than CARD_PIECE_MAX faces is a showpiece.
 CARD_KINDS = ("sheet", "shelf", "boss", "crust")
 CARD_PIECE_MAX = 2 * (9 - 1) ** 2
 FORM_FKIND: dict = {}   # formation object name -> per-face formation tag (meshy_cave_rock.TAG)
 FORM_FPIECE: dict = {}  # formation object name -> per-face piece number (the core's form_piece)
+RELIEF: dict = {}       # formation object name -> {"faces": card faces dressed as rock, "scans": [scan slugs]}
 
 
 def card_faces(fkind: np.ndarray, fpiece: np.ndarray | None = None) -> np.ndarray:
@@ -1748,72 +1761,126 @@ def showpiece_sheets(fkind: np.ndarray, fpiece: np.ndarray) -> int:
     return int((cnt > CARD_PIECE_MAX).sum())
 
 
-def kept_vertices(F: np.ndarray, drop_f: np.ndarray, n_verts: int) -> np.ndarray:
-    """Per vertex, whether a face that stays uses it."""
-    keep = np.zeros(n_verts, bool)
-    keep[np.asarray(F)[~drop_f].ravel()] = True
-    return keep
+def nearest_index(P: np.ndarray, Q: np.ndarray, r: float = 1.0) -> np.ndarray:
+    """For each point of P (N, 3) the index of the nearest point of Q (M, 3): a grid of r-metre cells (no scipy in
+    Blender's Python), then a plain search for the points with nothing within r (a cell's neighbours hold every point
+    within r, not every nearest)."""
+    P, Q = np.asarray(P, np.float64), np.asarray(Q, np.float64)
+    best = np.full(len(P), np.inf)
+    idx = np.zeros(len(P), np.int64)
+    if not len(P) or not len(Q):
+        return idx
+    K = np.int64(1 << 20)
+
+    def key(c):
+        return ((c[:, 0] + 512) * K + (c[:, 1] + 512)) * K + (c[:, 2] + 512)
+    kq = key(np.floor(Q / r).astype(np.int64))
+    o = np.argsort(kq, kind="stable")
+    ks = kq[o]
+    cp = np.floor(P / r).astype(np.int64)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                kk = key(cp + np.array([dx, dy, dz]))
+                lo = np.searchsorted(ks, kk, "left")
+                hi = np.searchsorted(ks, kk, "right")
+                for t in range(int((hi - lo).max()) if len(lo) else 0):
+                    ok = lo + t < hi
+                    if not ok.any():
+                        break
+                    j = o[np.where(ok, lo + t, 0)]
+                    d = ((P - Q[j]) ** 2).sum(1)
+                    better = ok & (d < best)
+                    best = np.where(better, d, best)
+                    idx = np.where(better, j, idx)
+    for i in np.nonzero(~(best <= r * r))[0]:   # nothing within r: a nearer point may sit beyond the cells searched
+        idx[i] = int(np.argmin(((Q - P[i]) ** 2).sum(1)))
+    return idx
 
 
-def drop_cards(objs: list, g: dict, ao) -> dict:
-    """Delete the wall cards' faces (and the vertices only they used) from the formation objects, slicing every
-    per-vertex row kept for them (the light groups, the AO, the albedo, darkness, wetness and scan factors). An object
-    of cards only leaves `objs` (and the file). Returns ({object: [faces dropped, faces kept]}, the ids of the Python
-    objects removed)."""
-    import bmesh
-    out, gone = {}, set()
-    for o in list(objs):
-        fk = FORM_FKIND.get(o.name)
-        if fk is None or len(fk) != len(o.data.polygons):
-            continue
-        drop = card_faces(fk, FORM_FPIECE.get(o.name))
-        if not drop.any():
-            continue
-        me = o.data
-        n = len(me.vertices)
-        F = np.empty(len(me.polygons) * 3, np.int64)
-        me.polygons.foreach_get("vertices", F)
-        F = F.reshape(-1, 3)
-        keep = kept_vertices(F, drop, n)
-        co = np.empty(n * 3, np.float64)
-        me.vertices.foreach_get("co", co)
-        co = co.reshape(-1, 3)
-        out[o.name] = [int(drop.sum()), int((~drop).sum())]
-        if not keep.any():
-            for d in (g, ao if ao is not None else {}, WET, TEXFAC, FLOORQ, MEANALB, DARK, DARK_R3, RATIO, LIGHT_OUT,
-                      SEAM_DARK, FORM_FKIND, FORM_FPIECE):
-                d.pop(o.name, None)
-            objs.remove(o)
-            gone.add(id(o))
-            bpy.data.objects.remove(o, do_unlink=True)
-            continue
-        bm = bmesh.new()
-        bm.from_mesh(me)
-        bm.faces.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(drop)[0]], context="FACES_ONLY")
-        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
-        bm.to_mesh(me)
-        bm.free()
-        me.update()
-        co2 = np.empty(len(me.vertices) * 3, np.float64)
-        me.vertices.foreach_get("co", co2)
-        if co2.size != 3 * int(keep.sum()) or float(np.abs(co2.reshape(-1, 3) - co[keep]).max()) > 1e-6:
-            raise SystemExit(f"drop_cards: {o.name} lost its vertex order")
+def wall_key(key: str) -> str:
+    """A shell material key's wall form ('<kit>_floor' -> '<kit>_wall'): a card hangs on a wall."""
+    kit, part = key.rsplit("_", 1)
+    return f"{kit}_wall" if part == "floor" else key
 
-        def cut(v):
-            a_ = np.asarray(v)
-            return a_[keep] if a_.ndim and len(a_) == n else v
-        if o.name in g:
-            g[o.name] = {k: cut(v) for k, v in g[o.name].items()}
-        if ao is not None and o.name in ao:
-            ao[o.name] = cut(ao[o.name])
-        for d in (WET, TEXFAC, FLOORQ, MEANALB, DARK, DARK_R3, RATIO, LIGHT_OUT, SEAM_DARK):
-            if o.name in d:
-                d[o.name] = cut(d[o.name])
-        FORM_FKIND[o.name] = np.asarray(fk)[~drop]
-        if o.name in FORM_FPIECE:
-            FORM_FPIECE[o.name] = np.asarray(FORM_FPIECE[o.name])[~drop]
-    return out, gone
+
+def relief_rows(V: np.ndarray, F: np.ndarray, card: np.ndarray, fpiece: np.ndarray, repeat_f: np.ndarray,
+                near: dict) -> dict:
+    """The rock a formation object's wall cards are dressed in (no Blender): `card` the card faces, `fpiece` every
+    face's piece, `repeat_f` every face's metres per scan repeat, `near` the shell (SHELL_NEAR: V, tint, wet, key,
+    keys). Returns the card vertices (bool), their linear albedo and wetness from the nearest shell vertex (rows for
+    every vertex; only the card ones are meant), each card face's wall material key (majority of its piece's
+    vertices) and each card face's corners' texture coordinates (core.face_uv's projection along the piece's dominant
+    axis: card faces x 3 x 2)."""
+    V, F = np.asarray(V, np.float64), np.asarray(F, np.int64)
+    card = np.asarray(card, bool)
+    cf = np.nonzero(card)[0]
+    verts = np.zeros(len(V), bool)
+    verts[F[cf].ravel()] = True
+    vi = np.nonzero(verts)[0]
+    j = nearest_index(V[vi], near["V"])
+    tint = np.zeros((len(V), 3))
+    wet = np.zeros(len(V))
+    tint[vi] = np.asarray(near["tint"])[j]
+    wet[vi] = np.asarray(near["wet"])[j]
+    vkey = np.full(len(V), -1, np.int64)
+    vkey[vi] = np.asarray(near["key"])[j]
+    keys = [wall_key(k) for k in near["keys"]]
+    fp = np.asarray(fpiece)[cf]
+    a, b, c = V[F[cf, 0]], V[F[cf, 1]], V[F[cf, 2]]
+    n = np.cross(b - a, c - a)
+    face_key = np.empty(len(cf), object)
+    axis = np.zeros(len(cf), np.int64)
+    for p in np.unique(fp):
+        m = fp == p
+        pv = np.unique(F[cf[m]].ravel())
+        votes = {}
+        for k in vkey[pv]:
+            votes[keys[int(k)]] = votes.get(keys[int(k)], 0) + 1
+        face_key[m] = max(sorted(votes), key=lambda k_: votes[k_])
+        axis[m] = int(np.argmax(np.abs(n[m].sum(0))))
+    uv, _ax = core.face_uv(V, F[cf], np.asarray(repeat_f, np.float64)[cf], axis)
+    return {"verts": verts, "tint": tint, "wet": wet, "faces": cf, "face_key": face_key.astype(str), "uv": uv}
+
+
+def relief_cards(ob, V: np.ndarray, F: np.ndarray, card: np.ndarray, fpiece: np.ndarray, gv: np.ndarray,
+                 col: np.ndarray, wet: np.ndarray, geo_names: list, sec, look: dict, out_dir: str) -> tuple:
+    """Dress a formation object's wall cards as the rock they swell from (relief_rows): the wall's scan as more
+    material slots, the shell's projection as their texture coordinates, the scan factor per vertex; returns the
+    linear albedo and wetness rows with the card vertices' replaced."""
+    rep_g = np.array([float(sec.geo_of(nm)[1]["repeat_m"]) for nm in geo_names])
+    rel = relief_rows(V, F, card, fpiece, rep_g[np.asarray(gv)[np.asarray(F)[:, 0]]], SHELL_NEAR)
+    kits = look["kits"]
+    me = ob.data
+    slugs = sorted({scan_of(k, kits) for k in rel["face_key"]})
+    base = len(me.materials)
+    fac = np.array(TEXFAC[ob.name], np.float64, copy=True)
+    for slug in slugs:
+        me.materials.append(piece_material(slug, look, out_dir)["mat"])
+    slot = {s_: base + i for i, s_ in enumerate(slugs)}
+    fmat = np.zeros(len(me.polygons), np.int32)
+    me.polygons.foreach_get("material_index", fmat)
+    fslug = np.array([scan_of(k, kits) for k in rel["face_key"]])
+    fmat[rel["faces"]] = [slot[s_] for s_ in fslug]
+    me.polygons.foreach_set("material_index", fmat)
+    for s_ in slugs:
+        vs = np.unique(np.asarray(F)[rel["faces"][fslug == s_]].ravel())
+        fac[vs] = 1.0 / np.maximum(MATS[f"cave_piece_{s_}"]["mean"], 1e-4)
+    TEXFAC[ob.name] = fac
+    lay = me.uv_layers[0]
+    uv = np.empty(len(me.loops) * 2, np.float32)
+    lay.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 3, 2)   # from_pydata's triangles: three loops per face, in face order
+    uv[rel["faces"]] = rel["uv"]
+    lay.data.foreach_set("uv", uv.ravel())
+    me.update()
+    m = rel["verts"]
+    col = np.array(col, np.float64, copy=True)
+    wet = np.array(wet, np.float64, copy=True)
+    col[m] = rel["tint"][m]
+    wet[m] = rel["wet"][m]
+    RELIEF[ob.name] = {"faces": int(len(rel["faces"])), "scans": slugs}
+    return col, wet
 
 
 TEXFAC: dict = {}     # object name -> per-vertex 1 / scan mean (linear), so texture x COLOR_0 averages to the albedo
@@ -1860,18 +1927,23 @@ def box_uvs(V, F, repeat: float):
     return (np.take_along_axis(corners, pick[:, None, :].repeat(3, axis=1), axis=2) / repeat).reshape(-1, 2)
 
 
-def textured(name: str, V, F, slug: str, albedo_hex: str, look: dict, out_dir: str, repeat: float = 1.5, uvs=None):
-    """A small mesh with one scanned material (kerbs, decks, the outcrop, the snow), baked like the shell."""
-    key = f"piece_{slug}"
-    if f"cave_{key}" not in MATS:
+def piece_material(slug: str, look: dict, out_dir: str) -> dict:
+    """The vertex-lit scanned material of a scan (`cave_piece_<slug>`, made once): its MATS row."""
+    key = f"cave_piece_{slug}"
+    if key not in MATS:
         sc = derive_scan(slug, out_dir, float(look["ink_lift"]["dark_percentile"]),
                          float(look["ink_lift"].get("texture_lift", 0.45)), float(look["ink_lift"]["margin_luma"]))
-        m = bpy.data.materials.new(f"cave_{key}")
+        m = bpy.data.materials.new(key)
         m.use_nodes = True
         bake_tree(m)
         MATS[m.name] = {"mat": m, "scan": slug, "kind": "rock", "image": sc["image"], "mean": sc["mean"],
                         "dark": sc["dark"], "ratio": sc["ratio"], "rel_r3": sc["rel_r3"]}
-    md = MATS[f"cave_{key}"]
+    return MATS[key]
+
+
+def textured(name: str, V, F, slug: str, albedo_hex: str, look: dict, out_dir: str, repeat: float = 1.5, uvs=None):
+    """A small mesh with one scanned material (kerbs, decks, the outcrop, the snow), baked like the shell."""
+    md = piece_material(slug, look, out_dir)
     ob = mesh_object(name, V, F, "cave", uvs=box_uvs(np.asarray(V, float), np.asarray(F), repeat) if uvs is None else uvs,
                      mats=[md["mat"]])
     alb = np.tile(hex_lin(albedo_hex), (len(ob.data.vertices), 1))
@@ -4108,16 +4180,12 @@ def main(argv) -> int:
                     gr["ink_target_luma"] / 255.0)
         gr["stitch"] = st
         log(f"stitch: {st}")
-    # the water is lit from the rock beside it before the cards go, so its colour is what it was without the drop
     water, wrep = water_objects(sec, look, float(E), gr["k"], bake_objs)
-    # the wall cards out of the file, after the light, the seam dump and the stitch, so a saved bake still fits and
-    # the seam light the neighbours stitch with is the same (drop_cards); the cascades' big sheets stay
+    # the wall cards stay, dressed as the rock they swell from (relief_cards); the cascades' big sheets keep calcite
     shows_kept = sum(showpiece_sheets(FORM_FKIND[o.name], FORM_FPIECE[o.name]) for o in forms
                      if o.name in FORM_FKIND and o.name in FORM_FPIECE)
-    cards, gone = drop_cards(forms, g, ao)
-    bake_objs = [o for o in bake_objs if id(o) not in gone]
-    if cards:
-        log(f"wall cards dropped (faces dropped, kept): {cards}")
+    if RELIEF:
+        log(f"wall cards dressed as rock relief: {RELIEF}")
     if use_lm:
         lm_finish(lm_seams(sec.d, built), look, a.out, aid, int(lmc.get("quality", 100)))
         if planes:
@@ -4149,7 +4217,7 @@ def main(argv) -> int:
            "scan_hold": dict(HOLD_LOG),
            "collision_triangles": coll_tris, "extras": nodes["extras"],
            "rock": {"moss": dict(MOSS), "formation_objects": {o.name: len(o.data.polygons) for o in forms},
-                    "wall_cards_dropped": cards, "showpiece_sheets_kept": shows_kept,
+                    "wall_cards_relief": dict(RELIEF), "showpiece_sheets_kept": shows_kept,
                     "decor": report.get("formations", {}).get("decor")}}
     if a.glb:
         to_export(bake_objs + others + water, look)

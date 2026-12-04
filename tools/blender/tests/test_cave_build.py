@@ -914,9 +914,46 @@ class RockColourTest(unittest.TestCase):
         T = core.rock.TAG
         fk = np.array([T["stalactite"], T["sheet"], T["crust"], T["boss"], T["shelf"], T["rock"]])
         self.assertEqual(cb.card_faces(fk).tolist(), [False, True, True, True, True, False])
-        F = np.array([[0, 1, 2], [3, 4, 5], [2, 6, 7]])
-        keep = cb.kept_vertices(F, np.array([False, True, False]), 8)
-        self.assertEqual(keep.tolist(), [True, True, True, False, False, False, True, True])
+
+    def test_the_cards_stay_in_the_file(self):
+        # dropping them after the bake left their shadow printed on the wall (the sweep of 2026-12-03)
+        self.assertFalse(hasattr(cb, "drop_cards"))
+
+    def test_nearest_index(self):
+        rng = np.random.default_rng(3)
+        Q = rng.uniform(-6.0, 6.0, (400, 3))
+        P = np.vstack([rng.uniform(-6.0, 6.0, (60, 3)), [[40.0, 0.0, 0.0]]])   # the last has nothing within r
+        want = np.array([int(np.argmin(((Q - p) ** 2).sum(1))) for p in P])
+        self.assertEqual(cb.nearest_index(P, Q, 0.5).tolist(), want.tolist())
+
+    def test_wall_key(self):
+        self.assertEqual(cb.wall_key("limestone_floor"), "limestone_wall")
+        self.assertEqual(cb.wall_key("moss_wall"), "moss_wall")
+        self.assertEqual(cb.wall_key("granite_floor_x_floor"), "granite_floor_x_wall")
+
+    def test_a_card_is_dressed_as_the_wall_behind_it(self):
+        # a wall in the plane x = 0 (two materials along z), a card 5 cm proud of it and a stalactite apart
+        ys, zs = np.meshgrid(np.linspace(0.0, 2.0, 9), np.linspace(0.0, 2.0, 9))
+        Vw = np.stack([np.zeros(81), ys.ravel(), zs.ravel()], 1)
+        tint = np.stack([np.full(81, 0.2), Vw[:, 1] / 10.0, np.full(81, 0.1)], 1)
+        near = {"V": Vw, "tint": tint, "wet": Vw[:, 2] / 4.0, "key": (Vw[:, 2] > 1.5).astype(np.int32),
+                "keys": ["sandstone_floor", "slate_wall"]}
+        Vc = np.array([[0.05, 0.5, 0.5], [0.06, 1.0, 0.5], [0.05, 0.5, 1.0], [0.06, 1.0, 1.0],
+                       [3.0, 3.0, 3.0], [3.1, 3.0, 3.0], [3.0, 3.1, 3.0]])
+        F = np.array([[0, 1, 2], [1, 3, 2], [4, 5, 6]])
+        card = np.array([True, True, False])
+        rel = cb.relief_rows(Vc, F, card, np.array([4, 4, 9]), np.full(3, 1.5), near)
+        self.assertEqual(rel["verts"].tolist(), [True] * 4 + [False] * 3)
+        self.assertEqual(rel["faces"].tolist(), [0, 1])
+        for i in range(4):
+            j = int(np.argmin(((Vw - Vc[i]) ** 2).sum(1)))
+            self.assertTrue(np.allclose(rel["tint"][i], tint[j]))
+            self.assertAlmostEqual(rel["wet"][i], Vw[j, 2] / 4.0)
+        # a floor key is read as its kit's wall; the card's majority wins
+        self.assertEqual(rel["face_key"].tolist(), ["sandstone_wall", "sandstone_wall"])
+        # the shell's own projection (x is the dominant axis: UV = (y, z) / repeat), so the scan runs on from the wall
+        self.assertTrue(np.allclose(rel["uv"][0], Vc[F[0]][:, [1, 2]] / 1.5, atol=1e-6))
+        self.assertEqual(rel["uv"].shape, (2, 3, 2))
 
 
 if __name__ == "__main__":
