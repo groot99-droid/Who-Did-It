@@ -374,9 +374,12 @@ class Builder:
                 self.fm.append(k)
         del base
 
-    def box(self, lo, hi, mat, uv_scale: float = 1.0, skip=(), M=None, vgrain: bool = False) -> None:
+    def box(self, lo, hi, mat, uv_scale: float = 1.0, skip=(), M=None, vgrain: bool = False,
+            fit: dict | None = None) -> None:
         """An axis-aligned box (local lo..hi, then placed by M), box-projected UVs in metres / uv_scale (`vgrain`: the
-        texture's u runs up the sides, so a wood's grain is vertical, as on a stile)."""
+        texture's u runs up the sides, so a wood's grain is vertical, as on a stile). With `fit` ({face: (u0, v0, u1,
+        v1)}, picture_fit) each face shows that part of the image once instead, u along its bottom edge as seen from
+        outside, v up it (a picture skin)."""
         (x0, y0, z0), (x1, y1, z1) = lo, hi
         faces = {"bottom": ((x0, y0, z0), (x0, y1, z0), (x1, y1, z0), (x1, y0, z0), "xy"),
                  "top": ((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), "xy"),
@@ -392,6 +395,12 @@ class Builder:
             if vgrain and plane != "xy":
                 ax = (ax[1], ax[0])
             uvs = [(p[ax[0]] / uv_scale, p[ax[1]] / uv_scale) for p in pts]
+            if fit is not None and key in fit:
+                u0, v0, u1, v1 = fit[key]
+                p0, e1, e3 = np.array(pts[0]), np.subtract(pts[1], pts[0]), np.subtract(pts[3], pts[0])
+                uvs = [(u0 + (u1 - u0) * float(np.dot(np.subtract(p, p0), e1) / max(np.dot(e1, e1), 1e-12)),
+                        v0 + (v1 - v0) * float(np.dot(np.subtract(p, p0), e3) / max(np.dot(e3, e3), 1e-12)))
+                       for p in pts]
             self.face(wp, uvs, mat)
 
     def sweep(self, profile, path, mat, closed: bool = False, uv_scale: float = 1.0, caps: bool = True,
@@ -3181,8 +3190,9 @@ BOX_SKINS = (
     ("fur", r"\b(goat|pelt)\b", "wool"),
     ("stone", r"\b(ovens?)\b", "stone"),
     ("hay", r"\b(hay|straw)\b", "hay"),
-    ("herbs", r"\b(herbs?|drying|petals)\b", "hay"),
-    ("sack", r"\b(sacks?|sacking|hessian)\b", "linen"),
+    ("herbs", r"\b(herbs?|petals)\b", "hay"),
+    ("sack", r"\b(sacks?|hessian)\b", "linen"),
+    ("sacking", r"\b(sacks?|sacking|hessian)\b", "linen"),
     ("net", r"\b(nets?|rope|bell pull)\b", "linen"),
     ("cloth", r"\b(curtain|curtains|cot|coat|greatcoat|shawl|blanket)\b", "wool"),
     ("leather", r"\b(boots?|harness|leather)\b", "wood"),
@@ -3194,7 +3204,7 @@ BOX_SKINS = (
     ("paper", r"\b(chart|print|notice)\b", "linen"),
 )
 BOX_SKIN_COLOUR = {"linen": None, "fur": "#CBBDA4", "hay": "#B89C5E", "herbs": "#76744A", "sack": "#9E8763",
-                   "net": "#7E6D52", "cloth": "#715D52", "leather": "#775641", "brass": "#8C6A32", "iron": "#5D5D61",
+                   "sacking": "#9E8763", "net": "#7E6D52", "cloth": "#715D52", "leather": "#775641", "brass": "#8C6A32", "iron": "#5D5D61",
                    "marble": "#CFC9BD", "slate": "#585E62", "paper": "#CDBB94"}
 # The darkest skins (cloth, leather, iron, slate) sit at a linear luminance of about 0.11-0.12 with their hue kept:
 # the first picks (#4E4038, #4A3426, #3C3C3F, #3A3E41, about 0.04-0.06) read as black slabs under the bake's ink
@@ -3208,14 +3218,243 @@ if min(_dark_skins.values()) < BOX_SKIN_MIN_Y:
 
 
 def box_skin_of(label: str) -> tuple:
-    """(skin, base) for a grey box's label (BOX_SKINS): its head's words first, then the whole label's; wood else."""
+    """(skin, base) for a grey box's label (BOX_SKINS): its head's words first, then the whole label's; wood else.
+    A picture skin (PICTURE_SKINS) comes from the head alone, the thing the box is: a word further on only says
+    what lies on it or in it (review of 2026-12-04: the cellar's 'Dump: a heap of old sacking ...' had worn three
+    filled sacks and the loft's 'Drying frame: slatted trays of petals ...' hung herb bundles; 'drying' is no
+    longer a herb word). Old sacking is the plain hessian tint (sacking), a frame of trays the joinery's wood."""
     text = str(label or "").lower()
     head = re.split(r"[:(]", text, maxsplit=1)[0]
-    for part in (head, text):
+    for n, part in enumerate((head, text)):
         for skin, words, base in BOX_SKINS:
+            if n and skin in PICTURE_SKINS:
+                continue
             if re.search(words, part):
                 return skin, base
     return "wood", "wood"
+
+
+# Picture skins (the sweep of 2026-12-04: the tavern's tide chart a blank tan panel, the bakery's and the oven room's
+# flour sacks flat orange-beige boxes, the loft's herb bundles flat green slabs hung under the beams). A detail map
+# tiled at a metre carries no shape a box face can show from a few metres off, and the bake lights a box face from
+# its four corners alone. These skins draw what the label stands for into one image (sacks side by side, bundles
+# hung from a rail, a framed print) and fit it to each face of the box (picture_fit: UVs only, so a saved raw bake
+# still matches the geometry). Plain numpy, seeded: the same bytes every build. No new download, no model.
+PICTURE_SKINS = ("sack", "herbs", "paper")
+PIC_N = 512
+PIC_SACK_FRONT_V, PIC_HERB_FRONT_V = 0.7, 0.8     # an atlas's front faces below this v, the top above it
+
+
+def _vnoise(h: int, w: int, freqs: tuple, seed: int) -> np.ndarray:
+    """Tileable smooth value noise (h x w), the octaves' (frequency, amplitude) summed, scaled to -1..1."""
+    rng = np.random.default_rng(seed)
+    m = np.zeros((h, w))
+    for f, amp in freqs:
+        g = rng.normal(size=(f + 1, f + 1))
+        g[-1, :], g[:, -1] = g[0, :], g[:, 0]
+        yy, xx = np.linspace(0, f, h, endpoint=False), np.linspace(0, f, w, endpoint=False)
+        iy, ix = np.floor(yy).astype(int), np.floor(xx).astype(int)
+        fy, fx = (yy - iy)[:, None], (xx - ix)[None, :]
+        fy, fx = fy * fy * (3 - 2 * fy), fx * fx * (3 - 2 * fx)
+        m += amp * (g[iy][:, ix] * (1 - fy) * (1 - fx) + g[iy][:, ix + 1] * (1 - fy) * fx +
+                    g[iy + 1][:, ix] * fy * (1 - fx) + g[iy + 1][:, ix + 1] * fy * fx)
+    return m / max(float(np.abs(m).max()), 1e-9)
+
+
+def _weave(n: int, reps: int, seed: int) -> np.ndarray:
+    """A coarse plain weave (hessian) as a luminance ratio about 1: over-under threads `reps` to the image."""
+    t = (np.arange(n) + 0.5) / n * reps
+    a, b = np.meshgrid(t, t)
+    warp = 0.5 + 0.5 * np.cos(2 * math.pi * a)
+    weft = 0.5 + 0.5 * np.cos(2 * math.pi * b)
+    over = (np.floor(a) + np.floor(b)) % 2
+    w = np.where(over > 0, warp * 0.6 + 0.4, weft * 0.6 + 0.4)
+    w = w * (1.0 + 0.25 * _vnoise(n, n, ((reps // 2, 1.0),), seed))
+    return 1.0 + 0.22 * (w / max(float(w.mean()), 1e-9) - 1.0)
+
+
+def _grid(n: int):
+    """(u, v) at each texel: v up from the image's first row (Blender's bottom row, save_image's order)."""
+    c = (np.arange(n) + 0.5) / n
+    return np.meshgrid(c, c)
+
+
+def pic_sacks(n: int = PIC_N, seed: int = 7) -> np.ndarray:
+    """Three filled hessian sacks side by side (v under PIC_SACK_FRONT_V: the box's sides, front and back), their
+    gathered necks seen from above over it (the top): each a cylinder's shading across, slumped shoulders, a few
+    folds, a faded blue stripe, the gaps between them in shadow, a coarse weave and a flour dusting on the tops."""
+    U, V = _grid(n)
+    base = np.array(hex_lin("#A08A66"))
+    dark = base * 0.32
+    rng = np.random.default_rng(seed)
+    out = np.empty((n, n, 3))
+    fv = V / PIC_SACK_FRONT_V
+    k = np.minimum((U * 3).astype(int), 2)
+    s = (U * 3 - k - 0.5) * 2.0                       # -1..1 across a sack
+    tops = np.array([0.93, 0.84, 0.97]) + rng.uniform(-0.02, 0.02, 3)
+    lean = rng.uniform(-0.15, 0.15, 3)
+    s2 = s - lean[k] * fv                              # a sack leans a little
+    top = tops[k] * (1.0 - 0.22 * s2 ** 4)
+    inside = (np.abs(s2) < 0.99 - 0.1 * fv ** 2) & (fv <= top)
+    across = np.clip(1.0 - s2 ** 2, 0.0, 1.0) ** 0.9
+    up = np.clip(fv / np.maximum(top, 1e-3), 0.0, 1.0)
+    vert = 0.62 + 0.38 * np.sin(math.pi * np.clip(0.12 + 0.88 * up, 0.0, 1.0)) ** 0.5
+    foot = 0.7 + 0.3 * np.clip(fv / 0.12, 0.0, 1.0)     # the sack's foot in its own shadow on the boards
+    shade = (0.16 + 0.84 * across * vert) * foot
+    folds = np.ones_like(U)
+    for j in range(9):
+        kk, c0, sl = rng.integers(0, 3), rng.uniform(0.15, 0.8), rng.uniform(-0.6, 0.6)
+        line = fv - (c0 + sl * s2 * 0.25)
+        folds -= np.where(k == kk, 0.14 * np.exp(-(line / 0.012) ** 2) - 0.06 * np.exp(-((line - 0.02) / 0.012) ** 2),
+                          0.0)
+    stripe = (np.abs(fv - (0.58 + 0.04 * k)) < 0.025) & inside
+    col = base[None, None, :] * shade[..., None] * folds[..., None]
+    col = np.where(stripe[..., None], col * np.array(hex_lin("#6C7684")) / base * 0.9, col)
+    front = np.where(inside[..., None], col, dark[None, None, :] * (0.8 + 0.2 * across[..., None]))
+    # the tops: three gathered necks from above, folds running in to each tie, a dusting of flour
+    tv = (V - PIC_SACK_FRONT_V) / (1.0 - PIC_SACK_FRONT_V)
+    dx, dy = s, (tv - 0.5) * 2.0
+    r = np.sqrt(dx * dx + dy * dy)
+    ang = np.arctan2(dy, dx)
+    ray = 0.85 + 0.15 * np.cos(ang * 11 + k * 1.7)
+    cap = np.where(r < 0.95, (0.5 + 0.5 * np.sqrt(np.clip(1 - r ** 2, 0, 1))) * np.where(r > 0.18, ray, 0.75), 0.35)
+    tcol = base[None, None, :] * cap[..., None]
+    dust = np.clip(0.5 + 0.5 * _vnoise(n, n, ((6, 1.0), (12, 0.5)), seed + 1), 0, 1) * (r < 0.9)
+    tcol = tcol * (1 - 0.35 * dust[..., None]) + np.array(hex_lin("#E6DFCF"))[None, None, :] * 0.35 * dust[..., None]
+    out[:] = np.where((V < PIC_SACK_FRONT_V)[..., None], front, tcol)
+    out *= _weave(n, 96, seed + 2)[..., None]
+    out *= (1.0 + 0.08 * _vnoise(n, n, ((3, 1.0), (7, 0.5)), seed + 3))[..., None]
+    return np.clip(out, 0.0, 1.0)
+
+
+def pic_herbs(n: int = PIC_N, seed: int = 11) -> np.ndarray:
+    """Drying herb bundles hung head down from a rail (v under PIC_HERB_FRONT_V: the box's sides), a stalk's
+    streaks to each, tied at the top, their mixed dried greens and straw; the rail and the bundles' butts seen from
+    above over it (the top); the gaps between them in shadow."""
+    U, V = _grid(n)
+    rng = np.random.default_rng(seed)
+    fv = V / PIC_HERB_FRONT_V
+    shadow = np.array(hex_lin("#2E2B1E"))
+    out = shadow[None, None, :] * (0.85 + 0.15 * _vnoise(n, n, ((5, 1.0),), seed))[..., None]
+    out = np.repeat(out, 1, axis=2)
+    cols = [hex_lin(h) for h in ("#7A7A48", "#8C8450", "#6B7444", "#9A8A56", "#7E6E48", "#747C52")]
+    nb = 8
+    # the back row (dimmer, half a bundle along, hung longer) first, then the front row over it
+    rows = [((np.arange(nb) + 0.0) / nb + rng.uniform(-0.02, 0.02, nb), 0.62, (0.82, 1.0)),
+            ((np.arange(nb) + 0.5) / nb + rng.uniform(-0.025, 0.025, nb), 1.0, (0.6, 0.9))]
+    tie = 0.9
+    streak_u = rng.normal(size=n * 4)
+    streak_u = np.convolve(streak_u, np.ones(3) / 3, mode="same")
+    bundles = [(x, dim, rng.uniform(*ln), rng.uniform(0.06, 0.085)) for xs_, dim, ln in rows for x in xs_]
+    for b, (xb, dim, length, width) in enumerate(bundles):
+        y = (tie - fv) / length                         # 0 at the tie, 1 at the bundle's end
+        half = width * (0.18 + 0.82 * np.clip(y, 0, 1) ** 0.55)
+        ragged = 0.06 * _vnoise(1, n, ((24, 1.0),), seed + 10 + b)[0][None, :]
+        du_ = (U - xb + 0.5) % 1.0 - 0.5                 # tileable across u: a bundle at the seam wraps round
+        inside = (np.abs(du_) < half) & (y >= 0) & (y <= 1.0 + ragged)
+        xn = du_ / np.maximum(half, 1e-4)
+        idx = np.clip(((du_ + 0.5) * n * 4 + b * 97).astype(int) % (n * 4), 0, n * 4 - 1)
+        st = 0.78 + 0.22 * np.tanh(streak_u[idx] * 1.6)
+        c = np.array(cols[b % len(cols)])
+        sh = dim * (0.5 + 0.5 * np.sqrt(np.clip(1 - xn ** 2, 0, 1))) * st * (0.75 + 0.25 * np.clip(y * 3, 0, 1))
+        out = np.where(inside[..., None], c[None, None, :] * sh[..., None], out)
+        tie_band = (np.abs(fv - tie) < 0.012) & (np.abs(du_) < 0.02)
+        out = np.where(tie_band[..., None], np.array(hex_lin("#8A7558"))[None, None, :], out)
+    rail = np.abs(fv - 0.955) < 0.03
+    wood = np.array(hex_lin("#5A4632")) * (0.8 + 0.2 * np.cos(U * 90 + 3 * _vnoise(n, n, ((4, 1.0),), seed + 5)))[..., None]
+    out = np.where(rail[..., None], wood, out)
+    # the top: the rail along the middle, the bundles' cut butts round it
+    tv = (V - PIC_HERB_FRONT_V) / (1.0 - PIC_HERB_FRONT_V)
+    butts = np.clip(0.5 + 0.5 * _vnoise(n, n, ((16, 1.0), (32, 0.6)), seed + 6), 0, 1)
+    tcol = np.array(cols[0])[None, None, :] * (0.45 + 0.5 * butts[..., None])
+    tcol = np.where((np.abs(tv - 0.5) < 0.12)[..., None], wood, tcol)
+    out = np.where((V < PIC_HERB_FRONT_V)[..., None], out, tcol)
+    return np.clip(out, 0.0, 1.0)
+
+
+def pic_chart(n: int = PIC_N, seed: int = 5) -> np.ndarray:
+    """A framed tide chart: a dark wood frame, the foxed print inside, its title's lines, a grid with two days'
+    tides drawn across it and a table of times under it (no letters: the writing waits for G18). The whole image
+    is the panel's two faces; its narrow edges take a corner of the frame (picture_fit)."""
+    U, V = _grid(n)
+    paper = np.array(hex_lin("#D6CCAE"))
+    ink = np.array(hex_lin("#3A3226"))
+    frame = np.array(hex_lin("#4A3726"))
+    fox = _vnoise(n, n, ((4, 1.0), (9, 0.5), (20, 0.25)), seed)
+    out = paper[None, None, :] * (0.93 + 0.07 * fox)[..., None]
+    fade = np.clip(1.0 - 0.12 * (np.maximum(np.abs(U - 0.5), np.abs(V - 0.5)) * 2) ** 3, 0, 1)
+    out *= fade[..., None]
+    lw = 1.6 / n
+
+    def put(mask, c, a=1.0):
+        nonlocal out
+        out = np.where(mask[..., None], out * (1 - a) + np.asarray(c)[None, None, :] * a, out)
+
+    # the chart's box and grid
+    x0, x1, y0, y1 = 0.14, 0.86, 0.36, 0.78
+    box = (U >= x0) & (U <= x1) & (V >= y0) & (V <= y1)
+    for gx in np.linspace(x0, x1, 9):
+        put(box & (np.abs(U - gx) < lw * 0.6), ink, 0.35)
+    for gy in np.linspace(y0, y1, 7):
+        put(box & (np.abs(V - gy) < lw * 0.6), ink, 0.35)
+    edge = box & ((np.abs(U - x0) < lw * 1.5) | (np.abs(U - x1) < lw * 1.5) |
+                  (np.abs(V - y0) < lw * 1.5) | (np.abs(V - y1) < lw * 1.5))
+    put(edge, ink, 0.9)
+    t = (U - x0) / (x1 - x0)
+    for amp, ph, a, wdt in ((0.34, 0.3, 0.9, 2.4), (0.22, 1.1, 0.55, 1.4)):
+        yc = y0 + (y1 - y0) * (0.5 + amp * np.sin(2 * math.pi * 1.93 * t + ph) * (0.85 + 0.15 * np.cos(2 * math.pi * t)))
+        put(box & (np.abs(V - yc) < lw * wdt), ink, a)
+    # the title's lines and the table of times (strokes, no letters)
+    rng = np.random.default_rng(seed)
+    for row, (ya, xa, xb, h) in enumerate(((0.885, 0.26, 0.74, 0.012), (0.84, 0.34, 0.66, 0.007))):
+        x = xa
+        while x < xb:
+            wd = rng.uniform(0.02, 0.06)
+            put((U >= x) & (U <= min(x + wd, xb)) & (np.abs(V - ya) < h), ink, 0.8)
+            x += wd + rng.uniform(0.012, 0.022)
+    for ri in range(4):
+        ya = 0.29 - ri * 0.045
+        for ci in range(5):
+            xa = 0.16 + ci * 0.14
+            wd = rng.uniform(0.05, 0.09)
+            put((U >= xa) & (U <= xa + wd) & (np.abs(V - ya) < 0.006), ink, 0.7)
+    put((np.abs(V - 0.315) < lw) & (U > 0.14) & (U < 0.86), ink, 0.6)
+    # the frame: a moulded dark wood border with a lighter inner bevel
+    d = np.minimum(np.minimum(U, 1 - U), np.minimum(V, 1 - V))
+    grain = 0.85 + 0.15 * np.cos(np.where(np.minimum(U, 1 - U) < np.minimum(V, 1 - V), V, U) * 160 +
+                                 4 * _vnoise(n, n, ((6, 1.0),), seed + 1))
+    fr = frame[None, None, :] * grain[..., None] * (0.75 + 0.5 * np.clip(d / 0.07, 0, 1))[..., None]
+    out = np.where((d < 0.07)[..., None], fr, out)
+    put((d >= 0.07) & (d < 0.078), np.array(hex_lin("#8E7556")), 0.9)
+    return np.clip(out, 0.0, 1.0)
+
+
+PIC_MAKERS = {"sack": pic_sacks, "herbs": pic_herbs, "paper": pic_chart}
+
+
+def picture_fit(skin: str, w: float, d: float, h: float) -> dict | None:
+    """The part of a picture skin's image (u0, v0, u1, v1) each face of a w x d x h box shows (Builder.box `fit`):
+    the sides the front of the picture (the deep sides a share of it, so a sack or a bundle keeps its width), the top
+    and bottom its top; a print's narrow edges a corner of its frame. None for a skin that is not a picture."""
+    if skin not in PICTURE_SKINS:
+        return None
+    if skin == "paper":
+        edge = (0.004, 0.004, 0.03, 0.03)
+        return {"S": (0.0, 0.0, 1.0, 1.0), "N": (0.0, 0.0, 1.0, 1.0), "E": edge, "W": edge, "top": edge,
+                "bottom": edge}
+    fv = PIC_SACK_FRONT_V if skin == "sack" else PIC_HERB_FRONT_V
+    v0 = 0.0
+    if skin == "herbs":
+        # a tall box of bundles (the loft's 2.1 m corner screen on 0.95 m) tiles the picture up its face in k rows,
+        # a whole image (bundles, rail, butts) about w high to each, the top row's rail at the top edge and the bottom
+        # row's bundle ends at the floor (v from 1 - k to fv), instead of one row stretched to the face's height (the
+        # review's stretch; the sampler repeats). Under two rows: fitted once, as before.
+        k = int(round(h / max(w, 1e-6) - fv)) + 1
+        if k >= 2:
+            v0 = 1.0 - k
+    side = (0.0, v0, float(np.clip(d / max(w, 1e-6), 0.12, 1.0)), fv)
+    top = (0.0, fv, 1.0, 1.0)
+    return {"S": (0.0, v0, 1.0, fv), "N": (0.0, v0, 1.0, fv), "E": side, "W": side, "top": top, "bottom": top}
 
 
 def box_skin_mat(label: str):
@@ -3223,6 +3462,12 @@ def box_skin_mat(label: str):
     scan's detail map tinted to the skin's colour (glTF factors within 0..1), M_wood, M_linen or M_stone_wall
     themselves for the wood, the linen and the stone."""
     skin, base = box_skin_of(label)
+    if skin in PICTURE_SKINS:       # a drawn picture fitted to each face (picture_fit), not a tinted detail map
+        key = nm(f"M_box_{skin}")
+        if key not in MATS:
+            img = save_image(f"T_pic_{skin}", np.clip(lift_dark(PIC_MAKERS[skin]()), 0.0, 1.0))
+            RMat(f"M_box_{skin}", img, (1.0, 1.0, 1.0), rough=0.9, note=f"grey boxes drawn as {skin}: a picture skin")
+        return MATS[key], skin
     if base == "wood" and skin == "wood":
         return MATS[nm("M_wood")], skin
     if skin == "linen":
@@ -3271,7 +3516,7 @@ def build_box(fr: Frame, piece: dict, spec: dict, name: str):
     else:
         mat, skin = box_skin_mat(spec.get("label"))
     b = Builder()
-    b.box((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h), mat)
+    b.box((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h), mat, fit=None if wood else picture_fit(skin, w, d, h))
     ob = b.build(name)
     ob["wdi_grey"] = not wood
     if skin is not None:
@@ -3568,7 +3813,8 @@ def build_hearth(fr: Frame, piece: dict, spec: dict, name: str, mt: dict):
             gw, gd, gh = r["size"]
             gb = Builder()
             gm, g_skin = box_skin_mat(r.get("label"))     # dressed by its label like any grey box (build_box)
-            gb.box((x - gw / 2, back - yin - gd, z1 + zup), (x + gw / 2, back - yin, z1 + zup + gh), gm)
+            gb.box((x - gw / 2, back - yin - gd, z1 + zup), (x + gw / 2, back - yin, z1 + zup + gh), gm,
+                   fit=picture_fit(g_skin, gw, gd, gh))
             g_ob = gb.build(f"{name}_dress{j}")
             g_ob["wdi_grey"] = True
             g_ob["wdi_skin"] = g_skin
@@ -6602,6 +6848,58 @@ def spawn_clear(boxes: list, x: float, y: float, holes: list | None = None) -> t
     return best[1], best[2], g0, best[0]
 
 
+SPAWN_SIDE_M = 0.9      # a spawn whose eye-height view along one of the four facings meets a box nearer than this
+SPAWN_ROOM_M = 0.8      # ... is moved up to this far toward the room (spawn_room); never nearer a portal than 1 m
+
+
+def spawn_room(boxes: list, x: float, y: float, holes: list | None = None, portals: tuple = ()) -> tuple:
+    """A spawn moved out of a slot (the sweep of 2026-12-04: the manor's and the apothecary's stair feet and the
+    jail's cells showed a wall or a stair's side point-blank on a quarter turn, once the first view was turned to the
+    room): when the eye-height run along one of the four facings (clear_run) is under SPAWN_SIDE_M, the nearest point
+    within SPAWN_ROOM_M (a 5 cm grid) where all four reach it; else the point where the shortest of them is longest,
+    when that is longer than the spawn's own. A point is taken only when it stands SPAWN_CLEAR_M off every box the
+    capsule meets (or as far as the spawn did), is reached in a straight line through none, lies in the walk flood
+    from the spawn, over none of the floor's openings (`holes`), and no nearer any portal (`portals`, (x, y) each)
+    than 1 m or than the spawn was. Returns (x, y, shortest run before, after)."""
+    def shortest(px, py):
+        return min(min(clear_run(boxes, px, py, FACING_XY[f]) for f in "nesw"), SPAWN_SIDE_M)
+
+    r0 = shortest(x, y)
+    if r0 >= SPAWN_SIDE_M:
+        return x, y, r0, r0
+    stand = [b for n, b in boxes if n not in ("floor", "ceiling") and b[5] > STEP_H and b[2] < BODY_H]
+
+    def gap(px, py):
+        return min((box_gap(b, px, py) for b in stand), default=99.0)
+
+    g_need = min(SPAWN_CLEAR_M, gap(x, y))
+    p_need = [min(1.0, math.hypot(px_ - x, py_ - y)) for px_, py_ in portals]
+    step, k = 0.05, int(round(SPAWN_ROOM_M / 0.05))
+    flood = walk_flood_near(stand, x, y, SPAWN_ROOM_M + 0.1, 0.025)
+    cands = sorted((math.hypot(i * step, j * step), x + i * step, y + j * step)
+                   for i in range(-k, k + 1) for j in range(-k, k + 1)
+                   if 0.0 < math.hypot(i * step, j * step) <= SPAWN_ROOM_M + 1e-9 and (2 * i, 2 * j) in flood)
+
+    def ok(px, py):
+        if gap(px, py) < g_need - 1e-6:
+            return False
+        if any(box_gap((h[0], h[1], 0.0, h[2], h[3], 0.0), px, py) < CAPSULE_R for h in holes or ()):
+            return False
+        if any(math.hypot(px - qx, py - qy) < need - 1e-6 for (qx, qy), need in zip(portals, p_need)):
+            return False
+        n = max(2, int(math.hypot(px - x, py - y) / 0.02) + 1)
+        return all(gap(x + (px - x) * i / n, y + (py - y) * i / n) > 0.0 for i in range(1, n + 1))
+
+    best = (r0, x, y)
+    for _d, px, py in cands:
+        r = shortest(px, py)
+        if r > best[0] + 0.05 and ok(px, py):
+            if r >= SPAWN_SIDE_M:
+                return px, py, r0, r
+            best = (r, px, py)
+    return best[1], best[2], r0, best[0]
+
+
 def contract_nodes(fr: Frame, doors: list, boxes: list | None = None) -> dict:
     """Spawn_<sceneId>_<spawnId> at each spawn tile's centre on the floor (spawn_clear moves one that stands within
     SPAWN_CLEAR_M of a box off it: wdi_spawn_moved, the row's `moved`), looking along its facing (spawn_facing
@@ -6618,8 +6916,14 @@ def contract_nodes(fr: Frame, doors: list, boxes: list | None = None) -> dict:
     lamps = [tuple(L["at"]) for L in LIGHTS if L.get("at") is not None and L.get("role") != "moon"] \
         if is_v2() else None
     holes = floor_holes(fr.markers)      # a spawn is never moved onto a well, a hatch or a drop
+    by_door = {d["portal"]["id"]: d for d in doors if d.get("portal")}
+    by_marker = {m["portal"]: m for m in fr.markers if m.get("portal")}
+    portal_xy = tuple(tuple(by_door[p["id"]]["foot"][:2]) if p["id"] in by_door else
+                      tuple(by_marker[p["id"]]["foot"][:2]) if p["id"] in by_marker else room.centre(p["x"], p["y"])
+                      for p in room.portals)
     for s in room.spawns:
         x, y = room.centre(s["x"], s["y"])
+        x0_, y0_ = x, y
         nudged = None
         if boxes:
             nx, ny, g0, g1 = spawn_clear(boxes, x, y, holes)
@@ -6628,8 +6932,24 @@ def contract_nodes(fr: Frame, doors: list, boxes: list | None = None) -> dict:
                 log(f"spawn {s['id']}: moved {math.hypot(nx - x, ny - y):.3f} m off the boxes "
                     f"(clearance {g0:.3f} -> {g1:.3f} m)")
                 x, y = nx, ny
+            if is_v2():     # out of a slot: no quarter turn point-blank on a wall (spawn_room)
+                rx, ry, r0, r1 = spawn_room(boxes, x, y, holes, portal_xy)
+                if (rx, ry) != (x, y):
+                    nudged = dict(nudged or dict(fromM=[round(x0_, 3), round(y0_, 3)]),
+                                  sideRunBeforeM=round(r0, 3), sideRunM=round(r1, 3))
+                    log(f"spawn {s['id']}: moved {math.hypot(rx - x, ry - y):.3f} m out of a slot "
+                        f"(shortest eye-height run {r0:.2f} -> {r1:.2f} m)")
+                    x, y = rx, ry
         scene_facing = s.get("facing", "n")
         facing, run = spawn_facing(boxes, x, y, scene_facing, lamps) if boxes else (scene_facing, None)
+        if nudged is not None and "sideRunM" in nudged:
+            # moved out of a slot: keep the first view the unmoved spawn had while it still runs clear (the
+            # apothecary's stair foot turned from the shop to a side table once moved)
+            ox, oy = (nudged["fromM"][0], nudged["fromM"][1])
+            before, _r = spawn_facing(boxes, ox, oy, scene_facing, lamps)
+            run_b = clear_run(boxes, x, y, FACING_XY[before])
+            if before != facing and run_b >= SPAWN_VIEW_M:
+                facing, run = before, run_b
         e = bpy.data.objects.new(f"Spawn_{room.id}_{s['id']}", None)
         e.empty_display_type = "SINGLE_ARROW"
         e.location = (x, y, 0.0)
