@@ -11,6 +11,13 @@
 > its last line back that long); `?minigame=<kind>&seed=<n>` names the deal; a kind's tuning numbers are in
 > `balance.json`, never constants of its rule file.
 
+> **Since A622** darts, knead, rake, peel and bell were rebuilt after the owner played them (a clear goal and a live
+> readout on the board, no hurry unless timing is the game, difficulty that changes what the player meets). Each
+> widget's status line carries its figures as `data-` attributes (named in `e2e/stations.spec.ts`, which plays all five
+> by hand); the four-file rule of section 1 still holds, and the dialog now takes pointer events (`.wdi-m5b__modal` in
+> `ui/styles.css`), which a canvas needs to hear a mouse or a touch. A hand-driven spec puts the world's Phaser loop to
+> sleep first (`openLive`), or the widget's own frame runs about once a second on software WebGL.
+
 ## 1. What you own
 
 For your kind `<kind>` you edit **four files and nothing else**:
@@ -148,14 +155,14 @@ table). They are not yours to edit.
 |---|---|---|---|---|
 | `dice` | wager | `rules/minigames/dice.ts` | `view/minigames/dice.ts` | throw `dice` dice against the house; hold and throw again up to `rerolls` times; `payoutBig` for the best hand |
 | `cards` | wager | `cards.ts` | `cards.ts` | twenty-one: hit or stand to `target`, the house stands at `dealerStandsAt`, a natural pays `payoutBig` |
-| `darts` | skill | `darts.ts` | `darts.ts` | `throws` darts at an aim that sways; reach `targetScore` |
+| `darts` | skill | `darts.ts` | `darts.ts` | aim anywhere, hold Steady to calm the hand's shake (one breath tank), let `throws` darts go; reach `targetScore` |
 | `well` | luck | `well.ts` (complete) | `well.ts` | the coin, the needle's spin over the five bands, the settle |
-| `knead` | skill | `knead.ts` | `knead.ts` | push and fold `folds` times; a push under `tearBelowS` tears |
-| `rake` | skill | `rake.ts` | `rake.ts` | rake `coals` flat, drag `timbers` onto the glow |
-| `peel` | skill | `peel.ts` | `peel.ts` | slide `loaves` in, pull each inside the baked band |
+| `knead` | skill | `knead.ts` | `knead.ts` | no clock: hold a ring and let go in the cycle's green zone, fold the way shown; smoothness 0 to 100; `spoilAt` tears lose |
+| `rake` | skill | `rake.ts` | `rake.ts` | no clock: rake the bed level to the line in at most `strokes` strokes, then set `timbers` billets on fixed glowing spots |
+| `peel` | skill | `peel.ts` | `peel.ts` | a row of `ovens`, one peel: set a loaf in each, walk back, pull each while golden; the average grade meets the pass mark |
 | `fishing` | skill | `fishing.ts` | `fishing.ts` | wait for the bite, strike in the window, reel inside the tension band |
 | `measure` | skill | `measure.ts` | `measure.ts` | pour `doses` to their marks on the scales |
-| `bell` | skill | `bell.ts` | `bell.ts` | `pulls` pulls on the swing; a short pull is weak |
+| `bell` | skill | `bell.ts` | `bell.ts` | pull at the top of each swing to ring the hour's strokes; `maxWeak` weak pulls are forgiven |
 | `safe` | skill | `safe.ts` | `safe.ts` | turn the dial, feel `wheels` wheels set |
 | `cipher` | skill | `cipher.ts` | `cipher.ts` | a telegraph word under a shift; send it in clear |
 
