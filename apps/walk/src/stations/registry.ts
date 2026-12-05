@@ -58,4 +58,8 @@ export interface ViewModule {
 export const VIEWS: Record<string, () => Promise<ViewModule>> = {
   darts: () => import('./v_darts'),
   pour: () => import('./v_pour'),
+  slide: () => import('./v_slide'),
+  tap: () => import('./v_tap'),
+  crates: () => import('./v_crates'),
+  stoke: () => import('./v_stoke'),
 };
