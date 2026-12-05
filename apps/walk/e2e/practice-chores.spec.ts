@@ -51,27 +51,37 @@ test('light the lanterns: the target refuses without oil, oil is taken and carri
   await expect.poll(async () => (await station(page)).phase).toBe('play');
   await expect(page.locator('.st-goal')).toContainText('Fill the lantern');
 
-  // Each pour: hold Space until the level reaches the middle of the band, then let go.
+  // Each pour: hold Space, and let go from inside the page as soon as the level is in the band (a round trip from
+  // the test would let slow CI frames run past it). A spill lets go too, and the loop pours again.
   const left = async () => {
     const s = await station(page);
     return s.phase === 'play' && Number(s.data?.step) < Number(s.data?.steps);
   };
-  for (let i = 0; i < 8 && (await left()); i++) {
+  for (let i = 0; i < 12 && (await left()); i++) {
     await page.keyboard.down('Space');
-    await page.waitForFunction(
-      () => {
-        const d = (window as unknown as { __walk: { station: Station } }).__walk.station.data as {
-          level: number;
-          band: number;
-          bandFrac: number;
-        };
-        return d.level >= d.band + d.bandFrac * 0.4;
-      },
-      null,
-      { polling: 'raf', timeout: 8000 },
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          let poured = false;
+          const look = () => {
+            const d = (window as unknown as { __walk: { station: Station } }).__walk.station.data as {
+              level: number;
+              band: number;
+              bandFrac: number;
+              holding: boolean;
+            };
+            poured ||= d.holding;
+            if (poured && (d.level >= d.band + d.bandFrac * 0.25 || !d.holding)) {
+              window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
+              done();
+            } else requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }),
     );
     await page.keyboard.up('Space');
-    await page.waitForTimeout(100);
+    // Slow frames: count the pours left only once the game has taken the release.
+    await expect.poll(async () => (await station(page)).data?.holding).toBe(false);
   }
   await expect.poll(async () => (await station(page)).phase, { timeout: 10_000 }).toBe('result');
   const done = await station(page);
@@ -91,8 +101,8 @@ test('a board by the dev hook: ?board= plays the pour alone, no tool asked', asy
   await page.goto(`/Who-Did-It/walk/?glb=${FIXTURE_URL}&board=lanternPour&level=2&seed=3&debug`);
   await expect.poll(async () => (await station(page)).phase).toBe('play');
   expect((await station(page)).id).toBe('lanternPour');
+  // Held past the rim, however slow the frames: the vessel empties by itself.
   await page.keyboard.down('Space');
-  await page.waitForTimeout(4000);
+  await expect.poll(async () => (await station(page)).data?.last, { timeout: 30_000 }).toBe('spilled');
   await page.keyboard.up('Space');
-  await expect.poll(async () => (await station(page)).data?.last).toBe('spilled');
 });

@@ -15,6 +15,8 @@ const NEAR_M = 2;
 const GLIDE_S = 0.45;
 /** A finished board is held this long before the card, so the last dart is seen to land. */
 const END_HOLD_S = 1.2;
+/** The longest step a game is advanced by in one frame: a hitch slows a game down rather than skipping past it. */
+const MAX_STEP_S = 0.1;
 const PAD: readonly (readonly [Action, string])[] = [
   ['left', '◀'],
   ['up', '▲'],
@@ -312,7 +314,7 @@ export class Stations {
       } else this.view!.input(a, down);
     }
     const view = this.view!;
-    view.update(dt);
+    view.update(Math.min(dt, MAX_STEP_S));
     if (this.flow.phase === 'play' && view.over() && (this.hold += dt) >= END_HOLD_S) {
       this.flow = end(this.flow, this.at!.game!.judge(this.board!.solution, view.record()));
       this.showCard();
