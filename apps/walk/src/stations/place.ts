@@ -6,6 +6,7 @@ import interactionsJson from '@wdi/content/data/interactions.json';
 import { Line3, Vector3, type Object3D } from 'three';
 import type { Collider } from '../physics/collider';
 import { craftsOfProp } from '../practice/craft';
+import { gatherOfProp, nodeProps } from '../practice/games';
 import {
   STATION_ROWS,
   TASKS,
@@ -161,7 +162,7 @@ export function pick(t: Thing, pocket: string | null): Thing {
 /** A recipe's game as a thing to play. */
 const craftThing = (g: Game): Thing => ({ game: g, take: null, label: g.label });
 
-/** What a prop holds: a station first, then a chore, then its recipes. */
+/** What a prop holds: a station first, then a chore, then a gathering game (A624), then its recipes. */
 export function thingOfProp(prop: { id: string; kind: string }): Thing | null {
   const station = stationOfProp(prop);
   const chore = choreOfProp(prop.id);
@@ -171,7 +172,7 @@ export function thingOfProp(prop: { id: string; kind: string }): Thing | null {
       ? chore
       : station && chore
         ? { ...station, alt: chore }
-        : (station ?? chore);
+        : (station ?? chore ?? gatherOfProp(prop));
   const crafts = craftsOfProp(prop);
   if (crafts.length === 0) return lead;
   return { ...(lead ?? craftThing(crafts[0]!)), crafts };
@@ -311,7 +312,7 @@ const standOf = (p: PlaceInput, t: Thing): number | null => thingStand(t, p.stan
 export function placeStations(p: PlaceInput): Placed[] {
   const out: Placed[] = [];
   const s = Number((p.root.userData as Record<string, unknown>).wdi_tile_m) || TILE_M;
-  const props = p.scene?.props ?? [];
+  const props = [...(p.scene?.props ?? []), ...nodeProps(p.scene)];
   const empties = findStationEmpties(p.root);
   for (const e of empties) {
     const prop = props.find((q) => q.id.replace('.', '') === e.name);

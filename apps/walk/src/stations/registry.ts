@@ -64,4 +64,8 @@ export const VIEWS: Record<string, () => Promise<ViewModule>> = {
   stoke: () => import('./v_stoke'),
   lockpick: () => import('./v_lockpick'),
   search: () => import('./v_search'),
+  // The gathering games of the practice (A624, GDD 3.36).
+  chop: () => import('../practice/v_chop'),
+  break: () => import('../practice/v_break'),
+  forage: () => import('../practice/v_forage'),
 };
