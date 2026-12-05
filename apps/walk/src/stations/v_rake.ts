@@ -4,7 +4,7 @@
 // the next column. SET: when the bed is level, glowing spots show; left and right carry a billet along the bed (X held:
 // finely) and A lets it go. Every stroke goes through the rule's `strokeAllowed` and `rakeStroke` and every billet
 // through `spotAt`, as the 2.5D widget does.
-import { BoxGeometry, ConeGeometry, CylinderGeometry, type Group, type Mesh } from 'three';
+import { BoxGeometry, ConeGeometry, CylinderGeometry, type Group, type Material, type Mesh } from 'three';
 import {
   bedFlat,
   evenColumns,
@@ -17,6 +17,7 @@ import {
 } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { box, dispose, mesh, tint } from './kit_bakery';
+import { hideWorldProp, surface } from './look';
 import type { StationView, ViewCtx } from './registry';
 
 export const stand = 1.35;
@@ -114,11 +115,19 @@ export class RakeHand {
   }
 }
 
+/** The crumb oven's brick, as its walls are built (look.ts): a box's flat paint swapped for a brick surface. */
+function bricks(m: Mesh, seed: number): Mesh {
+  (m.material as Material).dispose();
+  m.material = surface('brick', seed);
+  return m;
+}
+
 export function build(ctx: ViewCtx): StationView {
   const pub = ctx.pub as RakePublic;
   const hand = new RakeHand(pub);
   const held = new Set<Action>();
   const g: Group = ctx.group;
+  const unhide = hideWorldProp(g, ['brick_oven']);
   const n = pub.heaps.length;
   const cw = W / n;
   const colX = (i: number) => -W / 2 + cw * (i + 0.5);
@@ -128,12 +137,12 @@ export function build(ctx: ViewCtx): StationView {
   // The hearth: floor, back wall, sides and the arch's lintel, in brick.
   const wallH = pub.depth * U + 0.2;
   g.add(
-    box(W + 0.4, FLOOR, 0.7, 0x7a3b2a, 0, FLOOR / 2, -0.05),
+    bricks(box(W + 0.4, FLOOR, 0.7, 0x7a3b2a, 0, FLOOR / 2, -0.05), 1),
     box(W, 0.01, 0.4, 0x2a1a14, 0, FLOOR + 0.005, -0.05),
-    box(W + 0.4, wallH, 0.08, 0x8a4532, 0, FLOOR + wallH / 2, -0.3),
-    box(0.2, wallH, 0.7, 0x8a4532, -W / 2 - 0.1, FLOOR + wallH / 2, -0.05),
-    box(0.2, wallH, 0.7, 0x8a4532, W / 2 + 0.1, FLOOR + wallH / 2, -0.05),
-    box(W + 0.4, 0.14, 0.7, 0x6f3324, 0, FLOOR + wallH + 0.07, -0.05),
+    bricks(box(W + 0.4, wallH, 0.08, 0x8a4532, 0, FLOOR + wallH / 2, -0.3), 2),
+    bricks(box(0.2, wallH, 0.7, 0x8a4532, -W / 2 - 0.1, FLOOR + wallH / 2, -0.05), 3),
+    bricks(box(0.2, wallH, 0.7, 0x8a4532, W / 2 + 0.1, FLOOR + wallH / 2, -0.05), 4),
+    bricks(box(W + 0.4, 0.14, 0.7, 0x6f3324, 0, FLOOR + wallH + 0.07, -0.05), 5),
   );
   // The tolerance either side of the line, a pale band on the back wall.
   const tol = mesh(new BoxGeometry(W, pub.tolerance * 2 * U + U, 0.004), 0x4fb3a6, 0.25);
@@ -268,6 +277,9 @@ export function build(ctx: ViewCtx): StationView {
         },
       };
     },
-    destroy: () => dispose(g),
+    destroy() {
+      unhide();
+      dispose(g);
+    },
   };
 }

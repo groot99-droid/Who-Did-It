@@ -4,7 +4,7 @@
 // one it walks by. A sets a loaf in the oven it stands at, or pulls the loaf there. The meter beside each mouth climbs
 // pale, golden (the band), dark, burnt; pull nearest the band's middle line. Every act goes through `peelAct` at the
 // view's clock, as the 2.5D widget does.
-import { CylinderGeometry, SphereGeometry, type Group, type Mesh } from 'three';
+import { CylinderGeometry, SphereGeometry, type Group, type Material, type Mesh } from 'three';
 import {
   loafState,
   peelAct,
@@ -18,6 +18,7 @@ import {
 } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { box, dispose, label, mesh, tint } from './kit_bakery';
+import { hideWorldProp, surface } from './look';
 import type { StationView, ViewCtx } from './registry';
 
 export const stand = 1.9;
@@ -120,17 +121,25 @@ export class PeelHand {
   }
 }
 
+/** The bakery oven's brick (look.ts): a box's flat paint swapped for a brick surface. */
+function bricks(m: Mesh, seed: number): Mesh {
+  (m.material as Material).dispose();
+  m.material = surface('brick', seed);
+  return m;
+}
+
 export function build(ctx: ViewCtx): StationView {
   const pub = ctx.pub as PeelPublic;
   const hand = new PeelHand(pub);
   const g: Group = ctx.group;
+  const unhide = hideWorldProp(g, ['oven']);
   const n = pub.ovens;
   const ox = (i: number) => (i - (n - 1) / 2) * GAP;
   const bandLo = pub.bakeS / pub.burnAfterS;
   const bandHi = (pub.bakeS + pub.bandS) / pub.burnAfterS;
 
   g.add(
-    box(n * GAP + 0.4, 1.7, 0.7, 0x8a4532, 0, 0.85, -0.35),
+    bricks(box(n * GAP + 0.4, 1.7, 0.7, 0x8a4532, 0, 0.85, -0.35), 6),
     box(n * GAP + 0.4, 0.08, 0.2, 0x5f2e20, 0, 0.74, 0.08),
   );
   const loaves: Mesh[] = [];
@@ -243,6 +252,9 @@ export function build(ctx: ViewCtx): StationView {
         },
       };
     },
-    destroy: () => dispose(g),
+    destroy() {
+      unhide();
+      dispose(g);
+    },
   };
 }
