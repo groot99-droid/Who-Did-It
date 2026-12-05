@@ -199,7 +199,15 @@ The board views, each ported from its 2.5D widget's model and dressed by a `DRES
 Each HUD's `data` carries the figures the tests drive it by (`test/stations/boards.test.ts`).
 
 `?chore=<taskId>` sets the task's source to the left of the spawn and its target to the right; `?board=<row id>` plays
-a station or chore board at once, with no tool asked. `window.__walk.station` adds `pocket`. `e2e/practice-chores.spec.ts`
+a station or chore board at once, with no tool asked. `?craft=<recipeId>&level=N&seed=S` plays a station recipe's board at
+once (GDD 3.36, crafting).
+
+**Crafting.** `src/practice/craft.ts` holds the one table from a recipe's station class to its board and dress
+(`CRAFT_BOARDS`, the `craft*` rows of the views' `DRESS` tables) and the level rule; `craftGame(recipe)` is a `Game`.
+A prop of a station class carries its recipes as `Thing.crafts`; `choices` (`place.ts`) lists what E offers there
+(what `pick` chooses, then each recipe, only those with a loaded view), and more than one opens a chooser (up and down,
+A, B). A station whose own game has no view yet (the oven's peel) stands for its recipes. `e2e/practice-crafting.spec.ts`
+plays one recipe per station class. `window.__walk.station` adds `pocket`. `e2e/practice-chores.spec.ts`
 walks a chore through.
 
 ## The lantern

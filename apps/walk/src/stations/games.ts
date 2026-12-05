@@ -53,6 +53,8 @@ export interface Game {
   view: string;
   /** What the prompt says ("Throw darts", "Light the lanterns"). */
   label: string;
+  /** The view's `DRESS` row; the game's id when absent. */
+  dress?: string;
   /** The level a place deals when nothing asks for another. */
   difficulty: number;
   deal(level: number, rng: Rng): { public: unknown; solution: unknown };

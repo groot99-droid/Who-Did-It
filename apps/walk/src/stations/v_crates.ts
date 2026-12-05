@@ -42,6 +42,14 @@ const DRESS: Record<string, Dress> = {
     colour: 0x8a6a48,
     shelf: 0x7d93a6,
   },
+  // Crafting (`practice/craft.ts`): a filling made up at the cold shelves, jar by jar.
+  craftColdShelves: {
+    goal: 'Make up the filling',
+    piece: 'jar',
+    size: [0.1, 0.14, 0.1],
+    colour: 0xb7c9b0,
+    shelf: 0x7d93a6,
+  },
 };
 const PLAIN: Dress = {
   goal: 'Load the crates',

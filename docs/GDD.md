@@ -2098,3 +2098,10 @@ the lock pick (3.29) are dealt and judged in the walk by the same rules and numb
 kept from area to area and lost on a reload; its target refuses without it, in the task's own words, and takes it when
 the board is won. A night-only chore is played at any hour. Shutter the windows (a co-op task) is not in the walk, which
 has one player.
+
+**Crafting as practice** (_proposed_, A624 (a)). A recipe made at a station (3.30) is played in the walk as one of the
+chore boards (3.16) at the station's prop, with its inputs given: each station class plays one board, dressed for it,
+and the recipe's hold sets the level, one level for every two seconds of the hold, rounded up, from 1 to 3. The board
+is dealt and judged as a chore's; nothing is made or taken. A station that also has a station game or a chore offers
+them first and its recipes after, in a list to choose from. The result card names the hold, the station and what the
+recipe makes. Hand recipes (made in the crafting grid, at no place) are not in the walk.

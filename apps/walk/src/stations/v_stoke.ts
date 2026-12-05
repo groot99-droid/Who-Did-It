@@ -17,6 +17,11 @@ interface Dress {
 }
 const DRESS: Record<string, Dress> = {
   ovenStoke: { goal: 'Stoke the oven', fuel: 'oak', body: 0x8a4b36 },
+  // Crafting (`practice/craft.ts`): the heat each station's recipes are made in.
+  craftOven: { goal: 'Bake it in the oven', fuel: 'wood', body: 0x5f5a55 },
+  craftBrickOven: { goal: 'Bake it in the brick oven', fuel: 'oak', body: 0x8a4b36 },
+  craftKiln: { goal: 'Fire the kiln', fuel: 'charcoal', body: 0x6e6258 },
+  craftForge: { goal: 'Heat the forge', fuel: 'charcoal', body: 0x3c3633 },
 };
 const PLAIN: Dress = { goal: 'Keep the fire', fuel: 'wood', body: 0x6a6a6a };
 
