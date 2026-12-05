@@ -1,4 +1,4 @@
-// The gathering games' rules (GDD 3.36, _proposed_), by kind.
+// The gathering games' rules (GDD 3.36, approved A625), by kind.
 import * as breakRule from './break';
 import * as chop from './chop';
 import * as forage from './forage';

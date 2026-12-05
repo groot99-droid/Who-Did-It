@@ -2113,13 +2113,13 @@ is dealt and judged as a chore's; nothing is made or taken. A station that also 
 a search offers them first and its recipes after, in a list to choose from. The result card names the hold, the station
 and what the recipe makes. Hand recipes (made in the crafting grid, at no place) are not in the walk.
 
-**Gathering, _proposed_ (A624).** In the walk a gather is a skill game, not the timed hold of 3.14 and the logic table;
+**Gathering (A624, approved A625).** In the walk a gather is a skill game, not the timed hold of 3.14 and the logic table;
 the 2.5D game keeps its hold, and the result card says what that hold gives. Practice asks for no tool, no log on the
 carriage and no worn tool to mend: a row's tool only picks the variant (an axe's tier, a pickaxe or bare hands, the head
 saw or a hand saw), and its hold sets how many clean actions are asked (more for a boulder than for a stump). Seven
 games, one per kind of work, each judged by replaying its record of presses and releases through the same fixed-step
 rule the view runs (chop, break and forage are built; pry, saw, sharpen and dig follow in the next change); their
-numbers are `balance.json` `walkPractice` and are for the balance lab.
+numbers are `balance.json` `walkPractice`, which the balance lab may tune.
 
 - **Chop** (the axe's verbs, a timber node): a notch glows on one side of the trunk; pick the side, raise the swing and
   let go in the top band. A wrong side, an early release or a swing held to the top is a glancing blow; too many stick

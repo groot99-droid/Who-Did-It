@@ -1,4 +1,4 @@
-// Break (a pickaxe's verbs; bare hands on rubble; GDD 3.36, _proposed_). A crack wanders on the rock's face. Steer the
+// Break (a pickaxe's verbs; bare hands on rubble; GDD 3.36, approved A625). A crack wanders on the rock's face. Steer the
 // reticle onto it with the arrows and swing with A; the blow lands `swingS` later, where the reticle is then, and splits
 // the rock along the crack if it is within the radius. The hits asked follow the row's hold; bare hands ask twice the
 // hits and a smaller radius. The `missesAt`th miss tires the arms (lost). The crack's path (two sines on the face, the
