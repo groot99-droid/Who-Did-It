@@ -3,7 +3,8 @@
 // moves the band on. A miss starts the run again, as the 2.5D widget's `TapModel`. The record is every tap's time
 // (`taps`). The row dresses it: the letter carried across the dartboard and pinned there, the arm-wrestle table, the
 // market stall's haggle, the jail's barbell.
-import { CircleGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { CircleGeometry, CylinderGeometry, Group, Mesh } from 'three';
+import { hideWorldProp, ink, nearest, plate } from './look';
 import { tapMarkerAt, type TapPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { box, dispose, gauge } from './parts';
@@ -25,7 +26,7 @@ interface Dress {
 }
 
 const cyl = (r: number, h: number, color: number): Mesh =>
-  new Mesh(new CylinderGeometry(r, r, h, 16), new MeshStandardMaterial({ color }));
+  new Mesh(new CylinderGeometry(r, r, h, 16), ink(nearest(color)));
 
 /** A tavern table, two forearms locked on it; the player's arm presses the other down as the hits run. */
 function armTable(g: Group) {
@@ -183,8 +184,14 @@ export function build(ctx: ViewCtx): StationView {
   const d = DRESS[ctx.dress ?? ''] ?? PLAIN;
   const hand = new TapHand(pub);
   const g: Group = ctx.group;
+  // The letter is pinned at the tavern's own dartboard (its plate, look.ts); elsewhere a plain board in the palette.
+  const atBoard = ctx.dress === 'letterTap';
+  const unhide = hideWorldProp(g, atBoard ? ['dartboard'] : []);
   if (d.board !== null) {
-    const board = new Mesh(new CircleGeometry(0.4, 32), new MeshStandardMaterial({ color: d.board }));
+    const board = new Mesh(
+      new CircleGeometry(0.4, 48),
+      atBoard ? plate('darts', 'front') : ink(nearest(d.board)),
+    );
     board.position.set(0, d.y, -0.03);
     g.add(board);
   }
@@ -245,6 +252,9 @@ export function build(ctx: ViewCtx): StationView {
         },
       };
     },
-    destroy: () => dispose(g),
+    destroy() {
+      unhide();
+      dispose(g);
+    },
   };
 }

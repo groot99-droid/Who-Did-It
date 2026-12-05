@@ -6,6 +6,7 @@
 import { CylinderGeometry, Mesh, MeshStandardMaterial, type Group, type MeshBasicMaterial } from 'three';
 import type { StokePublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { surface } from './look';
 import { box, dispose, gauge } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -99,6 +100,11 @@ export function build(ctx: ViewCtx): StationView {
   const g: Group = ctx.group;
   const body = box(0.7, 0.8, 0.5, d.body);
   body.position.set(0, 0.4, -0.25);
+  // A brick oven's body is brick (look.ts, A625).
+  if (ctx.dress === 'ovenStoke') {
+    (body.material as MeshBasicMaterial).dispose();
+    body.material = surface('brick', 71);
+  }
   const mouth = box(0.36, 0.26, 0.02, 0x140c08, true);
   mouth.position.set(0, 0.42, 0.005);
   const fire = box(0.3, 0.2, 0.01, 0xff7a1a, true);
