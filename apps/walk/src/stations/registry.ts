@@ -1,0 +1,56 @@
+// The station views of the walk (DECISIONS A623). Adding a kind is one `v_<kind>.ts` and one line in VIEWS; the
+// contract below is `apps/walk/README.md`, "Stations".
+import type { Group } from 'three';
+import type { StationKind } from '@wdi/shared/rules';
+import type { Action } from './actions';
+
+/** Where the camera stands, in the station's frame: the game at the origin, the player toward +Z. */
+export interface Pose {
+  eye: readonly [number, number, number];
+  look: readonly [number, number, number];
+  /** Vertical field of view in degrees; the walk's own when absent. */
+  fov?: number;
+}
+
+export interface ViewCtx {
+  /** The station's frame: add every mesh here; the runner removes the group on leave. */
+  group: Group;
+  /** The board's public part, from `generateStation`. */
+  pub: unknown;
+  level: number;
+  /** Reduced motion: no glide, no shake; cues in colour and words. */
+  still: boolean;
+}
+
+export interface ViewHud {
+  /** The goal, one plain line. */
+  goal: string;
+  /** What to do next, or how the board stands. */
+  line: string;
+  /** Figures for tests and `?debug` (`window.__walk.station.data`). */
+  data: Record<string, string | number | boolean>;
+}
+
+export interface StationView {
+  pose(): Pose;
+  /** An action pressed (`down` true) or released. `b` is the runner's (leave) and never reaches a view. */
+  input(action: Action, down: boolean): void;
+  /** Runs the view's clock and its picture on by `dt` seconds. */
+  update(dt: number): void;
+  /** The record of play so far, as the rule's `check` (or `outcome`) reads it. */
+  record(): unknown;
+  /** The hand is finished: the runner judges the record now. A view never decides a win. */
+  over(): boolean;
+  hud(): ViewHud;
+  destroy(): void;
+}
+
+export interface ViewModule {
+  /** How far from the game the player stands, in metres along +Z. */
+  stand: number;
+  build(ctx: ViewCtx): StationView;
+}
+
+export const VIEWS: Partial<Record<StationKind, () => Promise<ViewModule>>> = {
+  darts: () => import('./v_darts'),
+};
