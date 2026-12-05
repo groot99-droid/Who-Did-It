@@ -1,0 +1,121 @@
+// The stoke board in the walk (DECISIONS A624; the rule is GDD 3.16 `stoke`, `@wdi/shared` `checkMinigame`). Each A
+// feeds the fire `stokePerTap` of heat, it cools `ratePerS` a second, and the heat must stay in the green band for
+// `holdS` seconds running; leaving the band starts the count again, as the 2.5D widget's `StokeModel`. The record is
+// every feed's time (`taps`). The row dresses it: oak into the brick oven.
+import type { Group, MeshBasicMaterial } from 'three';
+import type { StokePublic } from '@wdi/shared/rules';
+import type { Action } from './actions';
+import { box, dispose, gauge } from './parts';
+import type { StationView, ViewCtx } from './registry';
+
+export const stand = 1.2;
+
+interface Dress {
+  goal: string;
+  fuel: string;
+  body: number;
+}
+const DRESS: Record<string, Dress> = {
+  ovenStoke: { goal: 'Stoke the oven', fuel: 'oak', body: 0x8a4b36 },
+};
+const PLAIN: Dress = { goal: 'Keep the fire', fuel: 'wood', body: 0x6a6a6a };
+
+/** The rule run live: the heat, the time held in the band, the clock and every feed's time. */
+export class StokeHand {
+  heat = 0;
+  held = 0;
+  elapsed = 0;
+  readonly taps: number[] = [];
+
+  constructor(readonly pub: StokePublic) {}
+
+  get inBand(): boolean {
+    return this.heat >= this.pub.bandStart && this.heat <= this.pub.bandStart + this.pub.bandFrac;
+  }
+  get done(): boolean {
+    return this.held >= this.pub.holdS;
+  }
+  feed(): void {
+    if (this.done) return;
+    this.heat = Math.min(1, this.heat + this.pub.stokePerTap);
+    this.taps.push(Math.round(this.elapsed * 1000) / 1000);
+  }
+  tick(dt: number): void {
+    if (this.done) return;
+    this.elapsed += dt;
+    this.heat = Math.max(0, this.heat - this.pub.ratePerS * dt);
+    this.held = this.inBand ? this.held + dt : 0;
+  }
+}
+
+const GAUGE = 0.6;
+
+export function build(ctx: ViewCtx): StationView {
+  const pub = ctx.pub as StokePublic;
+  const d = DRESS[ctx.dress ?? ''] ?? PLAIN;
+  const hand = new StokeHand(pub);
+  const g: Group = ctx.group;
+  const body = box(0.7, 0.8, 0.5, d.body);
+  body.position.set(0, 0.4, -0.25);
+  const mouth = box(0.36, 0.26, 0.02, 0x140c08, true);
+  mouth.position.set(0, 0.42, 0.005);
+  const fire = box(0.3, 0.2, 0.01, 0xff7a1a, true);
+  const logs = [0, 1, 2].map((i) => {
+    const l = box(0.08, 0.06, 0.3, 0x5b3a22);
+    l.position.set(0.5, 0.03 + i * 0.06, 0.1);
+    return l;
+  });
+  g.add(body, mouth, fire, ...logs);
+  const dial = gauge(g, GAUGE, 'y');
+  dial.group.position.set(0.5, 0.35, 0.1);
+  const lamp = box(0.06, 0.06, 0.02, 0x333333, true);
+  lamp.position.set(0.5, 0.3 + GAUGE + 0.12, 0.1);
+  g.add(lamp);
+
+  const place = () => {
+    const k = Math.max(0.02, hand.heat);
+    fire.scale.set(1, k, 1);
+    fire.position.set(0, 0.3 + (0.2 * k) / 2, 0.012);
+    dial.set(pub.bandStart, pub.bandFrac, hand.heat);
+    const lit = hand.held / pub.holdS;
+    // The lamp above the gauge fills from dark to green as the heat is held.
+    (lamp.material as MeshBasicMaterial).color.setRGB(0.2, 0.2 + 0.5 * lit, 0.2);
+  };
+  place();
+
+  return {
+    pose: () => ({ eye: [0.15, 1.1, stand], look: [0.2, 0.55, 0], fov: 55 }),
+    input(a: Action, down: boolean) {
+      if (a === 'a' && down) hand.feed();
+    },
+    update(dt: number) {
+      hand.tick(dt);
+      place();
+    },
+    record: () => ({ taps: [...hand.taps] }),
+    over: () => hand.done,
+    hud() {
+      const line = hand.done
+        ? 'The oven holds its heat.'
+        : hand.inBand
+          ? `In the band: hold it there (${hand.held.toFixed(1)} of ${pub.holdS} s).`
+          : hand.heat > pub.bandStart
+            ? 'Too hot: let it cool into the band.'
+            : `Too cold: A feeds the fire ${d.fuel}.`;
+      return {
+        goal: `${d.goal} · hold the heat in the green band`,
+        line,
+        keys: 'A (Space) feeds the fire',
+        data: {
+          heat: Number(hand.heat.toFixed(4)),
+          band: Number(pub.bandStart.toFixed(4)),
+          bandFrac: pub.bandFrac,
+          held: Number(hand.held.toFixed(3)),
+          holdS: pub.holdS,
+          presses: hand.taps.length,
+        },
+      };
+    },
+    destroy: () => dispose(g),
+  };
+}
