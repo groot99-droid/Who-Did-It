@@ -25,6 +25,19 @@ export const PAL = paletteJson.colors;
 export const RAMP = paletteJson.world.ramps;
 const DOM = typeof document !== 'undefined';
 
+const SWATCHES = [...Object.values(PAL), ...Object.values(RAMP).flat()].map(
+  (h) => [h, parseInt(h.slice(1), 16)] as const,
+);
+
+/** The palette colour nearest a plain one (by sRGB distance), so a view's old colours come out in the game's own. */
+export function nearest(colour: number): string {
+  const d = (a: number, b: number) =>
+    ((a >> 16) - (b >> 16)) ** 2 + (((a >> 8) & 255) - ((b >> 8) & 255)) ** 2 + ((a & 255) - (b & 255)) ** 2;
+  let best = SWATCHES[0]!;
+  for (const s of SWATCHES) if (d(s[1], colour) < d(best[1], colour)) best = s;
+  return best[0];
+}
+
 /** A view's own paint: shown as authored, never through the room's exposure or tone mapping. */
 export function ink(colour: string | number, opacity = 1): MeshBasicMaterial {
   return new MeshBasicMaterial({ color: colour, toneMapped: false, transparent: opacity < 1, opacity });
@@ -55,7 +68,7 @@ function grain(seed: number): () => number {
   return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
 }
 
-export type Stuff = 'wood' | 'felt' | 'paper' | 'iron' | 'brass' | 'stone' | 'dough' | 'cloth';
+export type Stuff = 'wood' | 'felt' | 'paper' | 'iron' | 'brass' | 'stone' | 'brick' | 'dough' | 'cloth';
 const STUFF: Record<Stuff, { base: string; dark: string; lines: number; vignette: number }> = {
   wood: { base: RAMP.wood[2]!, dark: RAMP.wood[0]!, lines: 26, vignette: 0.6 },
   felt: { base: RAMP.moss[2]!, dark: RAMP.moss[0]!, lines: 0, vignette: 0.55 },
@@ -63,6 +76,7 @@ const STUFF: Record<Stuff, { base: string; dark: string; lines: number; vignette
   iron: { base: RAMP.slate[1]!, dark: RAMP.ink[0]!, lines: 0, vignette: 0.4 },
   brass: { base: RAMP.brass[1]!, dark: RAMP.brass[0]!, lines: 0, vignette: 0.35 },
   stone: { base: RAMP.stone[3]!, dark: RAMP.stone[1]!, lines: 0, vignette: 0.5 },
+  brick: { base: RAMP.brick[2]!, dark: RAMP.brick[0]!, lines: 12, vignette: 0.55 },
   dough: { base: RAMP.bone[3]!, dark: RAMP.plaster[1]!, lines: 0, vignette: 0.25 },
   cloth: { base: RAMP.bone[1]!, dark: RAMP.bone[0]!, lines: 60, vignette: 0.35 },
 };
