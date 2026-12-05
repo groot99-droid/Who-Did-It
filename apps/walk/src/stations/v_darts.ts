@@ -5,12 +5,13 @@
 import {
   CanvasTexture,
   CircleGeometry,
-  ConeGeometry,
+  CylinderGeometry,
+  DoubleSide,
   Mesh,
   MeshBasicMaterial,
+  PlaneGeometry,
   RingGeometry,
   type Group,
-  type Material,
 } from 'three';
 import {
   DARTS_OP as OP,
@@ -26,6 +27,7 @@ import {
   type DartsState,
 } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { PAL, RAMP, disposeGroup, hideWorldProp, ink, platePlane, surface } from './look';
 import type { StationView, ViewCtx } from './registry';
 
 /** The board's radius and its bull's height, in metres; the oche's distance. */
@@ -91,45 +93,65 @@ export class DartsHand {
   }
 }
 
-/** The board's face, drawn once: the rings and their values (a plain disc where there is no canvas, as in tests). */
-function face(pub: DartsPublic): MeshBasicMaterial {
-  if (typeof document === 'undefined') return new MeshBasicMaterial({ color: 0xd9cfb8 });
+/** The scoring part of the tavern's own board, as a share of its plate (public/stations/darts_front.webp). */
+const PLATE_SCORE = 0.73;
+
+/** The rule's zones over the board: a tint per zone, a wire at each edge and the zone's value on a brass tag, as the
+ * 2.5D widget marks them (a plain disc where there is no canvas, as in tests). */
+function zonesOver(pub: DartsPublic): MeshBasicMaterial {
+  if (typeof document === 'undefined') return ink(PAL.bone, 0.2);
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
-  const zones: [number, string, number, string][] = [
-    [1, '#cfc6b0', pub.boardScore, '#1b1a1f'],
-    [pub.midFrac, '#ece3cc', pub.midScore, '#1b1a1f'],
-    [pub.ringFrac, '#d9a63a', pub.ringScore, '#1b1a1f'],
-    [pub.bullFrac, '#a3242d', pub.bullScore, '#f4ecd8'],
+  const zones: [number, string, number][] = [
+    [1, PAL.fog, pub.boardScore],
+    [pub.midFrac, PAL.bone, pub.midScore],
+    [pub.ringFrac, PAL.mustard, pub.ringScore],
+    [pub.bullFrac, PAL.blood, pub.bullScore],
   ];
-  g.fillStyle = '#1b1a1f';
-  g.fillRect(0, 0, 512, 512);
-  g.font = 'bold 30px sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
   for (const [f, colour] of zones) {
+    g.globalAlpha = 0.16;
     g.fillStyle = colour;
     g.beginPath();
-    g.arc(256, 256, f * 250, 0, Math.PI * 2);
+    g.arc(256, 256, f * 254, 0, Math.PI * 2);
     g.fill();
-    g.strokeStyle = '#1b1a1f';
+    g.globalAlpha = 0.9;
+    g.strokeStyle = RAMP.bone[3]!;
     g.lineWidth = 3;
     g.stroke();
   }
-  zones.forEach(([f, , score, ink], i) => {
+  g.globalAlpha = 1;
+  g.font = 'bold 26px Georgia, serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  zones.forEach(([f, , score], i) => {
     const inner = zones[i + 1]?.[0] ?? 0;
-    g.fillStyle = ink;
-    g.fillText(String(score), 256, i === 3 ? 256 : 256 - ((f + inner) / 2) * 250);
+    const y = i === 3 ? 256 : 256 - ((f + inner) / 2) * 254;
+    const w = g.measureText(String(score)).width + 14;
+    g.fillStyle = RAMP.brass[0]!;
+    g.fillRect(256 - w / 2, y - 15, w, 30);
+    g.strokeStyle = RAMP.brass[2]!;
+    g.lineWidth = 2;
+    g.strokeRect(256 - w / 2, y - 15, w, 30);
+    g.fillStyle = RAMP.bone[3]!;
+    g.fillText(String(score), 256, y + 1);
   });
   const tex = new CanvasTexture(c);
   tex.colorSpace = 'srgb';
-  return new MeshBasicMaterial({ map: tex });
+  return new MeshBasicMaterial({ map: tex, toneMapped: false, transparent: true });
 }
 
+/** A brass barrel with teal flights, as the widget's darts. */
 function dartMesh(): Mesh {
-  const m = new Mesh(new ConeGeometry(0.008, 0.12, 6), new MeshBasicMaterial({ color: 0x2f6f6a }));
-  m.rotation.x = Math.PI / 2; // the point toward -Z, into the board
+  const m = new Mesh(new CylinderGeometry(0.004, 0.0015, 0.12, 8), ink(RAMP.brass[1]!));
+  m.rotation.x = -Math.PI / 2; // the point toward -Z, into the board
+  for (const turn of [0, Math.PI / 2]) {
+    const f = new Mesh(new PlaneGeometry(0.028, 0.03), ink(PAL.teal));
+    f.material.side = DoubleSide;
+    f.position.y = 0.05;
+    f.rotation.y = turn;
+    m.add(f);
+  }
   return m;
 }
 
@@ -140,13 +162,19 @@ export function build(ctx: ViewCtx): StationView {
   const g: Group = ctx.group;
   const at = (x: number, y: number, z = 0.004) => [x * R, BULL_Y - y * R, z] as const;
 
-  const board = new Mesh(new CircleGeometry(R * 1.05, 64), face(pub));
+  // The tavern's board on a plank surround, the rule's zones over its scoring part (look.ts).
+  const unhide = hideWorldProp(g, ['dartboard']);
+  const surround = new Mesh(new PlaneGeometry(0.86, 0.86), surface('wood', 23));
+  surround.position.set(0, BULL_Y, -0.02);
+  const board = platePlane('darts', 'front', (2 * R) / PLATE_SCORE, (2 * R) / PLATE_SCORE);
   board.position.set(0, BULL_Y, 0);
-  const shake = new Mesh(new RingGeometry(0.92, 1, 48), new MeshBasicMaterial({ color: 0xf0c75e }));
-  const cross = new Mesh(new CircleGeometry(0.006, 12), new MeshBasicMaterial({ color: 0xffe9a8 }));
+  const zones = new Mesh(new CircleGeometry(R, 64), zonesOver(pub));
+  zones.position.set(0, BULL_Y, 0.002);
+  const shake = new Mesh(new RingGeometry(0.92, 1, 48), ink(PAL.mustard));
+  const cross = new Mesh(new CircleGeometry(0.006, 12), ink(RAMP.lantern[4]!));
   const flying = dartMesh();
   flying.visible = false;
-  g.add(board, shake, cross, flying);
+  g.add(surround, board, zones, shake, cross, flying);
   const stuck: Mesh[] = [];
   let flight: { from: readonly number[]; to: readonly number[]; t: number } | null = null;
 
@@ -182,11 +210,11 @@ export function build(ctx: ViewCtx): StationView {
       shake.scale.setScalar(Math.max(0.004, s.tremor * R));
       const sure = dartsScoreAt(pub, Math.hypot(hand.aim.x, hand.aim.y) + s.tremor, 0);
       (shake.material as MeshBasicMaterial).color.set(
-        sure >= pub.bullScore ? 0x4fb3a6 : sure >= pub.ringScore ? 0xf0c75e : 0x8c9bb5,
+        sure >= pub.bullScore ? PAL.teal : sure >= pub.ringScore ? PAL.mustard : PAL.fog,
       );
       const c = dartsLanding(pub, s, hand.aim.x, hand.aim.y);
       cross.position.set(...at(c.x, c.y, 0.006));
-      (cross.material as MeshBasicMaterial).color.set(hand.ready ? 0xffe9a8 : 0x777777);
+      (cross.material as MeshBasicMaterial).color.set(hand.ready ? RAMP.lantern[4]! : PAL.fog);
       if (flight) {
         flight.t += dt;
         const u = Math.min(1, flight.t / FLIGHT_S);
@@ -237,14 +265,8 @@ export function build(ctx: ViewCtx): StationView {
       };
     },
     destroy() {
-      g.traverse((o) => {
-        const m = o as Mesh;
-        if (!m.isMesh) return;
-        m.geometry.dispose();
-        const mat = m.material as Material & { map?: { dispose(): void } | null };
-        mat.map?.dispose();
-        mat.dispose();
-      });
+      unhide();
+      disposeGroup(g);
     },
   };
 }
