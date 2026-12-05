@@ -1,4 +1,4 @@
-// Sharpen in the walk (GDD 3.36, _proposed_; the rule is `rules/sharpen.ts`). The grindstone turns, the blade on it
+// Sharpen in the walk (GDD 3.36, approved A625; the rule is `rules/sharpen.ts`). The grindstone turns, the blade on it
 // tips with the wobble; Left and Right hold the needle in the green, and the edge comes only while it is there.
 import { Group, Mesh, RingGeometry } from 'three';
 import type { StationView, ViewCtx } from '../stations/registry';

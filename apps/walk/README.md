@@ -233,7 +233,7 @@ with the tool in the pocket), then each recipe, only those with a loaded view; m
 down, A, B). A station whose own game has no view yet (the oven's peel) stands for its recipes.
 `e2e/practice-crafting.spec.ts` plays one recipe per station class.
 
-**Gathering** (GDD 3.36, _proposed_). Every gather verb of `interactions.json` (chop, fell, grub, cut, break, pry, saw,
+**Gathering** (GDD 3.36, approved A625). Every gather verb of `interactions.json` (chop, fell, grub, cut, break, pry, saw,
 sharpen) and every hand node of `resources.json` is played as a skill game instead of the 2.5D hold: chop, break, pry,
 saw, sharpen, forage and dig. Each is a pure rule in `src/practice/rules/<game>.ts` (`generate`, `check`, a fixed-step
 machine the view runs and `check` replays from the record of presses), a view `src/practice/v_<game>.ts`, and its

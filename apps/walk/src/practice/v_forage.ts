@@ -1,4 +1,4 @@
-// Forage in the walk (GDD 3.36, _proposed_; the rule is `rules/forage.ts`). A patch in two rows and the true plant on a
+// Forage in the walk (GDD 3.36, approved A625; the rule is `rules/forage.ts`). A patch in two rows and the true plant on a
 // slate beside it; the arrows move the marker, A picks. A look-alike's colour and shape stray from the true one by the
 // board's tell, less at a higher level.
 import { Color, Group } from 'three';

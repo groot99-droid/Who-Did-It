@@ -1,4 +1,4 @@
-// Chop (an axe's verbs: chop, fell, grub, cut; GDD 3.36, _proposed_). A notch glows on the left or the right of the
+// Chop (an axe's verbs: chop, fell, grub, cut; GDD 3.36, approved A625). A notch glows on the left or the right of the
 // trunk. Pick the side with Left or Right, hold A to raise the swing, and let go inside the top band of the meter. A
 // clean cut needs both; a wrong side, an early release or a swing held to the top is a glancing blow, and the
 // `sticksAt`th glancing blow sticks the axe (lost). The cuts asked follow the row's hold; a better axe (tier) widens

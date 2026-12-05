@@ -1,4 +1,4 @@
-// Saw (the mill's head saw; a hand saw on the saw horse; GDD 3.36, _proposed_). Push and pull with Left and Right in
+// Saw (the mill's head saw; a hand saw on the saw horse; GDD 3.36, approved A625). Push and pull with Left and Right in
 // turn, one stroke every `strokeS`: a stroke that changes side and comes within the tempo band of the last advances the
 // cut. The same side twice, or a stroke too soon or too late, binds the blade (a jam) and the rhythm starts again; a
 // pause half a second past the band (a fixed shape) lets the blade stop, and the next stroke starts it again. The `jamsAt`th jam binds it for good (lost). The strokes follow the

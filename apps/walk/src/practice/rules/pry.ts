@@ -1,4 +1,4 @@
-// Pry (a crowbar; GDD 3.36, _proposed_). Hold A to lean on the bar: the lid creaks up a gauge, faster the longer the
+// Pry (a crowbar; GDD 3.36, approved A625). Hold A to lean on the bar: the lid creaks up a gauge, faster the longer the
 // lean. Let go inside the give band and the nail comes out; let go short and the lid sinks back; lean past the band
 // (the slip line) and the bar slips, the lid slams down, and the `slipsAt`th slip splits the crate (lost). The nails
 // follow the row's hold and the level. Each nail's band (somewhere from 0.35 to 0.75 of the gauge, a fixed shape) and

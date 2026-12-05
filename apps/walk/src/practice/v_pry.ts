@@ -1,4 +1,4 @@
-// Pry in the walk (GDD 3.36, _proposed_; the rule is `rules/pry.ts`). A nailed crate and a crowbar under the lid: hold
+// Pry in the walk (GDD 3.36, approved A625; the rule is `rules/pry.ts`). A nailed crate and a crowbar under the lid: hold
 // A to lean, the lid creaks up the gauge; let go in the give band before the slip line, nail by nail.
 import { Group } from 'three';
 import type { StationView, ViewCtx } from '../stations/registry';

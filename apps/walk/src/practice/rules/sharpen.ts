@@ -1,4 +1,4 @@
-// Sharpen (the grindstone; GDD 3.36, _proposed_). The wheel wobbles the blade's angle; Left and Right lean against it.
+// Sharpen (the grindstone; GDD 3.36, approved A625). The wheel wobbles the blade's angle; Left and Right lean against it.
 // Time at the stone counts only while the needle is inside the band, and the board is won when it reaches the row's
 // hold. It is lost when `limitMult` times the hold has passed first. The wobble (two sines, a fixed shape) is drawn
 // from the board's seed and grows with the level, as the band narrows.

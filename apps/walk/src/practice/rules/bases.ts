@@ -1,4 +1,4 @@
-// The gathering games' numbers: `balance.json` `walkPractice` (GDD 3.36, _proposed_). Every number a game deals from
+// The gathering games' numbers: `balance.json` `walkPractice` (GDD 3.36, approved A625). Every number a game deals from
 // is here; what stays in a rule file is a fixed shape and is named as such.
 export interface ChopBases {
   cutsPerS: number;
