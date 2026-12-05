@@ -103,7 +103,7 @@ export function build(ctx: ViewCtx): StationView {
   const body = box(0.7, 0.8, 0.5, d.body);
   body.position.set(0, 0.4, -0.25);
   // A brick oven's body is brick (look.ts, A625).
-  if (ctx.dress === 'ovenStoke') {
+  if (ctx.dress === 'ovenStoke' || ctx.dress === 'craftOven' || ctx.dress === 'craftBrickOven') {
     (body.material as MeshBasicMaterial).dispose();
     body.material = surface('brick', 71);
   }
