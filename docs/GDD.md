@@ -1866,6 +1866,8 @@ its end; nothing public changes with a result, and no reward depends on the seat
 find, which lands in the private inventory like any item. A board answered from out of the prop's reach, out of play
 or outside the verb phases closes and gives nothing; a one-round board answered so is lost. NPC seats do not play station games (their routine reaches only modes with no mini-game, 3.12).
 
+**In the 3D walk the stations are practice** (A623). `apps/walk` deals the same boards from the same rules and numbers and judges them the same way, at a station placed where the prop stands, but it has no server: nothing is staked, paid, counted against `perDay` or sent. Its result card says what the 2.5D game would give and is labelled practice. A lost skill board is dealt again as here; Play again after a win or a one-round board deals a new one.
+
 **Three ways a kind is judged.**
 
 - **Skill** (darts, knead, rake, peel, fishing, measure, bell, safe, cipher, and the older kinds a row reuses): the

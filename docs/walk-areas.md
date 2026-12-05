@@ -522,6 +522,25 @@ accepted differences, measured on the two files:
 
 Everything else the checkers test passes on both files as they are.
 
+### 4a. Stations (`Station_<propId>`, proposed; DECISIONS A623)
+
+A station game (GDD 3.35) is played where its prop stands. **Proposed** for the exporter (`meshy_walk_export.py` is not
+changed yet; the owner's rebuild is needed): one empty per station prop of the area's scene, named `Station_` and the
+prop id with its dot dropped, as for portals (`Station_tbdartboard` for `tb.dartboard`), on the floor where the player
+stands to play, its -Z toward the game. Its extras:
+
+| Extra | Meaning |
+|---|---|
+| `wdi_station` | the `stations` row id (`tavernDarts`); without it the viewer finds the row through the prop's interaction |
+| `wdi_face` | optional, the yaw in degrees (0 looks along -Z, positive turns left); the empty's own -Z when absent |
+
+**Until the files have them** the viewer (`apps/walk/src/stations/place.ts`) works the place out: the prop's tile in
+the scene file, at the builder's tile frame (tile (tx, ty) centred at ((tx + 0.5 - W/2) * S, (ty + 0.5 - H/2) * S) in
+glTF x and z; the village is 64 x 48 tiles, a room its own size; S is the file's `wdi_tile_m`, else 1.5), the game
+toward the wall tiles beside it, the player as far out as the kind wants, dropped onto the floor. A place with no
+floor under it (a prop of another village section) has no station; a place inside collision puts the station one
+metre ahead of the spawn. Caves and wild areas get no computed stations.
+
 ## 5. Portals, and how a target is found
 
 A portal's extras are `{to, toSpawn, kind}`, as today. `to` is always a **scene id**, never an area id: a game scene
