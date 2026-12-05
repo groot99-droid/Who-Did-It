@@ -27,6 +27,7 @@ import {
 } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import type { StationView, ViewCtx } from './registry';
+import { PAL, RAMP, nearest, surface } from './look';
 
 export const stand = 0.7;
 const DESK_Y = 0.78;
@@ -34,8 +35,10 @@ const DESK_Y = 0.78;
 const HOLD_S = 0.35;
 const REPEAT_S = 0.09;
 const KEY_S = 0.2;
-const WHEEL_COLORS = [0xf0c75e, 0x8c9bb5, 0xc75b8f, 0xd9a63a, 0xe8e2d0];
-const SET_COLOR = 0x4fb3a6;
+// The wheels and the set mark in the game palette (look.ts, A625), as the 2.5D widget colours them.
+const hex = (s: string): number => parseInt(s.slice(1), 16);
+const WHEEL_COLORS = [PAL.mustard, PAL.fog, PAL.magenta, RAMP.brass[1]!, RAMP.bone[3]!].map(hex);
+const SET_COLOR = hex(PAL.teal);
 const css = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
 const mod = (n: number): number => ((n % LETTERS) + LETTERS) % LETTERS;
 
@@ -104,7 +107,7 @@ export class CipherHand {
 /** The board's face: the wire, the glasses and the pencil, redrawn when anything on it changes. */
 function boardFace(hand: CipherHand): { mat: MeshBasicMaterial; draw(): void } {
   if (typeof document === 'undefined')
-    return { mat: new MeshBasicMaterial({ toneMapped: false, color: 0xd9cfb8 }), draw() {} };
+    return { mat: new MeshBasicMaterial({ toneMapped: false, color: nearest(0xd9cfb8) }), draw() {} };
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 512;
@@ -116,11 +119,11 @@ function boardFace(hand: CipherHand): { mat: MeshBasicMaterial; draw(): void } {
   const cell = 150;
   const x0 = (1024 - n * cell) / 2;
   const draw = () => {
-    g.fillStyle = '#e9dfc6';
+    g.fillStyle = RAMP.plaster[3]!;
     g.fillRect(0, 0, 1024, 512);
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillStyle = '#5b4a36';
+    g.fillStyle = RAMP.wood[2]!;
     g.font = 'bold 30px serif';
     g.fillText('AS IT CAME OVER THE WIRE', 512, 36);
     g.fillText('WHAT IT READS', 512, 222);
@@ -130,16 +133,16 @@ function boardFace(hand: CipherHand): { mat: MeshBasicMaterial; draw(): void } {
       const w = cipherWheelOf(i, pub.wheels);
       const known = hand.set.has(w);
       // The tape: the cipher letter.
-      g.fillStyle = '#f7f1e1';
+      g.fillStyle = RAMP.bone[3]!;
       g.fillRect(cx - 55, 62, 110, 110);
-      g.fillStyle = '#1b1a1f';
+      g.fillStyle = PAL.ink;
       g.font = 'bold 84px monospace';
       g.fillText(letter(pub.cipher[i]!), cx, 120);
       // The glass: what it reads, in its wheel's colour (teal once its wheel is set); the picked wheel's are framed.
-      g.fillStyle = '#1b1a1f';
+      g.fillStyle = PAL.ink;
       g.fillRect(cx - 58, 248, 116, 116);
       if (w === hand.selected && !hand.done) {
-        g.strokeStyle = '#f4ecd8';
+        g.strokeStyle = RAMP.bone[3]!;
         g.lineWidth = 8;
         g.strokeRect(cx - 62, 244, 124, 124);
       }
@@ -147,11 +150,11 @@ function boardFace(hand: CipherHand): { mat: MeshBasicMaterial; draw(): void } {
       g.fillText(letter(read[i]!), cx, 308);
       // The pencil: a known letter, under its glass.
       if (pub.cribs.includes(i)) {
-        g.fillStyle = '#6b6156';
+        g.fillStyle = RAMP.stone[2]!;
         g.font = 'italic 54px serif';
         g.fillText(letter(pub.clear[i]!), cx, 410);
       }
-      g.fillStyle = '#8a7a64';
+      g.fillStyle = RAMP.bone[0]!;
       g.font = '26px sans-serif';
       g.fillText(`wheel ${w + 1}`, cx, 470);
     }
@@ -166,15 +169,12 @@ export function build(ctx: ViewCtx): StationView {
   const hand = new CipherHand(pub);
   const g: Group = ctx.group;
 
-  const desk = new Mesh(
-    new BoxGeometry(1.4, 0.06, 0.8),
-    new MeshBasicMaterial({ toneMapped: false, color: 0x5a3d26 }),
-  );
+  const desk = new Mesh(new BoxGeometry(1.4, 0.06, 0.8), surface('wood', 51));
   desk.position.set(0, DESK_Y - 0.03, 0.1);
   const legs = [-0.62, 0.62].map((x) => {
     const m = new Mesh(
       new BoxGeometry(0.08, DESK_Y - 0.06, 0.7),
-      new MeshBasicMaterial({ toneMapped: false, color: 0x3b2a1c }),
+      new MeshBasicMaterial({ toneMapped: false, color: nearest(0x3b2a1c) }),
     );
     m.position.set(x, (DESK_Y - 0.06) / 2, 0.1);
     return m;
@@ -193,7 +193,7 @@ export function build(ctx: ViewCtx): StationView {
     drum.rotation.z = Math.PI / 2;
     const notch = new Mesh(
       new BoxGeometry(0.03, 0.084, 0.012),
-      new MeshBasicMaterial({ toneMapped: false, color: 0x1b1a1f }),
+      new MeshBasicMaterial({ toneMapped: false, color: nearest(0x1b1a1f) }),
     );
     notch.position.z = 0.045;
     const holder = new Holder();
@@ -204,19 +204,19 @@ export function build(ctx: ViewCtx): StationView {
   // The key on the right and the lamps: one per guess left.
   const key = new Mesh(
     new BoxGeometry(0.06, 0.02, 0.16),
-    new MeshBasicMaterial({ toneMapped: false, color: 0x2a2a2e }),
+    new MeshBasicMaterial({ toneMapped: false, color: nearest(0x2a2a2e) }),
   );
   key.position.set(0.42, DESK_Y + 0.05, 0.14);
   const knob = new Mesh(
     new SphereGeometry(0.022, 12, 8),
-    new MeshBasicMaterial({ toneMapped: false, color: 0x1b1a1f }),
+    new MeshBasicMaterial({ toneMapped: false, color: nearest(0x1b1a1f) }),
   );
   knob.position.set(0, 0.02, 0.07);
   key.add(knob);
   const lamps = Array.from({ length: pub.maxGuesses }, (_, i) => {
     const m = new Mesh(
       new SphereGeometry(0.018, 12, 8),
-      new MeshBasicMaterial({ toneMapped: false, color: 0xf0c75e }),
+      new MeshBasicMaterial({ toneMapped: false, color: nearest(0xf0c75e) }),
     );
     m.position.set(0.32 + (i % 3) * 0.06, DESK_Y + 0.03, -0.02 + Math.floor(i / 3) * 0.06);
     return m;
@@ -233,11 +233,11 @@ export function build(ctx: ViewCtx): StationView {
       h.position.y = DESK_Y + 0.05 + (w === hand.selected && !hand.done ? 0.02 : 0);
       const drum = h.children[0] as Mesh;
       (drum.material as MeshBasicMaterial).color.set(
-        hand.set.has(w) ? SET_COLOR : WHEEL_COLORS[w % WHEEL_COLORS.length]!,
+        nearest(hand.set.has(w) ? SET_COLOR : WHEEL_COLORS[w % WHEEL_COLORS.length]!),
       );
     });
     lamps.forEach((m, i) =>
-      (m.material as MeshBasicMaterial).color.set(i < hand.guessesLeft ? 0xf0c75e : 0x3a3a40),
+      (m.material as MeshBasicMaterial).color.set(nearest(i < hand.guessesLeft ? 0xf0c75e : 0x3a3a40)),
     );
   };
   show();

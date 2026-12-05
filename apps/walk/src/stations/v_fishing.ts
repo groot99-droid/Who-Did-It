@@ -30,6 +30,7 @@ import {
   type FishingState,
 } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
+import { nearest, surface } from './look';
 
 export const stand = 0.6;
 /** Where a cast of power 0 and of power 1 lands, metres out along -Z from the jetty's end. */
@@ -117,7 +118,7 @@ export class FishingHand {
 }
 
 const basic = (color: number, opacity = 1): MeshBasicMaterial =>
-  new MeshBasicMaterial({ toneMapped: false, color, transparent: opacity < 1, opacity });
+  new MeshBasicMaterial({ toneMapped: false, color: nearest(color), transparent: opacity < 1, opacity });
 
 export function build(ctx: ViewCtx): StationView {
   const pub = ctx.pub as FishingPublic;
@@ -125,7 +126,7 @@ export function build(ctx: ViewCtx): StationView {
   const g: Group = ctx.group;
 
   // The jetty's last planks under the player, and the water ahead.
-  const planks = new Mesh(new BoxGeometry(1.3, 0.12, 1.8), basic(0x6b4a2e));
+  const planks = new Mesh(new BoxGeometry(1.3, 0.12, 1.8), surface('wood', 41));
   planks.position.set(0, 0.06, 0.6);
   const water = new Mesh(new PlaneGeometry(9, 9), basic(0x1f3a4d));
   water.rotation.x = -Math.PI / 2;
@@ -154,7 +155,7 @@ export function build(ctx: ViewCtx): StationView {
   aim.visible = false;
   const lineGeo = new BufferGeometry();
   lineGeo.setAttribute('position', new Float32BufferAttribute([...TIP, ...TIP], 3));
-  const line = new Line(lineGeo, new LineBasicMaterial({ toneMapped: false, color: 0xe8e2d0 }));
+  const line = new Line(lineGeo, new LineBasicMaterial({ toneMapped: false, color: nearest(0xe8e2d0) }));
   line.visible = false;
   // The tension gauge: a dark slot, the band, the needle.
   const slot = new Mesh(new BoxGeometry(0.05, GAUGE.h, 0.01), basic(0x14161c));
@@ -192,7 +193,7 @@ export function build(ctx: ViewCtx): StationView {
       if (aim.visible) {
         aim.position.set(0, WATER_Y + 0.012, out(hand.power));
         const over = Math.abs(hand.power - (pub.shoal + pub.shoalFrac / 2)) <= pub.shoalFrac / 2;
-        (aim.material as MeshBasicMaterial).color.set(over ? 0x4fb3a6 : 0xf0c75e);
+        (aim.material as MeshBasicMaterial).color.set(nearest(over ? 0x4fb3a6 : 0xf0c75e));
       }
       for (const [i, r] of ripples.entries())
         r.scale.setScalar(ctx.still ? 1 : 1 + 0.25 * Math.sin(clock * 1.7 + i * 2.1));
@@ -209,23 +210,25 @@ export function build(ctx: ViewCtx): StationView {
         float.position.set(jerk, WATER_Y + 0.03 + bob + tremble + under, z);
         // In reduced motion the float's colour carries the news: pale at a nibble, bright at the bite.
         (float.material as MeshBasicMaterial).color.set(
-          hand.biting ? 0xffe9a8 : hand.nibbling ? 0xf09a8a : hand.running ? 0xa3242d : 0xd8452f,
+          nearest(hand.biting ? 0xffe9a8 : hand.nibbling ? 0xf09a8a : hand.running ? 0xa3242d : 0xd8452f),
         );
         setLine(float.position.x, float.position.y, z);
         (line.material as LineBasicMaterial).color.set(
-          v.phase !== 'reel'
-            ? 0xe8e2d0
-            : hand.pull === 'band'
-              ? 0x4fb3a6
-              : hand.pull === 'tight'
-                ? 0xa3242d
-                : 0x8c9bb5,
+          nearest(
+            v.phase !== 'reel'
+              ? 0xe8e2d0
+              : hand.pull === 'band'
+                ? 0x4fb3a6
+                : hand.pull === 'tight'
+                  ? 0xa3242d
+                  : 0x8c9bb5,
+          ),
         );
       }
       for (const m of gauge) m.visible = v.phase === 'reel';
       needle.position.set(GAUGE.x, GAUGE.y + GAUGE.h * Math.min(1, v.tension), GAUGE.z);
       (needle.material as MeshBasicMaterial).color.set(
-        hand.pull === 'band' ? 0x4fb3a6 : hand.pull === 'tight' ? 0xa3242d : 0x8c9bb5,
+        nearest(hand.pull === 'band' ? 0x4fb3a6 : hand.pull === 'tight' ? 0xa3242d : 0x8c9bb5),
       );
       rod.rotation.x = -0.75 + (v.phase === 'swing' && !ctx.still ? -0.4 * hand.power : 0);
     },
