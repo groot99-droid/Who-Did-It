@@ -5,7 +5,7 @@ import {
   awayFromWalls,
   findStationEmpties,
   placeStations,
-  stationOfProp,
+  thingOfProp,
   standIn,
   tileToWorld,
   yawFacing,
@@ -48,11 +48,24 @@ describe('station placement', () => {
   });
 
   it('finds the row a prop opens', () => {
-    expect(stationOfProp({ id: 'tb.dartboard', kind: 'dartboard' })).toMatchObject({
-      kind: 'darts',
-      label: 'Throw darts',
+    const board = thingOfProp({ id: 'tb.dartboard', kind: 'dartboard' });
+    expect(board).toMatchObject({ label: 'Throw darts', game: { view: 'darts' } });
+    // The letter is delivered at the dartboard too (GDD 3.35): the chore rides along as the alternative.
+    expect(board?.alt).toMatchObject({ label: 'Deliver a letter', game: { id: 'letterTap', view: 'tap' } });
+    expect(thingOfProp({ id: 'xx.chair', kind: 'chair' })).toBeNull();
+  });
+
+  it('finds a chore at its target and its tool at its source', () => {
+    expect(thingOfProp({ id: 'ov.lantern_2', kind: 'lantern' })).toMatchObject({
+      label: 'Light the lanterns',
+      take: null,
+      game: { id: 'lanternPour', view: 'pour', needs: { item: 'oil' } },
     });
-    expect(stationOfProp({ id: 'xx.chair', kind: 'chair' })).toBeNull();
+    expect(thingOfProp({ id: 'tk.oil_barrel', kind: 'barrel' })).toMatchObject({
+      label: 'Take Oil',
+      game: null,
+      take: { item: 'oil' },
+    });
   });
 
   it('puts the stand-in one metre ahead of a spawn', () => {
@@ -66,7 +79,7 @@ describe('station placement', () => {
   it('places a wall prop out of the wall, the player on the floor', () => {
     // The wall row is z < -1.5 at 1.5 m tiles: the dartboard's tile centre is z = -2.25.
     const [p] = placeStations({ ...base, collider: collider(10, (_x, z) => z < -1.5) });
-    expect(p).toMatchObject({ source: 'tile', propId: 'tb.dartboard', kind: 'darts', yaw: 0 });
+    expect(p).toMatchObject({ source: 'tile', propId: 'tb.dartboard', game: { view: 'darts' }, yaw: 0 });
     expect(p!.at.x).toBeCloseTo(-0.75);
     expect(p!.at.z).toBeCloseTo(-1.5);
   });
@@ -88,7 +101,7 @@ describe('station placement', () => {
     root.add(e);
     expect(findStationEmpties(root)[0]).toMatchObject({ name: 'tbdartboard', rowId: null });
     const [p] = placeStations({ ...base, root, collider: collider(10) });
-    expect(p).toMatchObject({ source: 'empty', propId: 'tb.dartboard', kind: 'darts' });
+    expect(p).toMatchObject({ source: 'empty', propId: 'tb.dartboard', game: { view: 'darts' } });
     expect(p!.yaw).toBeCloseTo(Math.PI / 2);
     // The game lies `stand` metres along the empty's facing (90 degrees: -X).
     expect(p!.at.x).toBeCloseTo(-1);

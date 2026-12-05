@@ -16,20 +16,26 @@ export interface StationRow {
 
 export type Phase = 'idle' | 'play' | 'result';
 
+/** What a flow plays (`games.ts` `Game`), the fields the flow reads. */
+export interface Playable {
+  id: string;
+  sameOnLoss: boolean;
+}
+
 export interface Flow {
   phase: Phase;
-  row: StationRow | null;
+  game: Playable | null;
   level: number;
   seed: number;
   /** Null until a board is judged. */
   won: boolean | null;
 }
 
-export const IDLE: Flow = { phase: 'idle', row: null, level: 1, seed: 0, won: null };
+export const IDLE: Flow = { phase: 'idle', game: null, level: 1, seed: 0, won: null };
 
-export const begin = (row: StationRow, level: number, seed: number): Flow => ({
+export const begin = (game: Playable, level: number, seed: number): Flow => ({
   phase: 'play',
-  row,
+  game,
   level: Math.max(1, Math.min(5, Math.round(level))),
   seed: seed >>> 0,
   won: null,
@@ -37,11 +43,13 @@ export const begin = (row: StationRow, level: number, seed: number): Flow => ({
 
 export const end = (f: Flow, won: boolean): Flow => (f.phase === 'play' ? { ...f, phase: 'result', won } : f);
 
-/** Play again: a lost skill board that is not one round is dealt again as it was (GDD 3.35); anything else is new. */
+/**
+ * Play again: a lost board the game deals again as it was (a skill station that is not one round, GDD 3.35; a chore's
+ * board) keeps its seed; anything else is new.
+ */
 export function again(f: Flow): Flow {
-  if (f.phase !== 'result' || !f.row) return f;
-  const kind = f.row.kind as StationKind;
-  const same = f.won === false && STATION_MODE[kind] === 'skill' && !f.row.oneRound;
+  if (f.phase !== 'result' || !f.game) return f;
+  const same = f.won === false && f.game.sameOnLoss;
   return {
     ...f,
     phase: 'play',
