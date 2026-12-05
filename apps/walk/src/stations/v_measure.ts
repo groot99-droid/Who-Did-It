@@ -109,7 +109,7 @@ export function build(ctx: ViewCtx): StationView {
     return m;
   });
   const mortar = mesh(new CylinderGeometry(0.08, 0.06, 0.09, 16), 0x9a9488);
-  mortar.position.set(0.6, TOP + 0.045, 0.05);
+  mortar.position.set(0.64, TOP + 0.045, -0.02);
   const fill = mesh(new CylinderGeometry(0.07, 0.07, 0.01, 16), 0xd8d0b8);
   const card = label(
     [pub.remedy, ...pub.doses.map((d, i) => `${i + 1}. ${d.drams} dr ${pub.jars[d.jar]}`)],
@@ -137,7 +137,7 @@ export function build(ctx: ViewCtx): StationView {
   };
 
   return {
-    pose: () => ({ eye: [0, 1.55, stand], look: [0, 1.1, -0.1], fov: 55 }),
+    pose: () => ({ eye: [0, 1.55, stand], look: [0, 1.1, -0.1], fov: 62 }),
     input(action: Action, down: boolean) {
       if (action === 'a') {
         if (down) pick();
@@ -165,9 +165,7 @@ export function build(ctx: ViewCtx): StationView {
       powder.position.set(rp[0] + 0.02, rp[1] + 0.012 + 0.03 * Math.cbrt(p), rp[2]);
       if (st.jar >= 0) tint(powder, JAR_COLORS[st.jar % JAR_COLORS.length]!);
       jars.forEach((j, i) =>
-        i === st.jar
-          ? j.position.set(rp[0] + 0.13, TOP + 0.07, 0.08)
-          : j.position.set(shelfX(i), 1.505, -0.32),
+        i === st.jar ? j.position.set(0.42, TOP + 0.07, 0.2) : j.position.set(shelfX(i), 1.505, -0.32),
       );
       const onPan = [0, 0];
       weights.forEach((w, i) => {
@@ -180,7 +178,7 @@ export function build(ctx: ViewCtx): StationView {
         }
       });
       fill.visible = st.dose > 0;
-      fill.position.set(0.6, TOP + 0.02 + 0.01 * st.dose, 0.05);
+      fill.position.set(0.64, TOP + 0.02 + 0.01 * st.dose, -0.02);
       const target: readonly number[] =
         row === 0
           ? [shelfX(idx[0]!), 1.62, -0.32]

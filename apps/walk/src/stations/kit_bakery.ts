@@ -40,7 +40,7 @@ export function label(
   const g = c.getContext('2d')!;
   g.fillStyle = paper;
   g.fillRect(0, 0, c.width, c.height);
-  const size = Math.min(40, Math.floor((c.height - 8) / Math.max(1, lines.length)));
+  const size = Math.min(120, Math.floor(((c.height - 8) / Math.max(1, lines.length)) * 0.8));
   g.font = `bold ${size}px sans-serif`;
   g.fillStyle = ink;
   g.textAlign = 'center';

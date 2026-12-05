@@ -138,17 +138,18 @@ export function build(ctx: ViewCtx): StationView {
   for (let i = 0; i < n; i++) {
     const x = ox(i);
     const mouth = box(0.5, 0.32, 0.02, 0x140c08, x, MOUTH_Y, 0.005);
-    const glow = box(0.44, 0.03, 0.3, 0xc4521c, x, MOUTH_Y - 0.15, -0.14);
+    // The oven's floor runs out over the sill, where the loaf lies in the mouth's glow.
+    const glow = box(0.44, 0.03, 0.16, 0xc4521c, x, MOUTH_Y - 0.15, 0.08);
     const loaf = mesh(new SphereGeometry(1, 16, 8), LOAF.pale);
     loaf.scale.set(0.13, 0.055, 0.09);
-    loaf.position.set(x, MOUTH_Y - 0.1, -0.12);
+    loaf.position.set(x, MOUTH_Y - 0.1, 0.08);
     const meterX = x + 0.32;
     const track = box(0.05, METER_H, 0.02, 0x3b2c20, meterX, MOUTH_Y, 0.02);
     const gold = box(0.06, METER_H * (bandHi - bandLo), 0.022, 0xe8b04a, meterX, 0, 0.021);
     gold.position.y = MOUTH_Y - METER_H / 2 + METER_H * ((bandLo + bandHi) / 2);
     const mid = box(0.08, 0.006, 0.024, 0xfff4d2, meterX, gold.position.y, 0.022);
     const mark = box(0.09, 0.014, 0.03, 0xf4ecd8, meterX, MOUTH_Y - METER_H / 2, 0.03);
-    const num = label([String(i + 1)], 0.12, 0.12);
+    const num = label([String(i + 1)], 0.14, 0.14);
     num.position.set(x, MOUTH_Y + 0.3, 0.005);
     loaves.push(loaf);
     marks.push(mark);

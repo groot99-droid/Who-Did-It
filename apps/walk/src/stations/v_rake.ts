@@ -19,7 +19,7 @@ import type { Action } from './actions';
 import { box, dispose, mesh, tint } from './kit_bakery';
 import type { StationView, ViewCtx } from './registry';
 
-export const stand = 1.15;
+export const stand = 1.35;
 const W = 1.3;
 const FLOOR = 0.78;
 const U = 0.045;
