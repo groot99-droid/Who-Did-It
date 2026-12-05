@@ -37,7 +37,10 @@ export interface TaskRow {
   effect?: string;
 }
 
-const MG = minigamesJson as unknown as { stations: Record<string, StationRow>; minigames: Record<string, BoardRow> };
+const MG = minigamesJson as unknown as {
+  stations: Record<string, StationRow>;
+  minigames: Record<string, BoardRow>;
+};
 export const STATION_ROWS = MG.stations;
 export const BOARD_ROWS = MG.minigames;
 export const TASKS = (tasksJson as unknown as { tasks: Record<string, TaskRow> }).tasks;

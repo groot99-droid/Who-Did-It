@@ -154,7 +154,8 @@ export class Stations {
     const hooked = spawn && this.hooked(spawn);
     const asked = ['station', 'board', 'chore'].find((k) => this.params.has(k));
     if (asked) {
-      if (!hooked) return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
+      if (!hooked)
+        return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
       this.placed = hooked;
       const first = hooked[0]!;
       if (asked !== 'chore' && first.game) {
@@ -164,7 +165,14 @@ export class Stations {
       return;
     }
     const scene = sceneId ? await loadScene(sceneId) : null;
-    this.placed = placeStations({ root: world.root, collider: world.collider, scene, frame, spawn, stand: this.stand });
+    this.placed = placeStations({
+      root: world.root,
+      collider: world.collider,
+      scene,
+      frame,
+      spawn,
+      stand: this.stand,
+    });
   }
 
   /** Leaves any game and forgets the open file's stations. */
@@ -253,7 +261,8 @@ export class Stations {
   /** E at a place: take a chore's tool, or open its game (a chore's only with its tool in the pocket). */
   private use(here: Placed): void {
     const alt = here.alt;
-    const p: Placed = alt && this.pocket && alt.game?.needs?.item === this.pocket ? { ...here, ...alt } : here;
+    const p: Placed =
+      alt && this.pocket && alt.game?.needs?.item === this.pocket ? { ...here, ...alt } : here;
     if (p.take) {
       if (this.pocket === p.take.item) return this.say(`You already carry ${itemName(p.take.item)}.`);
       if (this.pocket) this.say(`You put down ${itemName(this.pocket)} and take ${itemName(p.take.item)}.`);
