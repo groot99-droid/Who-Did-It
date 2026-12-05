@@ -102,10 +102,12 @@ describe('crafting in the walk', () => {
   });
 
   it('the result card names the hold, the station and the output', () => {
-    expect(craftById('lantern')!.pay()).toBe(
+    expect(craftById('lantern')!.pay(true, null, null)).toBe(
       'In the 2.5D game this is a 4 s hold at the oven that makes Lantern, from 1 Tin Ore and 1 Pine Resin (given here).',
     );
-    expect(craftById('herbBread')!.pay()).toContain('6 s hold at the brick oven that makes Herb Bread');
+    expect(craftById('herbBread')!.pay(true, null, null)).toContain(
+      '6 s hold at the brick oven that makes Herb Bread',
+    );
     expect(craftById('tinMail')!.label).toBe('Make Tin Mail');
   });
 

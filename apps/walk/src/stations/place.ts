@@ -11,6 +11,9 @@ import {
   TASKS,
   boardOfTask,
   choreGame,
+  jailGame,
+  lockGame,
+  searchGame,
   stationGame,
   takeOf,
   type Game,
@@ -52,28 +55,73 @@ export interface Placed extends Thing {
 export const TILE_M = 1.5;
 export const STATION_PREFIX = 'Station_';
 
-type Match = { ids?: string[]; kinds?: string[]; stems?: string[] };
+type Match = { ids?: string[]; kinds?: string[]; stems?: string[]; census?: string };
+type Lists = Partial<Record<(typeof DECISIONS)[number], string[]>>;
+interface Mode {
+  minigame?: string | null;
+  only?: string[];
+  holdS?: number;
+}
 const INTER = interactionsJson as unknown as {
   classes: Record<string, { match: Match }>;
-  interactions: Record<string, { target: string; label: string; modes: { minigame?: string | null }[] }>;
+  interactions: Record<string, { target: string; label: string; handler: string; modes: Mode[] }>;
+  census: { kinds: Lists; stems: Lists };
 };
 export const ROWS = STATION_ROWS;
 /** How far from a chore's source the player stands. */
 export const TAKE_STAND = 0.9;
 const STEM_KINDS = new Set(['dressing', 'decor']);
+const DECISIONS = ['live', 'interact', 'container', 'keep'] as const;
 const stem = (id: string): string => (id.split('.')[1] ?? id).replace(/_?\d+$/, '');
 
-/** The station a prop opens (as `interactions.json` classes match props), or null. */
+/** A prop's census decision (`interactions.json` `census`), as `@wdi/content` `decideProp`. */
+function censusOf(prop: { id: string; kind: string }): string | undefined {
+  const [lists, name] = STEM_KINDS.has(prop.kind)
+    ? [INTER.census.stems, stem(prop.id)]
+    : [INTER.census.kinds, prop.kind];
+  return DECISIONS.find((d) => (lists[d] ?? []).some((e) => e.split(/\s+/).includes(name)));
+}
+
+/**
+ * The classes that take a prop, as `@wdi/content` `classesOfProp` (not imported: the package's root brings its
+ * validators): a class naming the prop by id takes it alone; else by kind or stem; else, for a stem prop, by its census.
+ */
+export function classesOfProp(prop: { id: string; kind: string }): string[] {
+  const all = Object.entries(INTER.classes);
+  const byId = all.filter(([, c]) => c.match.ids?.includes(prop.id)).map(([id]) => id);
+  if (byId.length > 0) return byId;
+  const st = STEM_KINDS.has(prop.kind) ? stem(prop.id) : undefined;
+  const named = all
+    .filter(
+      ([, c]) => c.match.kinds?.includes(prop.kind) || (st !== undefined && c.match.stems?.includes(st)),
+    )
+    .map(([id]) => id);
+  if (named.length > 0 || st === undefined) return named;
+  const decision = censusOf(prop);
+  return all.filter(([, c]) => c.match.census !== undefined && c.match.census === decision).map(([id]) => id);
+}
+
+/** The game an interaction's mode plays: a station row, a jail game, the pick, or a search's hold. */
+function gameOfMode(id: string, handler: string, m: Mode, label: string): Game | null {
+  const mg = m.minigame;
+  if (mg && ROWS[mg]) return stationGame(ROWS[mg]!, label);
+  if (mg === 'lockpick') return lockGame(id === 'pickContainer' ? 'pickContainer' : 'pickLock');
+  if (mg) return jailGame(mg);
+  return handler === 'search' && m.holdS ? searchGame() : null;
+}
+
+/** The station a prop opens (its class's first interaction with a game, `only` honoured), or null. */
 function stationOfProp(prop: { id: string; kind: string }): Thing | null {
-  for (const i of Object.values(INTER.interactions)) {
-    const m = INTER.classes[i.target]?.match;
-    if (!m) continue;
-    const hit =
-      m.ids?.includes(prop.id) ||
-      m.kinds?.includes(prop.kind) ||
-      (STEM_KINDS.has(prop.kind) && m.stems?.includes(stem(prop.id)));
-    const row = hit ? ROWS[i.modes.find((x) => x.minigame && ROWS[x.minigame])?.minigame ?? ''] : undefined;
-    if (row) return { game: stationGame(row, i.label), take: null, label: i.label };
+  const classes = classesOfProp(prop);
+  if (classes.length === 0) return null;
+  const name = STEM_KINDS.has(prop.kind) ? stem(prop.id) : prop.kind;
+  for (const [id, i] of Object.entries(INTER.interactions)) {
+    if (!classes.includes(i.target)) continue;
+    for (const m of i.modes) {
+      if (m.only && !m.only.includes(name)) continue;
+      const game = gameOfMode(id, i.handler, m, i.label);
+      if (game) return { game, take: null, label: game.id === 'searchContainer' ? game.label : i.label };
+    }
   }
   return null;
 }
@@ -117,15 +165,21 @@ const craftThing = (g: Game): Thing => ({ game: g, take: null, label: g.label })
 export function thingOfProp(prop: { id: string; kind: string }): Thing | null {
   const station = stationOfProp(prop);
   const chore = choreOfProp(prop.id);
-  const lead = station && chore ? { ...station, alt: chore } : (station ?? chore);
+  // A chore's source in a barrel is the chore's: the search gives way to it.
+  const lead =
+    chore && station?.game?.id === 'searchContainer'
+      ? chore
+      : station && chore
+        ? { ...station, alt: chore }
+        : (station ?? chore);
   const crafts = craftsOfProp(prop);
   if (crafts.length === 0) return lead;
   return { ...(lead ?? craftThing(crafts[0]!)), crafts };
 }
 
 /**
- * What E offers at a thing, in order: what `pick` chooses, then each recipe made there; only what `can` play (a view
- * loaded). More than one opens the chooser.
+ * What E offers at a thing, in order: what `pick` chooses (the station's game, the pick or the search, or the chore),
+ * then each recipe made there; only what `can` play (a view loaded). More than one opens the chooser.
  */
 export function choices(t: Thing, pocket: string | null, can: (g: Game) => boolean = () => true): Thing[] {
   const first = pick(t, pocket);
@@ -220,6 +274,16 @@ const SCENES = import.meta.glob<SceneFile>(
 export async function loadScene(id: string): Promise<SceneFile | null> {
   const key = Object.keys(SCENES).find((k) => k.endsWith(`/${id}.json`));
   return key ? SCENES[key]!() : null;
+}
+
+/** A prop by its id in any scene file (the dev hook's `?prop=`), with its scene's id; null when none has it. */
+export async function findProp(propId: string): Promise<{ scene: string; prop: SceneProp } | null> {
+  for (const load of Object.values(SCENES)) {
+    const scene = await load();
+    const prop = scene?.props?.find((p) => p.id === propId);
+    if (prop) return { scene: scene.id, prop };
+  }
+  return null;
 }
 
 export interface PlaceInput {

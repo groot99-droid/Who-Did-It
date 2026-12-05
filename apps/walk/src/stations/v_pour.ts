@@ -1,7 +1,8 @@
 // The pour board in the walk (DECISIONS A624; the rule is GDD 3.16 `pour`, `@wdi/shared` `checkMinigame`). Hold A
 // to pour into the vessel and let go with the level inside the marked band, once per step. Past the rim, or let go
 // above the band, the vessel empties; let go below it and the level stays. The record is the hold of each pour that
-// landed (`holdsS`), as the 2.5D widget's. The row that opened it dresses it: a lantern's oil, a bowl's water.
+// landed (`holdsS`), as the 2.5D widget's. The row that opened it dresses it: a lantern's oil, a bowl's water, wax into
+// the votive at the rack, water into the jail's scrub pail.
 import {
   CylinderGeometry,
   DoubleSide,
@@ -13,6 +14,7 @@ import {
 } from 'three';
 import type { PourPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { box } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
 export const stand = 0.85;
@@ -25,6 +27,48 @@ interface Dress {
   liquid: number;
   /** The vessel's height above the floor, in metres. */
   y: number;
+  /** The place's own props round the vessel; `lit(k)` shows the pours done, 0 to 1. */
+  props?: (g: Group) => { lit(k: number): void };
+}
+
+/** The votive rack: stepped shelves of candles, one more lit with each pour that lands. */
+function votives(g: Group) {
+  const flames: Mesh[] = [];
+  for (let row = 0; row < 2; row++) {
+    const shelf = box(0.8, 0.04, 0.16, 0x4a3524);
+    shelf.position.set(0, 0.8 + row * 0.16, -0.25 - row * 0.12);
+    g.add(shelf);
+    for (let i = 0; i < 6; i++) {
+      const candle = box(0.04, 0.08, 0.04, 0xeee3c8);
+      candle.position.set(-0.3 + i * 0.12, 0.86 + row * 0.16, -0.25 - row * 0.12);
+      const flame = box(0.02, 0.035, 0.02, 0xffb457, true);
+      flame.position.set(candle.position.x, candle.position.y + 0.06, candle.position.z);
+      g.add(candle, flame);
+      flames.push(flame);
+    }
+  }
+  const legs = box(0.8, 0.8, 0.04, 0x3a2a1c);
+  legs.position.set(0, 0.4, -0.4);
+  g.add(legs);
+  return { lit: (k: number) => flames.forEach((f, i) => (f.visible = i < 3 + Math.round(k * 9))) };
+}
+
+/** The jail's floor: flagstones, a brush and the wet patch that spreads as the pail is filled. */
+function scrubFloor(g: Group) {
+  const stones = box(1.4, 0.02, 1.0, 0x55575c);
+  stones.position.set(0, 0.01, -0.1);
+  const wet = box(1, 0.004, 1, 0x3a4652, true);
+  const brush = box(0.22, 0.05, 0.08, 0x8a6a48);
+  brush.position.set(-0.3, 0.045, 0.1);
+  const bristles = box(0.2, 0.02, 0.07, 0xd9c79a);
+  bristles.position.set(-0.3, 0.012, 0.1);
+  g.add(stones, wet, brush, bristles);
+  return {
+    lit(k: number) {
+      wet.scale.set(0.2 + 0.9 * k, 1, 0.15 + 0.6 * k);
+      wet.position.set(0.15, 0.022, -0.05);
+    },
+  };
 }
 const DRESS: Record<string, Dress> = {
   lanternPour: { goal: 'Fill the lantern', what: 'oil', vessel: 0x2b2a2e, liquid: 0xd8a23a, y: 1.45 },
@@ -35,8 +79,22 @@ const DRESS: Record<string, Dress> = {
     liquid: 0xe9e1cf,
     y: 0.95,
   },
-  altarOffering: { goal: 'Pour the offering', what: 'oil', vessel: 0x6b5a3a, liquid: 0xd8a23a, y: 1.0 },
-  jailScrub: { goal: 'Fill the pail', what: 'water', vessel: 0x5a5f66, liquid: 0x7fa6c4, y: 0.4 },
+  altarOffering: {
+    goal: 'Make an offering',
+    what: 'wax into the votive',
+    vessel: 0x8a6a3a,
+    liquid: 0xeee3c8,
+    y: 1.0,
+    props: votives,
+  },
+  jailScrub: {
+    goal: 'Scrub the cells',
+    what: 'water into the pail',
+    vessel: 0x5a5f66,
+    liquid: 0x7fa6c4,
+    y: 0.4,
+    props: scrubFloor,
+  },
   // Crafting (`practice/craft.ts`): the basin's work, the mixer's dough.
   craftBasin: { goal: 'Work it at the basin', what: 'water', vessel: 0x5a5f66, liquid: 0x7fa6c4, y: 0.9 },
   craftDoughMixer: {
@@ -130,6 +188,7 @@ export function build(ctx: ViewCtx): StationView {
     new MeshBasicMaterial({ color: d.liquid }),
   );
   g.add(glass, base, post, fill, bandMesh, can, stream);
+  const props = d.props?.(g);
   let tilt = 0;
 
   const place = () => {
@@ -146,6 +205,7 @@ export function build(ctx: ViewCtx): StationView {
     const bottom = d.y + hand.level * H;
     stream.scale.set(1, Math.max(0.01, top - bottom), 1);
     stream.position.set(0.02, (top + bottom) / 2, 0.02);
+    props?.lit(hand.step / pub.steps);
   };
   place();
 

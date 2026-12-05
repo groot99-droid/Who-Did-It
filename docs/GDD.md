@@ -2099,9 +2099,16 @@ kept from area to area and lost on a reload; its target refuses without it, in t
 the board is won. A night-only chore is played at any hour. Shutter the windows (a co-op task) is not in the walk, which
 has one player.
 
+**Locks and containers.** A locked door and a locked chest, footlocker or cabinet offer the pick, a safe is cracked, and
+an open container is searched with the hold of 3.14 and a ring; the card lists nothing taken. No Lockpicks is asked
+and none is spent: the pick's card says what 2.5D would do with one (the lock left open with its Scratches clue and
+the chance of the trespass fine, the chest's draw, or a snapped pick spent). A locked door in the scene files is a
+prop with no way through it, so the pick is its only action. A one-round board with a time (arm wrestling, the haggle,
+the yard) is lost when its time runs out, counted in time played; the jail's games are played without being jailed.
+
 **Crafting as practice** (_proposed_, A624 (a)). A recipe made at a station (3.30) is played in the walk as one of the
 chore boards (3.16) at the station's prop, with its inputs given: each station class plays one board, dressed for it,
 and the recipe's hold sets the level, one level for every two seconds of the hold, rounded up, from 1 to 3. The board
-is dealt and judged as a chore's; nothing is made or taken. A station that also has a station game or a chore offers
-them first and its recipes after, in a list to choose from. The result card names the hold, the station and what the
-recipe makes. Hand recipes (made in the crafting grid, at no place) are not in the walk.
+is dealt and judged as a chore's; nothing is made or taken. A station that also has a station game, a chore, a pick or
+a search offers them first and its recipes after, in a list to choose from. The result card names the hold, the station
+and what the recipe makes. Hand recipes (made in the crafting grid, at no place) are not in the walk.

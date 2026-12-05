@@ -1,23 +1,112 @@
 // The tap board in the walk (DECISIONS A624; the rule is GDD 3.16 `tap`, `@wdi/shared` `checkMinigame`). A marker
 // sweeps a track back and forth once per `periodS`; A taps, and a tap while it crosses the green band is a hit and
 // moves the band on. A miss starts the run again, as the 2.5D widget's `TapModel`. The record is every tap's time
-// (`taps`). The row dresses it: the letter carried across the dartboard and pinned there.
-import { CircleGeometry, Mesh, MeshStandardMaterial, type Group } from 'three';
+// (`taps`). The row dresses it: the letter carried across the dartboard and pinned there, the arm-wrestle table, the
+// market stall's haggle, the jail's barbell.
+import { CircleGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import { tapMarkerAt, type TapPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { box, dispose, gauge } from './parts';
-import type { StationView, ViewCtx } from './registry';
+import type { Pose, StationView, ViewCtx } from './registry';
 
 export const stand = 1.0;
 
 interface Dress {
   goal: string;
   what: string;
-  /** The board behind the track, and the marker's colour. */
-  board: number;
+  /** The disc behind the track (none when the props stand behind it), and the marker's colour. */
+  board: number | null;
   marker: number;
   y: number;
+  /** The place's own props, built once; `move(k)` shows the run's progress, 0 to 1. */
+  props?: (g: Group) => { move(k: number): void };
+  /** Where the camera stands, when the props want another view than the plain one. */
+  pose?: Pose;
 }
+
+const cyl = (r: number, h: number, color: number): Mesh =>
+  new Mesh(new CylinderGeometry(r, r, h, 16), new MeshStandardMaterial({ color }));
+
+/** A tavern table, two forearms locked on it; the player's arm presses the other down as the hits run. */
+function armTable(g: Group) {
+  const top = box(0.9, 0.05, 0.6, 0x6b4a2e);
+  top.position.set(0, 0.75, -0.2);
+  g.add(top);
+  for (const [x, z] of [
+    [-0.4, -0.45],
+    [0.4, -0.45],
+    [-0.4, 0.05],
+    [0.4, 0.05],
+  ] as const) {
+    const leg = box(0.05, 0.75, 0.05, 0x4a321f);
+    leg.position.set(x, 0.375, z);
+    g.add(leg);
+  }
+  // The elbows meet on the table; the clasped hands lean toward the loser.
+  const pivot = new Group();
+  pivot.position.set(0, 0.8, -0.2);
+  g.add(pivot);
+  const mine = box(0.08, 0.32, 0.08, 0xc99a74);
+  mine.position.set(0.09, 0.15, 0.05);
+  mine.rotation.z = 0.35;
+  const theirs = box(0.09, 0.32, 0.09, 0x8f6446);
+  theirs.position.set(-0.09, 0.15, -0.05);
+  theirs.rotation.z = -0.35;
+  const fists = box(0.12, 0.08, 0.1, 0xb5866a);
+  fists.position.set(0, 0.31, 0);
+  pivot.add(mine, theirs, fists);
+  return { move: (k: number) => (pivot.rotation.z = 0.9 * k) };
+}
+
+/** A market stall: a counter of goods under a striped awning; each good offer shaves a crate off the asking. */
+function stall(g: Group) {
+  const counter = box(1.2, 0.85, 0.4, 0x7a5a3a);
+  counter.position.set(0, 0.425, -0.3);
+  g.add(counter);
+  for (const x of [-0.6, 0.6]) {
+    const post = box(0.05, 1.9, 0.05, 0x5a4028);
+    post.position.set(x, 0.95, -0.12);
+    g.add(post);
+  }
+  for (let i = 0; i < 6; i++) {
+    const strip = box(0.21, 0.03, 0.5, i % 2 ? 0xe9e1cf : 0xa63d32);
+    strip.position.set(-0.525 + i * 0.21, 1.9, -0.3);
+    strip.rotation.x = 0.25;
+    g.add(strip);
+  }
+  const goods = [0xc9a046, 0x8a3b2e, 0x6f8b3a, 0xd8b26a].map((c, i) => {
+    const b = box(0.2, 0.12, 0.2, c);
+    b.position.set(-0.39 + i * 0.26, 0.91, -0.32);
+    g.add(b);
+    return b;
+  });
+  return { move: (k: number) => goods.forEach((b, i) => (b.visible = i >= Math.round(k * goods.length))) };
+}
+
+/** The jail's barbell on its rack: the bar rises a little with each lift in a row. */
+function barbell(g: Group) {
+  const rack = box(1.0, 0.05, 0.1, 0x3a3d42);
+  rack.position.set(0, 0.6, -0.3);
+  g.add(rack);
+  for (const x of [-0.45, 0.45]) {
+    const upright = box(0.05, 0.6, 0.05, 0x3a3d42);
+    upright.position.set(x, 0.3, -0.3);
+    g.add(upright);
+  }
+  const bar = new Group();
+  const rod = cyl(0.015, 1.2, 0x9a9a9a);
+  rod.rotation.z = Math.PI / 2;
+  bar.add(rod);
+  for (const x of [-0.5, -0.44, 0.44, 0.5]) {
+    const plate = cyl(0.13, 0.04, 0x1d1e22);
+    plate.rotation.z = Math.PI / 2;
+    plate.position.set(x, 0, 0);
+    bar.add(plate);
+  }
+  g.add(bar);
+  return { move: (k: number) => bar.position.set(0, 0.68 + 0.45 * k, -0.3) };
+}
+
 const DRESS: Record<string, Dress> = {
   letterTap: {
     goal: 'Deliver the letter',
@@ -25,6 +114,31 @@ const DRESS: Record<string, Dress> = {
     board: 0x2f2a24,
     marker: 0xf2efe6,
     y: 1.6,
+  },
+  armWrestle: {
+    goal: 'Arm wrestle',
+    what: 'heave',
+    board: null,
+    marker: 0xf2efe6,
+    y: 1.25,
+    props: armTable,
+  },
+  haggle: {
+    goal: 'Haggle at the stall',
+    what: 'press your offer',
+    board: null,
+    marker: 0xf2efe6,
+    y: 1.35,
+    props: stall,
+    pose: { eye: [0, 1.6, 2.1], look: [0, 1.25, 0], fov: 60 },
+  },
+  jailGym: {
+    goal: 'Work out at the weights',
+    what: 'lift',
+    board: null,
+    marker: 0xf2efe6,
+    y: 1.4,
+    props: barbell,
   },
   // Crafting (`practice/craft.ts`): the anvil, struck in time.
   craftAnvil: { goal: 'Hammer it on the anvil', what: 'strike', board: 0x2b2826, marker: 0xffb347, y: 1.1 },
@@ -71,9 +185,12 @@ export function build(ctx: ViewCtx): StationView {
   const d = DRESS[ctx.dress ?? ''] ?? PLAIN;
   const hand = new TapHand(pub);
   const g: Group = ctx.group;
-  const board = new Mesh(new CircleGeometry(0.4, 32), new MeshStandardMaterial({ color: d.board }));
-  board.position.set(0, d.y, -0.03);
-  g.add(board);
+  if (d.board !== null) {
+    const board = new Mesh(new CircleGeometry(0.4, 32), new MeshStandardMaterial({ color: d.board }));
+    board.position.set(0, d.y, -0.03);
+    g.add(board);
+  }
+  const props = d.props?.(g);
   const track = gauge(g, LEN, 'x');
   track.group.position.set(0, d.y, 0);
   const marker = box(0.07, 0.05, 0.01, d.marker, true);
@@ -89,11 +206,16 @@ export function build(ctx: ViewCtx): StationView {
     track.set(hand.band, pub.bandFrac, hand.marker);
     marker.position.set((hand.marker - 0.5) * LEN, d.y + 0.07, 0.02);
     pins.forEach((p, i) => (p.visible = i < hand.hits));
+    props?.move(hand.hits / pub.steps);
   };
   place();
 
   return {
-    pose: () => ({ eye: [0, d.y, stand], look: [0, d.y, 0], fov: 50 }),
+    pose: () =>
+      d.pose ??
+      (d.props
+        ? { eye: [0, d.y + 0.15, stand + 0.5], look: [0, d.y - 0.3, 0], fov: 55 }
+        : { eye: [0, d.y, stand], look: [0, d.y, 0], fov: 50 }),
     input(a: Action, down: boolean) {
       if (a === 'a' && down) hand.tap();
     },
