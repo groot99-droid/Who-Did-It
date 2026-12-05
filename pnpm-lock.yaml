@@ -109,6 +109,12 @@ importers:
 
   apps/walk:
     dependencies:
+      '@wdi/content':
+        specifier: workspace:*
+        version: link:../../packages/content
+      '@wdi/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       three:
         specifier: 0.186.1
         version: 0.186.1

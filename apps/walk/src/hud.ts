@@ -45,7 +45,7 @@ export class Hud {
   onLantern: (() => void) | null = null;
 
   constructor(
-    root: HTMLElement,
+    readonly root: HTMLElement,
     readonly debugOn: boolean,
   ) {
     this.bar.append(this.fill);

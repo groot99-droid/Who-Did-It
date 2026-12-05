@@ -4698,3 +4698,11 @@ the wire and the scene files does not apply to this work (the owner, A620); ever
 A kind's builder owned four files (the rule, the widget, a test for each) and nothing shared; the integration pass
 edited the shared files and, where a shared export replaced repeated code, the kind files. Nothing is merged without
 the owner's word.
+
+## Station games in the 3D walk (started 2026-12-05, DECISIONS A623)
+
+| Session | Branch | Owned paths |
+|---|---|---|
+| **Walk stations** (base, then three kind branches stacked on it) | `claude/walk-stations-base`; `claude/walk-stations-tavern`, `-bakery`, `-village` | `apps/walk/src/stations/**`, `apps/walk/test/stations*`, `apps/walk/e2e/stations.spec.ts`; one-line hooks in `apps/walk/src/main.ts`, `input.ts` and `hud.ts`; the two workspace dependencies in `apps/walk/package.json`; the `Station_` section of `docs/walk-areas.md`; the walk's paragraph of `GDD.md` 3.35 |
+
+A kind branch adds `v_<kind>.ts`, its test and one registry line, and nothing shared. The rules, the boards and the numbers stay the Station games row's (`@wdi/shared`, `@wdi/content`), read and never edited.

@@ -140,6 +140,38 @@ Desktop: click for pointer lock and mouse look, WASD or the arrows, Shift runs. 
 or the left-stick click runs. Near a door, E or Enter (the pad's A, or the door button on touch) goes through. The numbers are in `src/config.ts`.
 In a cave's traversal zones the same controls crawl, sidle and climb (below); no mode has a button of its own.
 In the caves L (the pad's Y, or the lantern button under the spawn picker) turns the lantern off and on.
+At a station E starts its game; the game's controls are under Stations.
+
+## Stations
+
+The station games (GDD 3.35) are played at their props, as practice (DECISIONS A623): the boards are dealt by
+`generateStation` from `balance.json` and judged by `checkStation` or `stationOutcome` of `@wdi/shared`; nothing is paid
+or sent, and the result card says what the 2.5D game would give. Where a station stands is `src/stations/place.ts`
+(`docs/walk-areas.md` 4a). Near one, E (the pad's A, the prompt on touch) starts it; the walker stands still and the
+camera glides to the game. In a game: the arrows or WASD (the d-pad, the touch pad) are the directions, Space, E or
+Enter is A, X or Q is X, Y or R is Y, and Esc or Backspace (the pad's B) leaves at any time. On the result card A plays
+again (a lost skill board that is not one round is dealt again as it was) and B leaves.
+
+`?station=<kind>&level=N&seed=S` opens a game one metre ahead of the spawn of any file, the fixture too, and starts it
+at once; `?debug` adds `window.__walk.station` (phase, row, kind, level, seed, won, where it stands, and the view's
+`goal`, `line` and `data`). `e2e/stations.spec.ts` plays through it.
+
+**Adding a kind** is one file `src/stations/v_<kind>.ts` and one line in `VIEWS` (`src/stations/registry.ts`), plus
+its test. A view module exports `stand` (metres from the game to the player, along +Z) and
+`build(ctx: ViewCtx): StationView`. `ctx` holds `group` (the station's frame: the game at the origin, the player
+toward +Z; add every mesh here), the board's `pub`, `level` and `still` (reduced motion). The view returns:
+
+| Member | What it does |
+|---|---|
+| `pose()` | `{eye, look, fov?}` in the frame: where the camera stands |
+| `input(action, down)` | one press or release of `up`, `down`, `left`, `right`, `a`, `x`, `y` (`b` is the runner's) |
+| `update(dt)` | runs the board's clock and the picture |
+| `record()` | the record of play so far, built through the rule's own step helpers, as the 2.5D widget builds it |
+| `over()` | the hand is finished; the runner then judges `record()`. A view never decides a win |
+| `hud()` | `{goal, line, data}`: the goal, what to do next, and figures for tests and `?debug` |
+| `destroy()` | frees its geometries and materials |
+
+A kind's test plays a record through `input` and `update` only and has `checkStation` judge it (`test/stations/`).
 
 ## The lantern
 

@@ -1,0 +1,74 @@
+/* The station games' prompt, strip, touch pad and result card (src/stations/runner.ts). */
+.st-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 112px;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  pointer-events: auto;
+}
+.st-strip {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(92vw, 560px);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  text-align: center;
+}
+.st-goal {
+  font-weight: 700;
+}
+.st-keys {
+  opacity: 0.7;
+  font-size: 0.85em;
+}
+.st-pad {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+.st-pad button {
+  min-width: 48px;
+  min-height: 48px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  touch-action: none;
+  user-select: none;
+}
+.st-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(88vw, 420px);
+  padding: 16px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  text-align: center;
+}
+.st-card h2 {
+  margin: 0 0 8px;
+}
+/* While a game is played the walking hint and the spawn picker step aside. */
+#hud:has(.st-strip:not([hidden])) :is(.hint, .picker) {
+  display: none;
+}
