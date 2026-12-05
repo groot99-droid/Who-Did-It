@@ -95,6 +95,15 @@ const DRESS: Record<string, Dress> = {
     y: 0.4,
     props: scrubFloor,
   },
+  // Crafting (`practice/craft.ts`): the basin's work, the mixer's dough.
+  craftBasin: { goal: 'Work it at the basin', what: 'water', vessel: 0x5a5f66, liquid: 0x7fa6c4, y: 0.9 },
+  craftDoughMixer: {
+    goal: 'Mix at the dough mixer',
+    what: 'flour and water',
+    vessel: 0x9a9890,
+    liquid: 0xe9e1cf,
+    y: 0.95,
+  },
 };
 const PLAIN: Dress = { goal: 'Pour to the line', what: 'water', vessel: 0x6a6a6a, liquid: 0x7fa6c4, y: 1.0 };
 export const dressOf = (id: string): Dress => DRESS[id] ?? PLAIN;

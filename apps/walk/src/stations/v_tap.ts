@@ -140,6 +140,8 @@ const DRESS: Record<string, Dress> = {
     y: 1.4,
     props: barbell,
   },
+  // Crafting (`practice/craft.ts`): the anvil, struck in time.
+  craftAnvil: { goal: 'Hammer it on the anvil', what: 'strike', board: 0x2b2826, marker: 0xffb347, y: 1.1 },
 };
 const PLAIN: Dress = { goal: 'Tap in the band', what: 'tap', board: 0x5a4632, marker: 0xf2efe6, y: 1.3 };
 
