@@ -152,5 +152,5 @@ test('measure: take, weigh, pour and tip with the keys, to a result', async ({ p
       .poll(async () => (await data(page)).dose !== line || (await data(page)).outcome !== 'play')
       .toBe(true);
   }
-  await finish(page, 'In the 2.5D game a win gives a salts.');
+  await finish(page, 'In the 2.5D game a win gives salts.');
 });
