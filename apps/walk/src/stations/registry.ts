@@ -55,4 +55,5 @@ export const VIEWS: Partial<Record<StationKind, () => Promise<ViewModule>>> = {
   darts: () => import('./v_darts'),
   fishing: () => import('./v_fishing'),
   bell: () => import('./v_bell'),
+  cipher: () => import('./v_cipher'),
 };
