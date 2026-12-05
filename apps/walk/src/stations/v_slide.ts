@@ -2,16 +2,10 @@
 // of slots stands before the player; one glows at a time, in the board's order. Up and down choose a slot, A slides the
 // piece in: into the glowing slot it stays, anywhere else it comes back, as the 2.5D widget's `SlideModel`. The record
 // is the slots filled, in order (`slots`). The row dresses it: a pump's washers, the proofer's bannetons.
-import {
-  CylinderGeometry,
-  Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  TorusGeometry,
-  type Group,
-} from 'three';
+import { CylinderGeometry, Mesh, MeshBasicMaterial, TorusGeometry, type Group } from 'three';
 import type { SlidePublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { ink, nearest } from './look';
 import { box, dispose } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -96,7 +90,7 @@ export function build(ctx: ViewCtx): StationView {
   const piece = () =>
     new Mesh(
       d.ring ? new TorusGeometry(0.04, 0.014, 8, 20) : new CylinderGeometry(0.07, 0.05, 0.04, 16),
-      new MeshStandardMaterial({ color: d.colour }),
+      ink(nearest(d.colour)),
     );
   const filled = Array.from({ length: n }, (_, i) => {
     const p = piece();
@@ -115,7 +109,9 @@ export function build(ctx: ViewCtx): StationView {
   const place = () => {
     slots.forEach((s, i) => {
       const lit = i === hand.glowing;
-      (s.material as MeshBasicMaterial).color.setHex(lit ? 0x5fb36a : i === hand.sel ? 0x8a8a8a : 0x2b2a2e);
+      (s.material as MeshBasicMaterial).color.set(
+        nearest(lit ? 0x5fb36a : i === hand.sel ? 0x8a8a8a : 0x2b2a2e),
+      );
     });
     hand.slots.forEach((i) => (filled[i]!.visible = true));
     held.visible = !hand.done;
