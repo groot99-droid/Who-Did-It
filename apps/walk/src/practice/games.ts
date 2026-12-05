@@ -54,7 +54,9 @@ export interface GatherSpec extends GatherRow {
   pay: string;
 }
 
-/** The hand nodes that are foraged (the others are chopped or broken by their tool). */
+/** The hand saw stands on the saw horse; every other saw is the mill's head saw. */
+const HAND_SAW_TARGETS = new Set(['sawHorse']);
+/** The hand nodes that are foraged (the others are chopped, broken or dug by their tool). */
 const FORAGED = new Set(['herb', 'berries', 'mushroom', 'resin']);
 const STEM_KINDS = new Set(['dressing', 'decor']);
 const stemOf = (id: string): string => (id.split('.')[1] ?? id).replace(/_?\d+$/, '');
@@ -62,9 +64,12 @@ const s = (x: number): string => `${x} s`;
 
 function kindOf(i: Interaction, m: Mode): GatherKind | null {
   if (i.status !== 'live' || !['stock', 'craft', 'sharpen'].includes(i.handler)) return null;
+  if (i.verb === 'saw') return 'saw';
+  if (i.verb === 'sharpen') return 'sharpen';
   const tag = m.tool?.tag;
   if (tag === 'cut') return 'chop';
   if (tag === 'break' || (!m.tool && i.verb === 'break')) return 'break';
+  if (tag === 'pry') return 'pry';
   return null;
 }
 
@@ -87,7 +92,16 @@ function ofInteraction(id: string, stem?: string): GatherSpec | null {
   const m = i.modes.find((x) => stem && x.only?.includes(stem)) ?? i.modes.find((x) => !x.only);
   const kind = m && kindOf(i, m);
   if (!m || !kind) return null;
-  const variant = kind === 'break' ? (m.tool ? 'pickaxe' : 'hands') : (m.tool?.tag ?? 'none');
+  const variant =
+    kind === 'saw'
+      ? HAND_SAW_TARGETS.has(i.target)
+        ? 'hand'
+        : 'head'
+      : kind === 'break'
+        ? m.tool
+          ? 'pickaxe'
+          : 'hands'
+        : (m.tool?.tag ?? 'none');
   return {
     id,
     kind,
@@ -106,7 +120,15 @@ function ofResource(id: string): GatherSpec | null {
   if (!r) return null;
   const tag = r.tool ? 'spade' : r.fastTool?.tag;
   const kind: GatherKind | null =
-    tag === 'cut' ? 'chop' : tag === 'break' ? 'break' : FORAGED.has(id) ? 'forage' : null;
+    tag === 'spade'
+      ? 'dig'
+      : tag === 'cut'
+        ? 'chop'
+        : tag === 'break'
+          ? 'break'
+          : FORAGED.has(id)
+            ? 'forage'
+            : null;
   if (!kind) return null;
   const holdS = r.fastTool?.gatherS ?? r.gatherS;
   const hold = r.tool
@@ -114,7 +136,7 @@ function ofResource(id: string): GatherSpec | null {
     : r.fastTool
       ? `a ${s(r.gatherS)} hold (${s(r.fastTool.gatherS)} with the right tool)`
       : `a ${s(r.gatherS)} hold`;
-  const verb = { chop: 'Chop', break: 'Break', forage: 'Gather' }[kind];
+  const verb = { dig: 'Dig', chop: 'Chop', break: 'Break', forage: 'Gather' }[kind as 'dig'];
   return {
     id,
     kind,

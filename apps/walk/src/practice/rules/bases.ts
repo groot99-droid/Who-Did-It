@@ -21,6 +21,33 @@ export interface BreakBases {
   aimPerS: number;
   missesAt: number;
 }
+export interface PryBases {
+  nailsPerS: number;
+  nailsPerLevel: number;
+  ratePerS: number;
+  accelPerS: number;
+  fallPerS: number;
+  band: number;
+  bandNarrowPerLevel: number;
+  slipsAt: number;
+}
+export interface SawBases {
+  strokesPerS: number;
+  strokeS: number;
+  strokeFasterPerLevelS: number;
+  band: number;
+  bandNarrowPerLevel: number;
+  handBandMult: number;
+  jamsAt: number;
+}
+export interface SharpenBases {
+  band: number;
+  bandNarrowPerLevel: number;
+  wobble: number;
+  wobblePerLevel: number;
+  pushPerS: number;
+  limitMult: number;
+}
 export interface ForageBases {
   patchMin: number;
   patchMax: number;
@@ -29,11 +56,23 @@ export interface ForageBases {
   tell: number;
   tellNarrowPerLevel: number;
 }
+export interface DigBases {
+  digsPerS: number;
+  ratePerS: number;
+  rateJitter: number;
+  band: number;
+  bandNarrowPerLevel: number;
+  breaksAt: number;
+}
 export interface WalkPracticeBases {
   tickS: number;
   maxS: number;
   minActions: number;
   chop: ChopBases;
   break: BreakBases;
+  pry: PryBases;
+  saw: SawBases;
+  sharpen: SharpenBases;
   forage: ForageBases;
+  dig: DigBases;
 }
