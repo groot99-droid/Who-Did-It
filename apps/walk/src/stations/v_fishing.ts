@@ -18,6 +18,8 @@ import {
   SphereGeometry,
   type Group,
   type Material,
+  CanvasTexture,
+  RepeatWrapping,
 } from 'three';
 import {
   MAX_LIST,
@@ -30,7 +32,7 @@ import {
   type FishingState,
 } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
-import { nearest, surface } from './look';
+import { RAMP, nearest, surface } from './look';
 
 export const stand = 0.6;
 /** Where a cast of power 0 and of power 1 lands, metres out along -Z from the jetty's end. */
@@ -120,6 +122,56 @@ export class FishingHand {
 const basic = (color: number, opacity = 1): MeshBasicMaterial =>
   new MeshBasicMaterial({ toneMapped: false, color: nearest(color), transparent: opacity < 1, opacity });
 
+/** Night water painted once (the palette's moon ramp, wave streaks; look.ts, A625): the open sea, or the shoal with
+ * its edges fading out so it reads as a lighter stretch, not a board (a plain colour where there is no canvas). */
+function waterPaint(shoal: boolean): MeshBasicMaterial {
+  if (typeof document === 'undefined') return basic(shoal ? 0x3f6f82 : 0x1f3a4d, shoal ? 0.85 : 1);
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const x = c.getContext('2d')!;
+  x.fillStyle = shoal ? RAMP.moon[2]! : RAMP.moon[0]!;
+  x.fillRect(0, 0, 256, 256);
+  let k = shoal ? 7 : 3;
+  const rnd = () => (k = (k * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  x.strokeStyle = shoal ? RAMP.moon[4]! : RAMP.moon[1]!;
+  for (let i = 0; i < 70; i++) {
+    const y = rnd() * 256;
+    const x0 = rnd() * 256;
+    x.globalAlpha = 0.15 + rnd() * 0.35;
+    x.lineWidth = 1 + rnd() * 1.5;
+    x.beginPath();
+    x.moveTo(x0, y);
+    x.quadraticCurveTo(x0 + 12, y - 2, x0 + 20 + rnd() * 30, y);
+    x.stroke();
+  }
+  x.globalAlpha = 1;
+  if (shoal) {
+    // Fade the band's edges to nothing.
+    x.globalCompositeOperation = 'destination-in';
+    const v = x.createLinearGradient(0, 0, 0, 256);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(0.2, 'rgba(0,0,0,0.85)');
+    v.addColorStop(0.8, 'rgba(0,0,0,0.85)');
+    v.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = v;
+    x.fillRect(0, 0, 256, 256);
+    const h = x.createLinearGradient(0, 0, 256, 0);
+    h.addColorStop(0, 'rgba(0,0,0,0)');
+    h.addColorStop(0.15, 'rgba(0,0,0,1)');
+    h.addColorStop(0.85, 'rgba(0,0,0,1)');
+    h.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = h;
+    x.fillRect(0, 0, 256, 256);
+  }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = 'srgb';
+  if (!shoal) {
+    tex.wrapS = tex.wrapT = RepeatWrapping;
+    tex.repeat.set(3, 3);
+  }
+  return new MeshBasicMaterial({ map: tex, toneMapped: false, transparent: shoal, depthWrite: !shoal });
+}
+
 export function build(ctx: ViewCtx): StationView {
   const pub = ctx.pub as FishingPublic;
   const hand = new FishingHand(pub);
@@ -128,13 +180,13 @@ export function build(ctx: ViewCtx): StationView {
   // The jetty's last planks under the player, and the water ahead.
   const planks = new Mesh(new BoxGeometry(1.3, 0.12, 1.8), surface('wood', 41));
   planks.position.set(0, 0.06, 0.6);
-  const water = new Mesh(new PlaneGeometry(9, 9), basic(0x1f3a4d));
+  const water = new Mesh(new PlaneGeometry(9, 9), waterPaint(false));
   water.rotation.x = -Math.PI / 2;
   water.position.set(0, WATER_Y, -0.3 - 4.5);
   // The shoal: the stretch of water where a float gets a bite, a lighter band with ripples.
   const z0 = out(pub.shoal);
   const z1 = out(pub.shoal + pub.shoalFrac);
-  const shoal = new Mesh(new PlaneGeometry(5, z0 - z1), basic(0x3f6f82, 0.85));
+  const shoal = new Mesh(new PlaneGeometry(5, z0 - z1), waterPaint(true));
   shoal.rotation.x = -Math.PI / 2;
   shoal.position.set(0, WATER_Y + 0.005, (z0 + z1) / 2);
   const ripples: Mesh[] = [];
