@@ -3,7 +3,14 @@
 // nothing is paid or sent.
 import { Group, Quaternion, Vector3, type Object3D, type PerspectiveCamera, type Scene } from 'three';
 import balanceJson from '@wdi/content/data/balance.json';
-import { STATION_KINDS, generateStation, mulberry32, type StationKind } from '@wdi/shared/rules';
+import {
+  STATION_KINDS,
+  generateStation,
+  isServedKind,
+  mulberry32,
+  stationOutcome,
+  type StationKind,
+} from '@wdi/shared/rules';
 import type { Collider } from '../physics/collider';
 import { Actions, type Action } from './actions';
 import { IDLE, again, begin, end, judge, leave, payWords, type Flow } from './flow';
@@ -161,6 +168,7 @@ export class Stations {
       pub: this.board.public,
       level: this.flow.level,
       still: this.still,
+      ...(isServedKind(p.kind) && { outcome: (m) => stationOutcome(p.kind, this.board!.solution, m) }),
     });
     this.hold = 0;
     this.card.hidden = true;
