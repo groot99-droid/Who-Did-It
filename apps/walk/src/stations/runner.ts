@@ -1,21 +1,22 @@
-// The station games in the walk (DECISIONS A623): the prompt near a station, the camera's glide to the view's pose,
-// the HUD strip, the touch pad, the judging and the result card. The board is dealt and judged by `@wdi/shared` only;
-// nothing is paid or sent.
+// The station games and chores in the walk (DECISIONS A623, A624): the prompt near a place, the pocket a chore's tool
+// rides in, the camera's glide to the view's pose, the HUD strip, the touch pad, the judging and the result card. The
+// board is dealt and judged by `@wdi/shared` only; nothing is paid or sent.
 import { Group, Quaternion, Vector3, type Object3D, type PerspectiveCamera, type Scene } from 'three';
-import balanceJson from '@wdi/content/data/balance.json';
-import { STATION_KINDS, generateStation, mulberry32, type StationKind } from '@wdi/shared/rules';
+import { mulberry32 } from '@wdi/shared/rules';
 import type { Collider } from '../physics/collider';
 import { Actions, type Action } from './actions';
-import { IDLE, again, begin, end, judge, leave, payWords, type Flow } from './flow';
-import { loadScene, placeStations, stationOfKind, standIn, type Placed } from './place';
+import { IDLE, again, begin, end, leave, type Flow } from './flow';
+import { TASKS, boardGame, boardOfTask, choreGame, itemName, takeOf } from './games';
+import { TAKE_STAND, loadScene, placeStations, stationOfKind, standIn, type Placed } from './place';
 import { VIEWS, type StationView, type ViewModule } from './registry';
 import './stations.css';
 
-const BASES = (balanceJson as unknown as { minigames: Record<string, unknown> }).minigames;
 const NEAR_M = 2;
 const GLIDE_S = 0.45;
 /** A finished board is held this long before the card, so the last dart is seen to land. */
 const END_HOLD_S = 1.2;
+/** The longest step a game is advanced by in one frame: a hitch slows a game down rather than skipping past it. */
+const MAX_STEP_S = 0.1;
 const PAD: readonly (readonly [Action, string])[] = [
   ['left', '◀'],
   ['up', '▲'],
@@ -49,7 +50,9 @@ export class Stations {
   private view: StationView | null = null;
   private board: { public: unknown; solution: unknown } | null = null;
   private group: Group | null = null;
-  private mods = new Map<StationKind, ViewModule>();
+  private mods = new Map<string, ViewModule>();
+  /** The practice pocket (DECISIONS A624): one carried tool, kept across areas, lost on reload. */
+  private pocket: string | null = null;
   private pressed = new Set<Action>();
   private glide = 0;
   private hold = 0;
@@ -62,6 +65,9 @@ export class Stations {
   private readonly line = el('div', 'st-line');
   private readonly pad = el('div', 'st-pad');
   private readonly card = el('div', 'st-card');
+  private readonly carry = el('div', 'st-carry');
+  private readonly note = el('div', 'st-note');
+  private noteS = 0;
   private readonly still =
     typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -75,6 +81,7 @@ export class Stations {
   ) {
     this.prompt.type = 'button';
     this.prompt.hidden = this.strip.hidden = this.pad.hidden = this.card.hidden = true;
+    this.carry.hidden = this.note.hidden = true;
     this.prompt.addEventListener('click', () => (this.wantEnter = true));
     this.strip.append(this.goal, this.line, this.keys);
     for (const [a, label] of PAD) {
@@ -86,14 +93,58 @@ export class Stations {
         b.addEventListener(ev, () => this.actions.set(a, 'touch', false));
       this.pad.append(b);
     }
-    root.append(this.prompt, this.strip, this.pad, this.card);
+    root.append(this.prompt, this.strip, this.pad, this.card, this.carry, this.note);
   }
 
   get busy(): boolean {
     return this.flow.phase !== 'idle';
   }
 
-  /** Places the stations of a newly opened file, and starts the `?station=` game at its spawn. */
+  private async load(views: Iterable<string>): Promise<void> {
+    for (const v of views) if (VIEWS[v] && !this.mods.has(v)) this.mods.set(v, await VIEWS[v]!());
+  }
+
+  /** The view's stand, or null when the view is not loaded. */
+  private stand = (view: string): number | null => this.mods.get(view)?.stand ?? null;
+
+  /**
+   * The dev hooks: `?station=<kind>`, `?board=<row id>` (a station or chore board, played at once) and
+   * `?chore=<task id>` (its source and its target side by side). Null when none is asked.
+   */
+  private hooked(spawn: { position: Vector3; yaw: number }): Placed[] | null {
+    const at = (stand: number, side = 0) => {
+      const s = standIn(spawn, stand);
+      const r = new Vector3(Math.cos(spawn.yaw), 0, -Math.sin(spawn.yaw)).multiplyScalar(side);
+      return { at: s.at.add(r), yaw: s.yaw, propId: 'standin', source: 'spawn' as const };
+    };
+    const kind = this.params.get('station');
+    if (kind) {
+      const t = stationOfKind(kind);
+      const stand = t?.game && this.stand(t.game.view);
+      return t && stand != null ? [{ ...t, ...at(stand) }] : null;
+    }
+    const board = this.params.get('board');
+    if (board) {
+      const game = boardGame(board);
+      const stand = game && this.stand(game.view);
+      return game && stand != null ? [{ game, take: null, label: game.label, ...at(stand) }] : null;
+    }
+    const chore = this.params.get('chore');
+    const task = chore ? TASKS[chore] : undefined;
+    const b = task && boardOfTask(task.id);
+    if (task && b) {
+      const game = choreGame(task, b);
+      const take = takeOf(task);
+      const stand = this.stand(game.view);
+      if (stand == null) return null;
+      const out: Placed[] = [{ game, take: null, label: task.name, ...at(stand, 1.6) }];
+      if (take) out.push({ game: null, take, label: take.label, ...at(TAKE_STAND, -1.6) });
+      return out;
+    }
+    return null;
+  }
+
+  /** Places the stations and chores of a newly opened file, and starts a dev hook's game at its spawn. */
   async open(
     world: OpenWorld,
     spawn: { position: Vector3; yaw: number } | null,
@@ -101,21 +152,29 @@ export class Stations {
     frame: 'village' | 'room' | null,
   ): Promise<void> {
     this.close();
-    const asked = this.params.get('station') as StationKind | null;
-    const kinds = asked ? [asked] : STATION_KINDS.filter((k) => VIEWS[k]);
-    for (const k of kinds) if (VIEWS[k] && !this.mods.has(k)) this.mods.set(k, await VIEWS[k]!());
-    const stand = (k: StationKind) => this.mods.get(k)?.stand ?? null;
+    await this.load(Object.keys(VIEWS));
+    const hooked = spawn && this.hooked(spawn);
+    const asked = ['station', 'board', 'chore'].find((k) => this.params.has(k));
     if (asked) {
-      const st = stationOfKind(asked);
-      if (!st || !spawn || stand(asked) === null)
-        return console.warn(`?station=${asked}: no such kind with a view`);
-      this.placed = [{ ...st, propId: 'standin', ...standIn(spawn, stand(asked)!), source: 'spawn' }];
-      const level = Number(this.params.get('level')) || st.row.difficulty;
-      this.enter(this.placed[0]!, level, Number(this.params.get('seed')) || 7);
+      if (!hooked)
+        return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
+      this.placed = hooked;
+      const first = hooked[0]!;
+      if (asked !== 'chore' && first.game) {
+        const level = Number(this.params.get('level')) || first.game.difficulty;
+        this.enter(first, level, Number(this.params.get('seed')) || 7);
+      }
       return;
     }
     const scene = sceneId ? await loadScene(sceneId) : null;
-    this.placed = placeStations({ root: world.root, collider: world.collider, scene, frame, spawn, stand });
+    this.placed = placeStations({
+      root: world.root,
+      collider: world.collider,
+      scene,
+      frame,
+      spawn,
+      stand: this.stand,
+    });
   }
 
   /** Leaves any game and forgets the open file's stations. */
@@ -125,15 +184,15 @@ export class Stations {
   }
 
   private standAt(p: Placed): Vector3 {
-    const s = this.mods.get(p.kind)?.stand ?? 0;
+    const s = p.game ? (this.stand(p.game.view) ?? 0) : TAKE_STAND;
     return p.at.clone().add(new Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)).multiplyScalar(s));
   }
 
   private enter(p: Placed, level: number, seed: number): void {
-    const mod = this.mods.get(p.kind);
-    if (!mod) return;
+    const mod = p.game && this.mods.get(p.game.view);
+    if (!mod || !p.game) return;
     this.at = p;
-    this.flow = begin(p.row, level, seed);
+    this.flow = begin(p.game, level, seed);
     this.from = {
       pos: this.camera.position.clone(),
       quat: this.camera.quaternion.clone(),
@@ -148,7 +207,7 @@ export class Stations {
     const p = this.at!;
     this.view?.destroy();
     if (this.group) this.scene.remove(this.group);
-    this.board = generateStation(p.kind, this.flow.level, mulberry32(this.flow.seed), BASES[p.kind] as never);
+    this.board = p.game!.deal(this.flow.level, mulberry32(this.flow.seed));
     this.group = new Group();
     this.group.position.copy(p.at);
     this.group.rotation.y = p.yaw;
@@ -156,6 +215,7 @@ export class Stations {
     this.view = mod.build({
       group: this.group,
       pub: this.board.public,
+      dress: p.game!.id,
       level: this.flow.level,
       still: this.still,
     });
@@ -178,25 +238,51 @@ export class Stations {
 
   private showCard(): void {
     const f = this.flow;
+    const game = this.at!.game!;
     const hud = this.view!.hud();
-    const wager = BASES[this.at!.kind] as { payoutWin?: number };
+    const used = f.won && game.needs && this.pocket === game.needs.item;
+    if (used) this.pocket = null;
     this.card.replaceChildren(
       el('h2', '', f.won ? 'Won' : 'Lost'),
       el('p', '', hud.goal),
-      el(
-        'p',
-        'st-pay',
-        `Practice: nothing is paid here. ${payWords(f.row!, wager.payoutWin ? { payoutWin: wager.payoutWin } : undefined)}`,
-      ),
+      ...(used ? [el('p', '', `${itemName(game.needs!.item)} used.`)] : []),
+      el('p', 'st-pay', `Practice: nothing is paid here. ${game.pay()}`),
       el('p', 'st-keys', 'A: play again · B or Esc: leave'),
     );
     this.card.dataset.won = String(f.won);
     this.card.hidden = false;
   }
 
+  /** A short line over the prompt, for a few seconds. */
+  private say(text: string): void {
+    this.note.textContent = text;
+    this.note.hidden = false;
+    this.noteS = 3;
+  }
+
+  /** E at a place: take a chore's tool, or open its game (a chore's only with its tool in the pocket). */
+  private use(here: Placed): void {
+    const alt = here.alt;
+    const p: Placed =
+      alt && this.pocket && alt.game?.needs?.item === this.pocket ? { ...here, ...alt } : here;
+    if (p.take) {
+      if (this.pocket === p.take.item) return this.say(`You already carry ${itemName(p.take.item)}.`);
+      if (this.pocket) this.say(`You put down ${itemName(this.pocket)} and take ${itemName(p.take.item)}.`);
+      else this.say(`You take ${itemName(p.take.item)}.`);
+      this.pocket = p.take.item;
+      return;
+    }
+    const g = p.game!;
+    if (g.needs && this.pocket !== g.needs.item) return this.say(g.needs.fail);
+    this.enter(p, g.difficulty, (Math.random() * 2 ** 32) >>> 0);
+  }
+
   /** One frame. Call after the walk has set the camera; while busy it takes the camera over. */
   frame(dt: number, use: boolean, foot: Vector3 | null): void {
     const events = this.actions.drain();
+    if ((this.noteS -= dt) <= 0) this.note.hidden = true;
+    this.carry.hidden = this.pocket === null || this.busy;
+    if (this.pocket) this.carry.textContent = `Carrying: ${itemName(this.pocket)}`;
     if (!this.busy) {
       let near: Placed | null = null;
       let best = NEAR_M;
@@ -206,9 +292,9 @@ export class Stations {
         if (d <= best && Math.abs(s.y - foot!.y) < 1.5) [near, best] = [p, d];
       }
       this.prompt.hidden = near === null;
-      if (near) this.prompt.textContent = this.touch() ? near.label : `E · ${near.label}`;
-      if (near && (use || this.wantEnter))
-        this.enter(near, near.row.difficulty, (Math.random() * 2 ** 32) >>> 0);
+      const label = near?.alt?.game?.needs?.item === this.pocket && near?.alt ? near.alt.label : near?.label;
+      if (near) this.prompt.textContent = this.touch() ? label! : `E · ${label}`;
+      if (near && (use || this.wantEnter)) this.use(near);
       this.wantEnter = false;
       return;
     }
@@ -223,14 +309,14 @@ export class Stations {
       } else if (this.flow.phase === 'result') {
         if (a === 'a' && down) {
           this.flow = again(this.flow);
-          this.deal(this.mods.get(this.at!.kind)!);
+          this.deal(this.mods.get(this.at!.game!.view)!);
         }
       } else this.view!.input(a, down);
     }
     const view = this.view!;
-    view.update(dt);
+    view.update(Math.min(dt, MAX_STEP_S));
     if (this.flow.phase === 'play' && view.over() && (this.hold += dt) >= END_HOLD_S) {
-      this.flow = end(this.flow, judge(this.at!.kind, this.board!.solution, view.record()));
+      this.flow = end(this.flow, this.at!.game!.judge(this.board!.solution, view.record()));
       this.showCard();
     }
     const hud = view.hud();
@@ -265,14 +351,15 @@ export class Stations {
     const f = this.flow;
     return {
       phase: f.phase,
-      id: f.row?.id ?? null,
-      kind: this.at?.kind ?? null,
+      id: f.game?.id ?? null,
+      kind: this.at?.game?.view ?? null,
+      pocket: this.pocket,
       level: f.level,
       seed: f.seed,
       won: f.won,
       source: this.at?.source ?? null,
       placed: this.placed.map((p) => ({
-        id: p.row.id,
+        id: p.game?.id ?? `take:${p.take?.item}`,
         prop: p.propId,
         source: p.source,
         at: p.at.toArray(),
