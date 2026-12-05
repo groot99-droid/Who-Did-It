@@ -62,4 +62,6 @@ export const VIEWS: Record<string, () => Promise<ViewModule>> = {
   tap: () => import('./v_tap'),
   crates: () => import('./v_crates'),
   stoke: () => import('./v_stoke'),
+  lockpick: () => import('./v_lockpick'),
+  search: () => import('./v_search'),
 };
