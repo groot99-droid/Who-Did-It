@@ -3,17 +3,10 @@
 // above the band, the vessel empties; let go below it and the level stays. The record is the hold of each pour that
 // landed (`holdsS`), as the 2.5D widget's. The row that opened it dresses it: a lantern's oil, a bowl's water, wax into
 // the votive at the rack, water into the jail's scrub pail.
-import {
-  CylinderGeometry,
-  DoubleSide,
-  Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  type Group,
-  type Material,
-} from 'three';
+import { CylinderGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Group, type Material } from 'three';
 import type { PourPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { ink, nearest } from './look';
 import { box } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -148,32 +141,20 @@ export function build(ctx: ViewCtx): StationView {
   const g: Group = ctx.group;
   const glass = new Mesh(
     new CylinderGeometry(R, R * 0.9, H, 24, 1, true),
-    new MeshStandardMaterial({ color: d.vessel, transparent: true, opacity: 0.35, side: DoubleSide }),
+    Object.assign(ink(nearest(d.vessel), 0.35), { side: DoubleSide }),
   );
   glass.position.set(0, d.y + H / 2, 0);
-  const base = new Mesh(
-    new CylinderGeometry(R * 1.1, R * 1.1, 0.03, 24),
-    new MeshStandardMaterial({ color: d.vessel }),
-  );
+  const base = new Mesh(new CylinderGeometry(R * 1.1, R * 1.1, 0.03, 24), ink(nearest(d.vessel)));
   base.position.set(0, d.y - 0.015, 0);
-  const post = new Mesh(
-    new CylinderGeometry(0.03, 0.04, d.y, 8),
-    new MeshStandardMaterial({ color: 0x3a2f26 }),
-  );
+  const post = new Mesh(new CylinderGeometry(0.03, 0.04, d.y, 8), ink(nearest(0x3a2f26)));
   post.position.set(0, d.y / 2, 0);
-  const fill = new Mesh(
-    new CylinderGeometry(R * 0.92, R * 0.86, 1, 24),
-    new MeshStandardMaterial({ color: d.liquid }),
-  );
+  const fill = new Mesh(new CylinderGeometry(R * 0.92, R * 0.86, 1, 24), ink(nearest(d.liquid)));
   const bandMesh = new Mesh(
     new CylinderGeometry(R * 1.04, R * 1.04, 1, 24, 1, true),
     new MeshBasicMaterial({ color: 0x5fb36a, transparent: true, opacity: 0.55, side: DoubleSide }),
   );
   // The can that pours: it tips while A is held, and a stream runs from its spout.
-  const can = new Mesh(
-    new CylinderGeometry(0.05, 0.06, 0.16, 12),
-    new MeshStandardMaterial({ color: 0x6d5132 }),
-  );
+  const can = new Mesh(new CylinderGeometry(0.05, 0.06, 0.16, 12), ink(nearest(0x6d5132)));
   const stream = new Mesh(
     new CylinderGeometry(0.008, 0.008, 1, 6),
     new MeshBasicMaterial({ color: d.liquid }),

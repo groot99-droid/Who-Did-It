@@ -3,10 +3,10 @@
 // `holdS` seconds running; leaving the band starts the count again, as the 2.5D widget's `StokeModel`. The record is
 // every feed's time (`taps`). The row dresses it: oak into the brick oven, charcoal into the forge with a blade on the
 // anvil, billets into the Collier's kiln.
-import { CylinderGeometry, Mesh, MeshStandardMaterial, type Group, type MeshBasicMaterial } from 'three';
+import { CylinderGeometry, Mesh, type Group, type MeshBasicMaterial } from 'three';
 import type { StokePublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
-import { surface } from './look';
+import { ink, nearest, surface } from './look';
 import { box, dispose, gauge } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -39,10 +39,7 @@ function anvil(g: Group) {
 
 /** The Collier's kiln: a round brick drum with a chimney, smoke thickening with the heat. */
 function drum(g: Group) {
-  const body = new Mesh(
-    new CylinderGeometry(0.5, 0.55, 0.9, 20),
-    new MeshStandardMaterial({ color: 0x7a5440 }),
-  );
+  const body = new Mesh(new CylinderGeometry(0.5, 0.55, 0.9, 20), ink(nearest(0x7a5440)));
   body.position.set(0, 0.45, -0.95);
   const chimney = box(0.14, 0.5, 0.14, 0x5a3e30);
   chimney.position.set(0.15, 1.1, -1.05);
