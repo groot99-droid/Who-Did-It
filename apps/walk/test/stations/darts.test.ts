@@ -11,7 +11,7 @@ const STEP = 0.02;
 function deal(level: number, seed: number) {
   const board = generateStation('darts', level, mulberry32(seed), balance.minigames.darts as never);
   const pub = board.public as DartsPublic;
-  return { board, pub, view: build({ group: new Group(), pub, level, still: true }) };
+  return { board, pub, view: build({ group: new Group(), pub, level, still: true, dress: 'tavernDarts' }) };
 }
 
 /** Plays as `solve` does, but only through the view's actions and what its HUD shows: A held to steady while the
