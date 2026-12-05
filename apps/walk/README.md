@@ -186,6 +186,14 @@ A prop with a station and a chore's target (the dartboard and the letter) plays 
 a station or chore board at once, with no tool asked. `window.__walk.station` adds `pocket`. `e2e/practice-chores.spec.ts`
 walks a chore through.
 
+**Gathering** (GDD 3.36, _proposed_). Every gather verb of `interactions.json` (chop, fell, grub, cut, break, pry, saw,
+sharpen) and every hand node of `resources.json` is played as a skill game instead of the 2.5D hold: chop, break and
+forage so far (pry, saw, sharpen and dig follow). Each is a pure rule in `src/practice/rules/<game>.ts` (`generate`,
+`check`, a fixed-step machine the view runs and `check` replays from the record of presses), a view
+`src/practice/v_<game>.ts`, and its numbers in `balance.json` `walkPractice`. A prop of a gather verb's target class, or
+a scene's resource node, gets its game through `thingOfProp` (`src/practice/games.ts`); no tool is asked.
+`?gather=<interaction or resource id>` plays one at once beside the spawn; `e2e/practice-gathering.spec.ts` plays each.
+
 ## The lantern
 
 In the caves the walker carries a lantern (`src/lantern.ts`, numbers in `LANTERN` in `src/config.ts`): a warm

@@ -759,5 +759,40 @@
     "seeTiles": 1,
     "npc": { "setChancePer10s": 0.2, "buyChance": 0.3, "ropeChance": 0.7 },
     "gddRef": "3.5"
+  },
+  "walkPractice": {
+    "tickS": 0.02,
+    "maxS": 300,
+    "minActions": 2,
+    "chop": {
+      "cutsPerS": 1,
+      "riseS": 1,
+      "riseFasterPerLevelS": 0.06,
+      "band": 0.24,
+      "bandNarrowPerLevel": 0.025,
+      "tierWiden": 0.25,
+      "sticksAt": 3
+    },
+    "break": {
+      "hitsPerS": 0.5,
+      "handHitsMult": 2,
+      "swingS": 0.3,
+      "radius": 0.3,
+      "radiusNarrowPerLevel": 0.03,
+      "handRadiusMult": 0.75,
+      "wanderPerS": 0.15,
+      "wanderPerLevel": 0.04,
+      "aimPerS": 1.6,
+      "missesAt": 5
+    },
+    "forage": {
+      "patchMin": 6,
+      "patchMax": 9,
+      "lookAlikes": 1,
+      "lookAlikesPerLevel": 0.75,
+      "tell": 0.5,
+      "tellNarrowPerLevel": 0.08
+    },
+    "gddRef": "3.36"
   }
 }

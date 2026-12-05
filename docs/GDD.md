@@ -2098,3 +2098,20 @@ the lock pick (3.29) are dealt and judged in the walk by the same rules and numb
 kept from area to area and lost on a reload; its target refuses without it, in the task's own words, and takes it when
 the board is won. A night-only chore is played at any hour. Shutter the windows (a co-op task) is not in the walk, which
 has one player.
+
+**Gathering, _proposed_ (A624).** In the walk a gather is a skill game, not the timed hold of 3.14 and the logic table;
+the 2.5D game keeps its hold, and the result card says what that hold gives. Practice asks for no tool, no log on the
+carriage and no worn tool to mend: a row's tool only picks the variant (an axe's tier, a pickaxe or bare hands, the head
+saw or a hand saw), and its hold sets how many clean actions are asked (more for a boulder than for a stump). Seven
+games, one per kind of work, each judged by replaying its record of presses and releases through the same fixed-step
+rule the view runs (chop, break and forage are built; pry, saw, sharpen and dig follow in the next change); their
+numbers are `balance.json` `walkPractice` and are for the balance lab.
+
+- **Chop** (the axe's verbs, a timber node): a notch glows on one side of the trunk; pick the side, raise the swing and
+  let go in the top band. A wrong side, an early release or a swing held to the top is a glancing blow; too many stick
+  the axe. A better axe widens the band.
+- **Break** (the pickaxe's verbs, a stone node; bare hands on rubble): steer a ring onto a crack that wanders on the
+  face and swing; the blow lands where the ring is when it comes down. Bare hands ask twice the hits in a smaller ring;
+  too many misses tire the arms.
+- **Forage** (herbs, mushrooms, berries, pine resin): a patch with look-alikes whose tell fades with the level; pick the
+  node's yield of true plants. A look-alike spoils one already gathered; too few true plants left lose the patch.

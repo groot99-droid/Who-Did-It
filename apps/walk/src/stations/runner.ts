@@ -8,6 +8,7 @@ import { Actions, type Action } from './actions';
 import { IDLE, again, begin, end, leave, type Flow } from './flow';
 import { TASKS, boardGame, boardOfTask, choreGame, itemName, takeOf } from './games';
 import { TAKE_STAND, loadScene, placeStations, stationOfKind, standIn, type Placed } from './place';
+import { gatherGame, gatherSpec } from '../practice/games';
 import { VIEWS, type StationView, type ViewModule } from './registry';
 import './stations.css';
 
@@ -109,7 +110,8 @@ export class Stations {
 
   /**
    * The dev hooks: `?station=<kind>`, `?board=<row id>` (a station or chore board, played at once) and
-   * `?chore=<task id>` (its source and its target side by side). Null when none is asked.
+   * `?chore=<task id>` (its source and its target side by side), `?gather=<interaction or resource id>` (a gathering
+   * game, played at once). Null when none is asked.
    */
   private hooked(spawn: { position: Vector3; yaw: number }): Placed[] | null {
     const at = (stand: number, side = 0) => {
@@ -126,6 +128,13 @@ export class Stations {
     const board = this.params.get('board');
     if (board) {
       const game = boardGame(board);
+      const stand = game && this.stand(game.view);
+      return game && stand != null ? [{ game, take: null, label: game.label, ...at(stand) }] : null;
+    }
+    const gather = this.params.get('gather');
+    const spec = gather ? gatherSpec(gather) : null;
+    if (gather) {
+      const game = spec && gatherGame(spec);
       const stand = game && this.stand(game.view);
       return game && stand != null ? [{ game, take: null, label: game.label, ...at(stand) }] : null;
     }
@@ -154,7 +163,7 @@ export class Stations {
     this.close();
     await this.load(Object.keys(VIEWS));
     const hooked = spawn && this.hooked(spawn);
-    const asked = ['station', 'board', 'chore'].find((k) => this.params.has(k));
+    const asked = ['station', 'board', 'gather', 'chore'].find((k) => this.params.has(k));
     if (asked) {
       if (!hooked)
         return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
