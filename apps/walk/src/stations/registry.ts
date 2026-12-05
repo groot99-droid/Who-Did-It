@@ -1,7 +1,7 @@
 // The station views of the walk (DECISIONS A623). Adding a kind is one `v_<kind>.ts` and one line in VIEWS; the
 // contract below is `apps/walk/README.md`, "Stations".
 import type { Group } from 'three';
-import type { StationKind } from '@wdi/shared/rules';
+import type { ServedStep, StationKind } from '@wdi/shared/rules';
 import type { Action } from './actions';
 
 /** Where the camera stands, in the station's frame: the game at the origin, the player toward +Z. */
@@ -20,6 +20,11 @@ export interface ViewCtx {
   level: number;
   /** Reduced motion: no glide, no shake; cues in colour and words. */
   still: boolean;
+  /**
+   * A served kind only (a wager, the well): the shared rule's reading of the moves so far (`stationOutcome` on the
+   * board's solution), the word the 2.5D server sends back. The view shows only what it reveals.
+   */
+  outcome?: (moves: readonly number[]) => ServedStep | null;
 }
 
 export interface ViewHud {
@@ -54,5 +59,9 @@ export interface ViewModule {
 }
 
 export const VIEWS: Partial<Record<StationKind, () => Promise<ViewModule>>> = {
+  dice: () => import('./v_dice'),
+  cards: () => import('./v_cards'),
   darts: () => import('./v_darts'),
+  well: () => import('./v_well'),
+  safe: () => import('./v_safe'),
 };
