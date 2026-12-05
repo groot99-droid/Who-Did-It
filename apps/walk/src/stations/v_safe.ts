@@ -8,6 +8,7 @@ import { BoxGeometry, CircleGeometry, CylinderGeometry, Group, Mesh, type MeshBa
 import { SAFE_MAX_LAPS, safeDist, safeFeel, type SafeAnswer, type SafePublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import type { StationView, ViewCtx } from './registry';
+import { PAL, RAMP, hideWorldProp, surface } from './look';
 import { drawn, flat, freeGroup } from './tavern_kit';
 
 export const stand = 0.62;
@@ -82,12 +83,12 @@ export class SafeHand {
 
 function dialFace(numbers: number): MeshBasicMaterial {
   return drawn(256, 256, (g) => {
-    g.fillStyle = '#26282d';
+    g.fillStyle = PAL.ink;
     g.beginPath();
     g.arc(128, 128, 127, 0, Math.PI * 2);
     g.fill();
-    g.strokeStyle = '#d8d2c0';
-    g.fillStyle = '#d8d2c0';
+    g.strokeStyle = RAMP.bone[2]!;
+    g.fillStyle = RAMP.bone[2]!;
     g.font = 'bold 18px sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -103,7 +104,7 @@ function dialFace(numbers: number): MeshBasicMaterial {
       g.stroke();
       if (long) g.fillText(String(m), 128 + Math.cos(a) * 88, 128 + Math.sin(a) * 88);
     }
-    g.fillStyle = '#3a3d44';
+    g.fillStyle = PAL.slate;
     g.beginPath();
     g.arc(128, 128, 58, 0, Math.PI * 2);
     g.fill();
@@ -121,27 +122,29 @@ export function build(ctx: ViewCtx): StationView {
   let jolt = 0;
   let news = '';
 
-  const body = new Mesh(new BoxGeometry(0.7, 0.9, 0.6), flat(0x3b4a45));
+  // A strongbox in the lodge's footlocker colours: dark boards, an iron door, brass fittings (look.ts).
+  const unhide = hideWorldProp(g, ['footlocker']);
+  const body = new Mesh(new BoxGeometry(0.7, 0.9, 0.6), surface('wood', 3, RAMP.wood[1]));
   body.position.set(0, 0.45, -0.3);
-  const door = new Mesh(new BoxGeometry(0.56, 0.74, 0.02), flat(0x45574f));
+  const door = new Mesh(new BoxGeometry(0.56, 0.74, 0.02), surface('iron', 4, RAMP.slate[0]));
   door.position.set(0, 0.46, 0.005);
   const dial = new Mesh(new CylinderGeometry(0.085, 0.09, 0.03, 48), [
-    flat(0x2a2c31),
+    flat(RAMP.brass[0]!),
     dialFace(pub.numbers),
-    flat(0x2a2c31),
+    flat(RAMP.brass[0]!),
   ]);
   dial.rotation.x = Math.PI / 2;
   const dialHolder = new Group();
   dialHolder.position.set(0, DIAL_Y, 0.03);
   dialHolder.add(dial);
-  const index = new Mesh(new CircleGeometry(0.008, 3), flat(0xf0c75e));
+  const index = new Mesh(new CircleGeometry(0.008, 3), flat(PAL.mustard));
   index.position.set(0, DIAL_Y + 0.1, 0.017);
   index.rotation.z = -Math.PI / 2;
-  const lever = new Mesh(new BoxGeometry(0.09, 0.012, 0.012), flat(0x8c9bb5));
-  const handle = new Mesh(new CylinderGeometry(0.012, 0.012, 0.14, 12), flat(0xb08a3e));
+  const lever = new Mesh(new BoxGeometry(0.09, 0.012, 0.012), flat(PAL.fog));
+  const handle = new Mesh(new CylinderGeometry(0.012, 0.012, 0.14, 12), flat(RAMP.brass[1]!));
   handle.position.set(0.19, DIAL_Y - 0.02, 0.04);
   const lamps = Array.from({ length: pub.wheels }, (_, i) => {
-    const l = new Mesh(new CircleGeometry(0.012, 16), flat(0x30343a));
+    const l = new Mesh(new CircleGeometry(0.012, 16), flat(PAL.slate));
     l.position.set((i - (pub.wheels - 1) / 2) * 0.04, DIAL_Y - 0.14, 0.017);
     g.add(l);
     return l;
@@ -183,9 +186,9 @@ export function build(ctx: ViewCtx): StationView {
       const feel = hand.feel;
       lever.position.set(0, DIAL_Y + 0.13 - feel * 0.012, 0.03);
       lever.rotation.z = ctx.still ? 0 : -feel * 0.12 + (jolt > 0 ? Math.sin(jolt * 60) * 0.05 : 0);
-      (lever.material as MeshBasicMaterial).color.set([0x8c9bb5, 0xf0c75e, 0x4fb3a6][feel]!);
+      (lever.material as MeshBasicMaterial).color.set([PAL.fog, PAL.mustard, PAL.teal][feel]!);
       lamps.forEach((l, i) =>
-        (l.material as MeshBasicMaterial).color.set(i < hand.set || hand.opened ? 0x4fb3a6 : 0x30343a),
+        (l.material as MeshBasicMaterial).color.set(i < hand.set || hand.opened ? PAL.teal : PAL.slate),
       );
       door.position.x = hand.opened ? 0.02 : 0;
       door.rotation.y = hand.opened ? -0.25 : 0;
@@ -214,6 +217,9 @@ export function build(ctx: ViewCtx): StationView {
         },
       };
     },
-    destroy: () => freeGroup(g),
+    destroy() {
+      unhide();
+      freeGroup(g);
+    },
   };
 }

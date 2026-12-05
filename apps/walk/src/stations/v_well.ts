@@ -16,6 +16,7 @@ import {
 } from 'three';
 import type { WellBand, WellPublic, WellReveal } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
+import { PAL, RAMP, surface } from './look';
 import { drawn, ease, flat, freeGroup } from './tavern_kit';
 
 export const stand = 0.85;
@@ -34,11 +35,11 @@ export const BAND_WORDS: Record<WellBand, string> = {
   loitering: 'Loitering',
 };
 const BAND_INK: Record<WellBand, string> = {
-  luck: '#4fb3a6',
-  coinBack: '#d9a63a',
-  rareItem: '#e8e2c8',
-  nothing: '#8c9bb5',
-  loitering: '#b0457a',
+  luck: PAL.teal,
+  coinBack: PAL.mustard,
+  rareItem: RAMP.bone[3]!,
+  nothing: PAL.fog,
+  loitering: PAL.magenta,
 };
 
 /** Each band's arc on the meter, 0 the left end and 1 the right, as wide as its chance. */
@@ -54,7 +55,7 @@ export function arcs(pub: WellPublic): { band: WellBand; from: number; to: numbe
 
 function meterFace(pub: WellPublic): MeshBasicMaterial {
   return drawn(512, 280, (g) => {
-    g.fillStyle = '#2a2622';
+    g.fillStyle = RAMP.wood[1]!;
     g.beginPath();
     g.roundRect(0, 0, 512, 280, 18);
     g.fill();
@@ -65,7 +66,7 @@ function meterFace(pub: WellPublic): MeshBasicMaterial {
       g.arc(256, 250, 220, Math.PI * (1 + a.from), Math.PI * (1 + a.to));
       g.closePath();
       g.fill();
-      g.strokeStyle = '#2a2622';
+      g.strokeStyle = RAMP.wood[1]!;
       g.lineWidth = 4;
       g.stroke();
       // Each band's name along its radius, so a narrow band keeps its word inside it.
@@ -74,14 +75,14 @@ function meterFace(pub: WellPublic): MeshBasicMaterial {
       g.save();
       g.translate(256 + Math.cos(mid) * 148, 250 + Math.sin(mid) * 148);
       g.rotate(flip ? mid + Math.PI : mid);
-      g.fillStyle = '#1b1a1f';
+      g.fillStyle = PAL.ink;
       g.font = 'bold 24px sans-serif';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillText(BAND_WORDS[a.band], 0, 0);
       g.restore();
     }
-    g.fillStyle = '#2a2622';
+    g.fillStyle = RAMP.wood[1]!;
     g.beginPath();
     g.arc(256, 250, 70, Math.PI, 0);
     g.fill();
@@ -93,20 +94,24 @@ export function build(ctx: ViewCtx): StationView {
   const read = ctx.outcome ?? (() => null);
   const g = ctx.group;
   const bands = arcs(pub);
-  const stone = flat(0x77736b);
+  // The square's wishing well: frosted fieldstone, a snowy rim, dark water (look.ts).
+  const stone = surface('stone', 11);
 
   const wall = new Mesh(new CylinderGeometry(0.42, 0.45, RIM, 28, 1, true), stone);
   wall.position.y = RIM / 2;
-  const inner = new Mesh(new CylinderGeometry(0.36, 0.36, RIM, 28, 1, true), flat(0x2b2925));
+  const inner = new Mesh(
+    new CylinderGeometry(0.36, 0.36, RIM, 28, 1, true),
+    surface('stone', 12, RAMP.stone[0]),
+  );
   inner.position.y = RIM / 2;
   (inner.material as MeshBasicMaterial).side = BackSide;
-  const rim = new Mesh(new TorusGeometry(0.39, 0.045, 8, 32), flat(0x8f8a80));
+  const rim = new Mesh(new TorusGeometry(0.39, 0.045, 8, 32), surface('stone', 13, RAMP.bone[1]));
   rim.rotation.x = Math.PI / 2;
   rim.position.y = RIM;
-  const water = new Mesh(new CircleGeometry(0.36, 32), flat(0x1c2c3a));
+  const water = new Mesh(new CircleGeometry(0.36, 32), flat(RAMP.moon[0]!));
   water.rotation.x = -Math.PI / 2;
   water.position.y = 0.15;
-  const ripple = new Mesh(new TorusGeometry(0.03, 0.004, 6, 24), flat(0x8fb3c8));
+  const ripple = new Mesh(new TorusGeometry(0.03, 0.004, 6, 24), flat(RAMP.moon[4]!));
   ripple.rotation.x = Math.PI / 2;
   ripple.position.y = 0.152;
   ripple.visible = false;
@@ -115,14 +120,14 @@ export function build(ctx: ViewCtx): StationView {
   meter.position.set(0, RIM + 0.22, -0.34);
   meter.rotation.x = -0.25;
   // The needle turns on the meter's own face, about the centre of its arc.
-  const needle = new Mesh(new BoxGeometry(0.008, MW * 0.4, 0.004), flat(0xfffaf0));
+  const needle = new Mesh(new BoxGeometry(0.008, MW * 0.4, 0.004), flat(RAMP.bone[3]!));
   needle.geometry.translate(0, MW * 0.2, 0);
-  const hub = new Mesh(new CircleGeometry(0.018, 20), flat(0x1b1a1f));
+  const hub = new Mesh(new CircleGeometry(0.018, 20), flat(PAL.ink));
   const pivot = new Group();
   pivot.position.set(0, -MW * 0.547 * 0.5 + MW * 0.547 * (30 / 280), 0.004);
   pivot.add(needle, hub);
   meter.add(pivot);
-  const coin = new Mesh(new CylinderGeometry(0.014, 0.014, 0.003, 16), flat(0xd9a63a));
+  const coin = new Mesh(new CylinderGeometry(0.014, 0.014, 0.003, 16), flat(RAMP.brass[2]!));
   coin.rotation.x = Math.PI / 2;
   g.add(wall, inner, rim, water, ripple, meter, coin);
 
