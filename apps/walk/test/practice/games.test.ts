@@ -30,11 +30,13 @@ describe('gathering games', () => {
   });
 
   it('the card says what the 2.5D hold gives, and that no tool is asked here', () => {
-    expect(gatherGame(gatherSpec('breakBoulder')!).pay()).toBe(
+    expect(gatherGame(gatherSpec('breakBoulder')!).pay(true, null, null)).toBe(
       'In the 2.5D game this is a 6 s hold that gives 2 to 3 Stone and a 25% chance of 1 Tin Ore. Here no tool is asked.',
     );
-    expect(gatherGame(gatherSpec('timber')!).pay()).toContain('a 3 s hold (1.5 s with the right tool)');
-    expect(gatherGame(gatherSpec('herb')!).pay()).toContain('a 2 s hold that gives 2 Herbs');
+    expect(gatherGame(gatherSpec('timber')!).pay(true, null, null)).toContain(
+      'a 3 s hold (1.5 s with the right tool)',
+    );
+    expect(gatherGame(gatherSpec('herb')!).pay(true, null, null)).toContain('a 2 s hold that gives 2 Herbs');
   });
 
   it('props by their class and resource nodes find their game; a station keeps its prop', () => {

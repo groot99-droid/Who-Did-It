@@ -58,6 +58,12 @@ export interface ViewModule {
 export const VIEWS: Record<string, () => Promise<ViewModule>> = {
   darts: () => import('./v_darts'),
   pour: () => import('./v_pour'),
+  slide: () => import('./v_slide'),
+  tap: () => import('./v_tap'),
+  crates: () => import('./v_crates'),
+  stoke: () => import('./v_stoke'),
+  lockpick: () => import('./v_lockpick'),
+  search: () => import('./v_search'),
   // The gathering games of the practice (A624, GDD 3.36).
   chop: () => import('../practice/v_chop'),
   break: () => import('../practice/v_break'),

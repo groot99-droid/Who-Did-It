@@ -181,10 +181,57 @@ lockpick) has one view, `v_<kind>.ts`, which dresses itself by `ctx.dress`, the 
 stands at its target props (`tasks.json`), and its tool at its source prop: E there puts the tool in the practice
 pocket (shown at the top right, kept from area to area), and the target opens its board only while the pocket holds it.
 A prop with a station and a chore's target (the dartboard and the letter) plays the chore when its tool is carried.
+A prop that is a source and a target (the pump: the bucket, and the board that wants the wrench) or the source of two
+tools (the woodpile: planks and timber) leads with the take, and `pick` (`place.ts`) chooses: the board when its tool is
+carried, else a tool not yet carried, so a second E at the woodpile swaps the one carried.
+
+The board views, each ported from its 2.5D widget's model and dressed by a `DRESS` table per row (`PLAIN` otherwise):
+
+- `v_pour.ts`: hold A to pour, let go in the band (lanternPour, doughPour; the offering and the pail).
+- `v_slide.ts`: up and down choose a slot, A slides the piece in; only the glowing slot keeps it (pumpSlide washers,
+  proofSlide bannetons). Record `slots`.
+- `v_tap.ts`: A taps as the marker crosses the band, the steps in a row (letterTap, pinned on the dartboard). Record
+  `taps`.
+- `v_crates.ts`: A loads each piece onto the shelf, then stops the needle in the band (fenceCrates planks, flourCrates
+  sacks, coldCrates crates). Record `placed`, `stop`.
+- `v_stoke.ts`: A feeds the fire; hold the heat in the band (ovenStoke; temper at the forge with its anvil,
+  fireKiln at the Collier's kiln). Record `taps`.
+- `v_lockpick.ts`: the 2.5D lock pick's model, ported: left and right choose a pin, up and down lift it, A held puts
+  tension on the pick and letting go records an attempt; a pin in its band under light tension clicks. Dressed as a
+  door (`pickLock`) or a chest (`pickContainer`). Record `trace`, judged by `lockpickOutcome`.
+- `v_search.ts`: hold A while a ring fills over an open container; letting go early empties it. Record `heldS`.
+
+The six stations of GDD 3.35 that are board kinds play on these views, dressed at their props: arm wrestling (tap,
+the tavern table), the haggle (tap, the market stall), the offering (pour, wax at the votive rack), temper and fire the
+kiln (stoke), butcher the game (crates, the block). So do the jail's three games (GDD 3.27): `jailGym` (tap, the
+barbell), `jailYard` (crates, the sparring post) and `jailScrub` (pour, the pail), at their levels in `balance.json`
+`jail`; in practice nobody is jailed and the card says what the cell's board would do. A one-round board with a time
+(arm wrestling, the haggle, the yard) is lost when its time runs out; the strip counts it down, in seconds of play.
+
+A prop's thing is found as the 2.5D table finds it (`classesOfProp` in `place.ts`, a copy of `@wdi/content`'s, with
+each mode's `only`): a locked door (`lockedDoor`) offers the pick; a locked chest, footlocker or cabinet the pick; a safe
+is cracked; an open container (the census's `container`, no other class) is searched, for the hold of
+`interactions.json` `searchContainer`, and the card lists nothing taken. A chore's source in a container keeps the
+chore. The pick's card says what a Lockpicks would do in 2.5D: the lock left open with a Scratches clue and the
+trespass fine's chance, the chest's draw, or a snapped pick spent.
+
+Each HUD's `data` carries the figures the tests drive it by (`test/stations/boards.test.ts`).
 
 `?chore=<taskId>` sets the task's source to the left of the spawn and its target to the right; `?board=<row id>` plays
-a station or chore board at once, with no tool asked. `window.__walk.station` adds `pocket`. `e2e/practice-chores.spec.ts`
-walks a chore through.
+a station or chore board at once, with no tool asked (also `jailGym`, `jailYard`, `jailScrub`, `lockpick` for the
+door's pick, `pickContainer` and `searchContainer`); `?prop=<prop id>` puts what any scene's prop offers to the right
+of the spawn, to walk up to (`?prop=mu.study_door`). `?craft=<recipeId>&level=N&seed=S` plays a station recipe's board
+at once (GDD 3.36, crafting). `window.__walk.station` adds `pocket`, and `choosing` while the chooser is open.
+`e2e/practice-chores.spec.ts` walks a chore through; `e2e/practice-stations.spec.ts` plays every new row, the jail, the
+pick and the search, and picks a locked door walked up to.
+
+**Crafting.** `src/practice/craft.ts` holds the one table from a recipe's station class to its board and dress
+(`CRAFT_BOARDS`, the `craft*` rows of the views' `DRESS` tables) and the level rule; `craftGame(recipe)` is a `Game`.
+A prop of a station class carries its recipes as `Thing.crafts`; `choices` (`place.ts`) lists what E offers there, in
+order: what `pick` chooses (the station's game, the pick or the search, or the chore: its tool to take, or its board
+with the tool in the pocket), then each recipe, only those with a loaded view; more than one opens a chooser (up and
+down, A, B). A station whose own game has no view yet (the oven's peel) stands for its recipes.
+`e2e/practice-crafting.spec.ts` plays one recipe per station class.
 
 **Gathering** (GDD 3.36, _proposed_). Every gather verb of `interactions.json` (chop, fell, grub, cut, break, pry, saw,
 sharpen) and every hand node of `resources.json` is played as a skill game instead of the 2.5D hold: chop, break and
