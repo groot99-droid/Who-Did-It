@@ -71,7 +71,10 @@ export function payWords(row: StationRow, wager?: { payoutWin: number }): string
   const parts: string[] = [];
   if (typeof r.scrip === 'number') parts.push(`${r.scrip} Scrip`);
   if (typeof r.faith === 'number') parts.push(`${r.faith} Faith`);
-  for (const d of (r.drops as { item: string }[] | undefined) ?? []) parts.push(`a ${words(d.item)}`);
+  for (const d of (r.drops as { item: string }[] | undefined) ?? []) {
+    const w = words(d.item);
+    parts.push(w.endsWith('s') ? w : `a ${w}`);
+  }
   if (typeof r.loot === 'string') parts.push(`a draw from the ${words(r.loot)} loot`);
   if (parts.length > 0) return `In the 2.5D game a win gives ${parts.join(' and ')}.`;
   if (wager) return `In the 2.5D game a win pays ${wager.payoutWin} times the stake.`;

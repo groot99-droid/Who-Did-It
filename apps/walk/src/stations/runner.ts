@@ -65,6 +65,7 @@ export class Stations {
   private readonly prompt = el('button', 'st-prompt');
   private readonly strip = el('div', 'st-strip');
   private readonly goal = el('div', 'st-goal');
+  private readonly keys = el('div', 'st-keys', 'Esc or B leaves');
   private readonly line = el('div', 'st-line');
   private readonly pad = el('div', 'st-pad');
   private readonly card = el('div', 'st-card');
@@ -82,11 +83,7 @@ export class Stations {
     this.prompt.type = 'button';
     this.prompt.hidden = this.strip.hidden = this.pad.hidden = this.card.hidden = true;
     this.prompt.addEventListener('click', () => (this.wantEnter = true));
-    this.strip.append(
-      this.goal,
-      this.line,
-      el('div', 'st-keys', 'Arrows aim · A (Space) · X fine · Esc or B leaves'),
-    );
+    this.strip.append(this.goal, this.line, this.keys);
     for (const [a, label] of PAD) {
       const b = el('button', `st-${a}`, label);
       b.type = 'button';
@@ -247,6 +244,7 @@ export class Stations {
     const hud = view.hud();
     this.goal.textContent = hud.goal;
     this.line.textContent = hud.line;
+    this.keys.textContent = hud.keys ? `${hud.keys} · Esc or B leaves` : 'Esc or B leaves';
     this.strip.hidden = false;
     this.pad.hidden = !this.touch();
     // The camera glides to the view's pose.

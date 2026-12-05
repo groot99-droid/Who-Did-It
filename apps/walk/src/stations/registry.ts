@@ -30,6 +30,8 @@ export interface ViewCtx {
 export interface ViewHud {
   /** The goal, one plain line. */
   goal: string;
+  /** This kind's controls, one short line (the runner adds "Esc or B leaves"). */
+  keys?: string;
   /** What to do next, or how the board stands. */
   line: string;
   /** Figures for tests and `?debug` (`window.__walk.station.data`). */

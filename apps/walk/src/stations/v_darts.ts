@@ -220,6 +220,7 @@ export function build(ctx: ViewCtx): StationView {
       return {
         goal: `Score ${pub.targetScore} or more with ${pub.throws} darts · ${s.total} so far, ${left} left${last ? ` · last +${last.score}` : ''}`,
         line,
+        keys: 'Arrows aim · A (Space) · X fine',
         data: {
           total: s.total,
           left,
