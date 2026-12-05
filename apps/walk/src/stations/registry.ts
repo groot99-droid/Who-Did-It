@@ -53,4 +53,8 @@ export interface ViewModule {
 
 export const VIEWS: Partial<Record<StationKind, () => Promise<ViewModule>>> = {
   darts: () => import('./v_darts'),
+  knead: () => import('./v_knead'),
+  rake: () => import('./v_rake'),
+  peel: () => import('./v_peel'),
+  measure: () => import('./v_measure'),
 };
