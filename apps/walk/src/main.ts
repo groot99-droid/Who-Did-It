@@ -549,7 +549,17 @@ renderer.setAnimationLoop(() => {
         : '',
     ]);
   }
-  renderer.render(scene, camera);
+  // An open station game is drawn over the room (its own pass, depth cleared), so the room round its prop cannot hide it.
+  const over = stations.overlay;
+  if (over) {
+    over.visible = false;
+    renderer.render(scene, camera);
+    over.visible = true;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(over, camera);
+    renderer.autoClear = true;
+  } else renderer.render(scene, camera);
 });
 
 /** Read-only state for the Playwright spec, only with ?debug. */
