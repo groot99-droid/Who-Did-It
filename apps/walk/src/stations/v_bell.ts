@@ -20,6 +20,8 @@ import {
 } from 'three';
 import { MAX_LIST, bellJudge, type BellPublic, type BellVerdict } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
+import { nearest, surface } from './look';
+import { wear } from './models';
 
 export const stand = 1.5;
 /** The bell's pivot above the floor, and the widest it swings from the plumb line, in radians. */
@@ -98,7 +100,9 @@ export class BellHand {
   }
 }
 
-const basic = (color: number): MeshBasicMaterial => new MeshBasicMaterial({ toneMapped: false, color });
+// Colours snap to the game palette (look.ts, A625); the frame is the chapel's dark oak.
+const basic = (color: number): MeshBasicMaterial =>
+  new MeshBasicMaterial({ toneMapped: false, color: nearest(color) });
 const WORDS: Record<BellVerdict, string> = {
   perfect: 'Perfect',
   good: 'Good',
@@ -113,11 +117,11 @@ export function build(ctx: ViewCtx): StationView {
   const g: Group = ctx.group;
 
   // The frame: two posts and the beam the bell hangs from.
-  const postL = new Mesh(new BoxGeometry(0.18, PIVOT_Y + 0.3, 0.18), basic(0x4a3524));
+  const postL = new Mesh(new BoxGeometry(0.18, PIVOT_Y + 0.3, 0.18), surface('wood', 31));
   postL.position.set(-1.3, (PIVOT_Y + 0.3) / 2, 0);
-  const postR = new Mesh(new BoxGeometry(0.18, PIVOT_Y + 0.3, 0.18), basic(0x4a3524));
+  const postR = new Mesh(new BoxGeometry(0.18, PIVOT_Y + 0.3, 0.18), surface('wood', 31));
   postR.position.set(1.3, (PIVOT_Y + 0.3) / 2, 0);
-  const beam = new Mesh(new BoxGeometry(2.8, 0.2, 0.22), basic(0x4a3524));
+  const beam = new Mesh(new BoxGeometry(2.8, 0.2, 0.22), surface('wood', 33));
   beam.position.set(0, PIVOT_Y + 0.2, 0);
   // The bell on its headstock, turning about the beam.
   const pivot = new Pivot();
@@ -146,6 +150,8 @@ export function build(ctx: ViewCtx): StationView {
     return m;
   });
   g.add(postL, postR, beam, pivot, rope, ...ends);
+  // The 3D bell swings with the drawn one and takes its ring glow (models.ts, once loaded).
+  void wear(bell, 'church_bell', { fit: 'height', scale: 1.45 });
 
   let ropeT = ROPE_S;
   let call: { word: string; t: number } | null = null;
@@ -183,11 +189,11 @@ export function build(ctx: ViewCtx): StationView {
       const side = hand.next % 2 === 0 ? 0 : 1;
       ends.forEach((m, i) =>
         (m.material as MeshBasicMaterial).color.set(
-          !live || i !== side ? 0x55555c : hand.onSwing ? 0x4fb3a6 : 0xf0c75e,
+          nearest(!live || i !== side ? 0x55555c : hand.onSwing ? 0x4fb3a6 : 0xf0c75e),
         ),
       );
       (bell.material as MeshBasicMaterial).color.set(
-        call && call.t < 0.25 && !ctx.still ? 0xe0b25a : 0xa8782f,
+        nearest(call && call.t < 0.25 && !ctx.still ? 0xe0b25a : 0xa8782f),
       );
     },
     record: () => ({ pulls: [...hand.pulls] }),

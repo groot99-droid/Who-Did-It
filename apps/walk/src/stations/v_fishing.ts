@@ -18,6 +18,8 @@ import {
   SphereGeometry,
   type Group,
   type Material,
+  CanvasTexture,
+  RepeatWrapping,
 } from 'three';
 import {
   MAX_LIST,
@@ -30,6 +32,8 @@ import {
   type FishingState,
 } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
+import { RAMP, nearest, surface } from './look';
+import { place, wear } from './models';
 
 export const stand = 0.6;
 /** Where a cast of power 0 and of power 1 lands, metres out along -Z from the jetty's end. */
@@ -117,7 +121,57 @@ export class FishingHand {
 }
 
 const basic = (color: number, opacity = 1): MeshBasicMaterial =>
-  new MeshBasicMaterial({ toneMapped: false, color, transparent: opacity < 1, opacity });
+  new MeshBasicMaterial({ toneMapped: false, color: nearest(color), transparent: opacity < 1, opacity });
+
+/** Night water painted once (the palette's moon ramp, wave streaks; look.ts, A625): the open sea, or the shoal with
+ * its edges fading out so it reads as a lighter stretch, not a board (a plain colour where there is no canvas). */
+function waterPaint(shoal: boolean): MeshBasicMaterial {
+  if (typeof document === 'undefined') return basic(shoal ? 0x3f6f82 : 0x1f3a4d, shoal ? 0.85 : 1);
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const x = c.getContext('2d')!;
+  x.fillStyle = shoal ? RAMP.moon[2]! : RAMP.moon[0]!;
+  x.fillRect(0, 0, 256, 256);
+  let k = shoal ? 7 : 3;
+  const rnd = () => (k = (k * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  x.strokeStyle = shoal ? RAMP.moon[4]! : RAMP.moon[1]!;
+  for (let i = 0; i < 70; i++) {
+    const y = rnd() * 256;
+    const x0 = rnd() * 256;
+    x.globalAlpha = 0.15 + rnd() * 0.35;
+    x.lineWidth = 1 + rnd() * 1.5;
+    x.beginPath();
+    x.moveTo(x0, y);
+    x.quadraticCurveTo(x0 + 12, y - 2, x0 + 20 + rnd() * 30, y);
+    x.stroke();
+  }
+  x.globalAlpha = 1;
+  if (shoal) {
+    // Fade the band's edges to nothing.
+    x.globalCompositeOperation = 'destination-in';
+    const v = x.createLinearGradient(0, 0, 0, 256);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(0.2, 'rgba(0,0,0,0.85)');
+    v.addColorStop(0.8, 'rgba(0,0,0,0.85)');
+    v.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = v;
+    x.fillRect(0, 0, 256, 256);
+    const h = x.createLinearGradient(0, 0, 256, 0);
+    h.addColorStop(0, 'rgba(0,0,0,0)');
+    h.addColorStop(0.15, 'rgba(0,0,0,1)');
+    h.addColorStop(0.85, 'rgba(0,0,0,1)');
+    h.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = h;
+    x.fillRect(0, 0, 256, 256);
+  }
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = 'srgb';
+  if (!shoal) {
+    tex.wrapS = tex.wrapT = RepeatWrapping;
+    tex.repeat.set(3, 3);
+  }
+  return new MeshBasicMaterial({ map: tex, toneMapped: false, transparent: shoal, depthWrite: !shoal });
+}
 
 export function build(ctx: ViewCtx): StationView {
   const pub = ctx.pub as FishingPublic;
@@ -125,15 +179,15 @@ export function build(ctx: ViewCtx): StationView {
   const g: Group = ctx.group;
 
   // The jetty's last planks under the player, and the water ahead.
-  const planks = new Mesh(new BoxGeometry(1.3, 0.12, 1.8), basic(0x6b4a2e));
+  const planks = new Mesh(new BoxGeometry(1.3, 0.12, 1.8), surface('wood', 41));
   planks.position.set(0, 0.06, 0.6);
-  const water = new Mesh(new PlaneGeometry(9, 9), basic(0x1f3a4d));
+  const water = new Mesh(new PlaneGeometry(9, 9), waterPaint(false));
   water.rotation.x = -Math.PI / 2;
   water.position.set(0, WATER_Y, -0.3 - 4.5);
   // The shoal: the stretch of water where a float gets a bite, a lighter band with ripples.
   const z0 = out(pub.shoal);
   const z1 = out(pub.shoal + pub.shoalFrac);
-  const shoal = new Mesh(new PlaneGeometry(5, z0 - z1), basic(0x3f6f82, 0.85));
+  const shoal = new Mesh(new PlaneGeometry(5, z0 - z1), waterPaint(true));
   shoal.rotation.x = -Math.PI / 2;
   shoal.position.set(0, WATER_Y + 0.005, (z0 + z1) / 2);
   const ripples: Mesh[] = [];
@@ -154,7 +208,7 @@ export function build(ctx: ViewCtx): StationView {
   aim.visible = false;
   const lineGeo = new BufferGeometry();
   lineGeo.setAttribute('position', new Float32BufferAttribute([...TIP, ...TIP], 3));
-  const line = new Line(lineGeo, new LineBasicMaterial({ toneMapped: false, color: 0xe8e2d0 }));
+  const line = new Line(lineGeo, new LineBasicMaterial({ toneMapped: false, color: nearest(0xe8e2d0) }));
   line.visible = false;
   // The tension gauge: a dark slot, the band, the needle.
   const slot = new Mesh(new BoxGeometry(0.05, GAUGE.h, 0.01), basic(0x14161c));
@@ -167,6 +221,10 @@ export function build(ctx: ViewCtx): StationView {
   const gauge = [slot, band, snap, needle];
   for (const m of gauge) m.visible = false;
   g.add(planks, water, shoal, ...ripples, rod, float, aim, line, ...gauge);
+  // The 3D rod and float ride the drawn ones; a mackerel lies on the boards (models.ts, once loaded).
+  void wear(rod, 'fishing_rod', { turn: [Math.PI / 2, 0, 0] });
+  void wear(float, 'cork_float');
+  void place(g, 'mackerel', [-0.35, 0.12, 0.9], 0.3, 0.8);
 
   let clock = 0;
   const setLine = (x: number, y: number, z: number) => {
@@ -192,7 +250,7 @@ export function build(ctx: ViewCtx): StationView {
       if (aim.visible) {
         aim.position.set(0, WATER_Y + 0.012, out(hand.power));
         const over = Math.abs(hand.power - (pub.shoal + pub.shoalFrac / 2)) <= pub.shoalFrac / 2;
-        (aim.material as MeshBasicMaterial).color.set(over ? 0x4fb3a6 : 0xf0c75e);
+        (aim.material as MeshBasicMaterial).color.set(nearest(over ? 0x4fb3a6 : 0xf0c75e));
       }
       for (const [i, r] of ripples.entries())
         r.scale.setScalar(ctx.still ? 1 : 1 + 0.25 * Math.sin(clock * 1.7 + i * 2.1));
@@ -209,23 +267,25 @@ export function build(ctx: ViewCtx): StationView {
         float.position.set(jerk, WATER_Y + 0.03 + bob + tremble + under, z);
         // In reduced motion the float's colour carries the news: pale at a nibble, bright at the bite.
         (float.material as MeshBasicMaterial).color.set(
-          hand.biting ? 0xffe9a8 : hand.nibbling ? 0xf09a8a : hand.running ? 0xa3242d : 0xd8452f,
+          nearest(hand.biting ? 0xffe9a8 : hand.nibbling ? 0xf09a8a : hand.running ? 0xa3242d : 0xd8452f),
         );
         setLine(float.position.x, float.position.y, z);
         (line.material as LineBasicMaterial).color.set(
-          v.phase !== 'reel'
-            ? 0xe8e2d0
-            : hand.pull === 'band'
-              ? 0x4fb3a6
-              : hand.pull === 'tight'
-                ? 0xa3242d
-                : 0x8c9bb5,
+          nearest(
+            v.phase !== 'reel'
+              ? 0xe8e2d0
+              : hand.pull === 'band'
+                ? 0x4fb3a6
+                : hand.pull === 'tight'
+                  ? 0xa3242d
+                  : 0x8c9bb5,
+          ),
         );
       }
       for (const m of gauge) m.visible = v.phase === 'reel';
       needle.position.set(GAUGE.x, GAUGE.y + GAUGE.h * Math.min(1, v.tension), GAUGE.z);
       (needle.material as MeshBasicMaterial).color.set(
-        hand.pull === 'band' ? 0x4fb3a6 : hand.pull === 'tight' ? 0xa3242d : 0x8c9bb5,
+        nearest(hand.pull === 'band' ? 0x4fb3a6 : hand.pull === 'tight' ? 0xa3242d : 0x8c9bb5),
       );
       rod.rotation.x = -0.75 + (v.phase === 'swing' && !ctx.still ? -0.4 * hand.power : 0);
     },
