@@ -1243,13 +1243,21 @@ def make_materials(fr: Frame) -> dict:
     f = tuple(min(1.0, v / 0.85) for v in hex_lin(cfg["wood_colour"]))
     out["wood"] = RMat("M_wood", wood, f, rough=0.45, spec=0.35, albedo=tuple(v * 0.85 for v in f))
     if any((m_.get("flight") or {}).get("up") for m_ in fr.markers):
-        # a flight up's three tones (build_flight_up): worn treads lighter than the joinery, risers in the room's
-        # paint, the strings a darker stain (the review of 2026-12-05: the manor's flight, all in one wood, read as
+        # a flight up's three tones (build_flight_up): worn treads lighter than the joinery, risers in the joinery's
+        # wood, the strings a darker stain (the review of 2026-12-05: the manor's flight, all in one wood, read as
         # one solid stepped block; risers in a dark stain as well were tried and hardly showed in the night's
         # light). Made only in a room with a flight up, so no other room's GLB changes.
+        # The review of 2026-12-06: post_bake's ink floor is solved per material from its own darkest texels, so where
+        # a flight sits at the floor (the manor's does, all of it) a tone that is only a factor cancels out and the
+        # paint's near-flat plaster drew the risers one flat ink grey. The risers are now the joinery's wood (its
+        # grain shows at the floor) and the treads take the joinery's ink reference, so at the floor they still show
+        # STAIR_TREAD_K times the wood and each step reads; the strings keep their own (darker than the wood's
+        # reference would put their darkest texels under ink), so at the floor they draw as the joinery does.
         for key, k_ in (("tread", STAIR_TREAD_K), ("string", STAIR_STRING_K)):
             f_ = tuple(min(1.0, v * k_) for v in f)
             out[key] = RMat(f"M_stair_{key}", wood, f_, rough=0.45, spec=0.35, albedo=tuple(v * 0.85 for v in f_))
+        out["tread"].dark = dict(out["wood"].dark)
+        out["tread"].set_ref(out["wood"].ref_pct)
     linen = detail_image("T_linen", mib.mr.texture_path("linen", "diff", res="1k"), 512, gain=1.4, mean=0.86)
     lc = cfg["look"]["linen"]
     out["linen"] = RMat("M_linen", linen, tuple(v / 0.86 for v in hex_lin(lc)), rough=0.9, kind="cloth",
@@ -1558,8 +1566,9 @@ def build_flight_up(fr: Frame, mt: dict, e: dict, fl: dict) -> dict:
     wall's plaster with the ceiling's depth (CEIL_T) in wood at the hole's edges, a floor over the ceiling past the
     hole and a cap at `top`. One object, `Stairs_<id>`, of kind `stairs`; the collision is the loader's one box over
     the flight's run under the ceiling, floor to ceiling (collision()). Three tones (make_materials): the treads a
-    lighter worn wood, the risers the room's paint, the strings a darker stain, so each step reads; the shaft's wood
-    stays the joinery's."""
+    lighter worn wood, the risers the joinery's wood, the strings a darker stain, so each step reads; the shaft's wood
+    stays the joinery's. (The risers were the room's paint until the review of 2026-12-06: its plaster detail has
+    almost no contrast, so a riser at the ink floor, as the manor's whole flight is, drew one flat ink grey.)"""
     x0, y0, x1, y1 = fl["well"]
     d, base, near, far = fl["dir"], fl["base"], fl["near"], fl["far"]
     steps, H, zt = fl["steps"], fr.H, fl["top"]
@@ -1570,7 +1579,7 @@ def build_flight_up(fr: Frame, mt: dict, e: dict, fl: dict) -> dict:
     a0, a1 = (y0, y1) if along_x else (x0, x1)
     lo_side, hi_side = ("S", "N") if along_x else ("W", "E")
     wood, plaster = mt["wood"], mt["wall"]
-    tread, riser, string = mt.get("tread", wood), mt.get("paint", wood), mt.get("string", wood)
+    tread, riser, string = mt.get("tread", wood), wood, mt.get("string", wood)
 
     def W(u, c, z):                 # (u from the base, across, z) -> world
         return (base + sg * u, c, z) if along_x else (c, base + sg * u, z)
