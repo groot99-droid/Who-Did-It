@@ -28,6 +28,7 @@ import {
 } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { PAL, RAMP, disposeGroup, hideWorldProp, ink, platePlane, surface } from './look';
+import { wear } from './models';
 import type { StationView, ViewCtx } from './registry';
 
 /** The board's radius and its bull's height, in metres; the oche's distance. */
@@ -152,6 +153,7 @@ function dartMesh(): Mesh {
     f.rotation.y = turn;
     m.add(f);
   }
+  void wear(m, 'dart', { turn: [Math.PI / 2, 0, 0] }); // the 3D dart, once loaded (models.ts)
   return m;
 }
 
