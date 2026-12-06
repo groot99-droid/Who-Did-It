@@ -41,6 +41,7 @@ import { isVerbPhase, reject, sceneIndex, tileCentre } from './World';
 import { refusal, sendRefusal, type Refusal } from './refusal';
 import { clientOf } from './seatIds';
 import { containerTable, handleStationResult, rollLoot } from './stations/Stations';
+import { tooFast } from './anticheat';
 
 /**
  * Main-mode mini-games (round 6, M5b, GDD 3.16; docs/round6/m5b-data.md 2.3): a station task's `task` hold sends
@@ -164,10 +165,8 @@ function lockResult(
   }
   const trace =
     typeof answer === 'object' && answer !== null ? (answer as { trace?: unknown }).trace : undefined;
-  // No hand is faster than the clock: a trace cannot end later than the seconds the board has been open.
-  const last = Array.isArray(trace) ? (trace.at(-1) as { t?: unknown } | undefined)?.t : undefined;
-  if (typeof last === 'number' && last > (room.state.tick - open.startTick) / TICK_RATE)
-    return reject(room, sessionId, 'BAD_REQUEST');
+  // No hand is faster than the clock (A630): a trace cannot end later than the seconds the board has been open.
+  if (tooFast(room, open, answer)) return reject(room, sessionId, 'BAD_REQUEST');
   const outcome = lockpickOutcome(open.puzzle.public as LockpickPublic, trace);
   if (outcome === 'invalid' || outcome === 'incomplete') return reject(room, sessionId, 'BAD_REQUEST');
   openOf(room).delete(sessionId);
@@ -278,7 +277,7 @@ function jailResult(room: PartyRoom, sessionId: string, p: PlayerSim, open: Open
     openOf(room).delete(sessionId);
     return reject(room, sessionId, problem);
   }
-  const right = checkMinigame(open.puzzle, answer);
+  const right = !tooFast(room, open, answer) && checkMinigame(open.puzzle, answer);
   if (jail.game === 'yard') {
     openOf(room).delete(sessionId);
     const inTime = room.state.tick - open.startTick <= Math.round(balance.jail.yard.boardS * TICK_RATE);
@@ -471,7 +470,7 @@ export function handleMinigameResult(
     (answer as { assist?: unknown }).assist === true &&
     def !== undefined &&
     room.state.tick - open.startTick >= Math.round(def.assistS * TICK_RATE);
-  if (!assisted && !checkMinigame(open.puzzle, answer)) {
+  if (!assisted && (tooFast(room, open, answer) || !checkMinigame(open.puzzle, answer))) {
     reject(room, sessionId, 'BAD_REQUEST');
     return;
   }
