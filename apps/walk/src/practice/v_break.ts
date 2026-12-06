@@ -1,6 +1,7 @@
 // Break in the walk (GDD 3.36, _proposed_; the rule is `rules/break.ts`). A rock face with a wandering crack; the arrows
 // steer a ring, A swings the pick (or a fist on rubble), and the blow lands where the ring is when it comes down.
 import { Group, Mesh, RingGeometry } from 'three';
+import { wear } from '../stations/models';
 import type { StationView, ViewCtx } from '../stations/registry';
 import { ball, box, flat, lit, machineView } from './kit';
 import { BreakMachine, type BreakPublic } from './rules/break';
@@ -43,6 +44,9 @@ export function build(ctx: ViewCtx): StationView {
       box(0.34, 0.04, 0.03, lit(0x8d939a), [0, 0.55, 0]),
     );
   g.add(pick);
+  // The 3D rock and pick take the drawn ones' places; the cracks, ring and dot stay drawn (models.ts, once loaded).
+  void wear(rock, ctx.dress === 'breakOre' ? 'tin_ore_rock' : 'granite_boulder');
+  if (!p.bare) void wear(pick, 'pickaxe', { turn: [0, Math.PI / 2, 0], sit: 'base' });
   let seen = 0;
   let shake = 0;
 
