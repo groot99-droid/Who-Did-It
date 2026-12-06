@@ -3,17 +3,11 @@
 // above the band, the vessel empties; let go below it and the level stays. The record is the hold of each pour that
 // landed (`holdsS`), as the 2.5D widget's. The row that opened it dresses it: a lantern's oil, a bowl's water, wax into
 // the votive at the rack, water into the jail's scrub pail.
-import {
-  CylinderGeometry,
-  DoubleSide,
-  Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  type Group,
-  type Material,
-} from 'three';
+import { CylinderGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Group, type Material } from 'three';
 import type { PourPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { ink, nearest } from './look';
+import { place as setModel, wear } from './models';
 import { box } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -44,6 +38,7 @@ function votives(g: Group) {
       const flame = box(0.02, 0.035, 0.02, 0xffb457, true);
       flame.position.set(candle.position.x, candle.position.y + 0.06, candle.position.z);
       g.add(candle, flame);
+      void wear(candle, 'votive_candle', { fit: 'height' }); // the 3D votive (models.ts)
       flames.push(flame);
     }
   }
@@ -63,6 +58,7 @@ function scrubFloor(g: Group) {
   const bristles = box(0.2, 0.02, 0.07, 0xd9c79a);
   bristles.position.set(-0.3, 0.012, 0.1);
   g.add(stones, wet, brush, bristles);
+  void wear(brush, 'scrub_brush', { also: [bristles], sit: 'base' }); // the 3D brush (models.ts)
   return {
     lit(k: number) {
       wet.scale.set(0.2 + 0.9 * k, 1, 0.15 + 0.6 * k);
@@ -157,38 +153,38 @@ export function build(ctx: ViewCtx): StationView {
   const g: Group = ctx.group;
   const glass = new Mesh(
     new CylinderGeometry(R, R * 0.9, H, 24, 1, true),
-    new MeshStandardMaterial({ color: d.vessel, transparent: true, opacity: 0.35, side: DoubleSide }),
+    Object.assign(ink(nearest(d.vessel), 0.35), { side: DoubleSide }),
   );
   glass.position.set(0, d.y + H / 2, 0);
-  const base = new Mesh(
-    new CylinderGeometry(R * 1.1, R * 1.1, 0.03, 24),
-    new MeshStandardMaterial({ color: d.vessel }),
-  );
+  const base = new Mesh(new CylinderGeometry(R * 1.1, R * 1.1, 0.03, 24), ink(nearest(d.vessel)));
   base.position.set(0, d.y - 0.015, 0);
-  const post = new Mesh(
-    new CylinderGeometry(0.03, 0.04, d.y, 8),
-    new MeshStandardMaterial({ color: 0x3a2f26 }),
-  );
+  const post = new Mesh(new CylinderGeometry(0.03, 0.04, d.y, 8), ink(nearest(0x3a2f26)));
   post.position.set(0, d.y / 2, 0);
-  const fill = new Mesh(
-    new CylinderGeometry(R * 0.92, R * 0.86, 1, 24),
-    new MeshStandardMaterial({ color: d.liquid }),
-  );
+  const fill = new Mesh(new CylinderGeometry(R * 0.92, R * 0.86, 1, 24), ink(nearest(d.liquid)));
   const bandMesh = new Mesh(
     new CylinderGeometry(R * 1.04, R * 1.04, 1, 24, 1, true),
     new MeshBasicMaterial({ color: 0x5fb36a, transparent: true, opacity: 0.55, side: DoubleSide }),
   );
   // The can that pours: it tips while A is held, and a stream runs from its spout.
-  const can = new Mesh(
-    new CylinderGeometry(0.05, 0.06, 0.16, 12),
-    new MeshStandardMaterial({ color: 0x6d5132 }),
-  );
+  const can = new Mesh(new CylinderGeometry(0.05, 0.06, 0.16, 12), ink(nearest(0x6d5132)));
   const stream = new Mesh(
     new CylinderGeometry(0.008, 0.008, 1, 6),
     new MeshBasicMaterial({ color: d.liquid }),
   );
   g.add(glass, base, post, fill, bandMesh, can, stream);
   const props = d.props?.(g);
+  // The 3D pourer rides the drawn can; the vessel stays drawn, its level to be read. The place's own things stand by
+  // (models.ts, once loaded).
+  void wear(can, ctx.dress === 'lanternPour' ? 'oil_can' : 'water_jug', { fit: 'height', scale: 1.1 });
+  const by = (
+    {
+      lanternPour: ['storm_lantern', 0.35],
+      doughPour: ['mixing_bowl', 0.36],
+      craftBasin: ['stone_basin', 0.6],
+      craftDoughMixer: ['dough_tub', 0.7],
+    } as Record<string, [string, number]>
+  )[ctx.dress ?? ''];
+  if (by) void setModel(g, by[0], [0.5, 0, 0.05], by[1], -0.3);
   let tilt = 0;
 
   const place = () => {
