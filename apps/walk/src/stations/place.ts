@@ -249,6 +249,12 @@ export function aroundProp(
   return null;
 }
 
+/** Views that look out over open ground ahead of the player (the fishing line's water): set facing away from their prop's
+ * wall, the player at the prop. */
+const OPEN_VIEWS = new Set(['fishing']);
+const viewOf = (t: object): string =>
+  (t as { game?: { view?: string } | null }).game?.view ?? (t as { kind?: string }).kind ?? '';
+
 /** Every station of an open file, by the rule at the top. */
 export function placeStations(p: PlaceInput): Placed[] {
   const out: Placed[] = [];
@@ -288,13 +294,17 @@ export function placeStations(p: PlaceInput): Placed[] {
     // A prop on a wall tile: the game comes out of the wall to its face.
     let k = 0;
     while (k < 1.5 && blocked(p.collider, c.x + away.x * k, refY + 0.3, c.z + away.z * k, 0.1)) k += 0.25;
-    const gx = c.x + away.x * k;
-    const gz = c.z + away.z * k;
-    const px = gx + away.x * stand;
-    const pz = gz + away.z * stand;
+    // A prop on a wall tile: the game comes at least to the wall's inner face, not behind it.
+    if (p.scene.grid[prop.y]?.[prop.x] === '#') k = Math.max(k, 0.3 * s);
+    // A view that looks out over open ground (the fishing line's water): the player at the prop, the game ahead.
+    const f = OPEN_VIEWS.has(viewOf(st)) ? -1 : 1;
+    const gx = c.x + away.x * (k + (f < 0 ? 0.3 + stand : 0));
+    const gz = c.z + away.z * (k + (f < 0 ? 0.3 + stand : 0));
+    const px = gx + f * away.x * stand;
+    const pz = gz + f * away.z * stand;
     const ground = p.collider.groundBelow(px, refY + 2, pz, 5);
     if (ground === null) continue; // no floor here: another section's prop
-    const yaw = yawFacing(away.x, away.z);
+    const yaw = yawFacing(f * away.x, f * away.z);
     const round = blocked(p.collider, px, ground, pz) ? aroundProp(p.collider, c, refY, stand, away) : null;
     if (!blocked(p.collider, px, ground, pz)) {
       out.push({ ...st, propId: prop.id, at: new Vector3(gx, ground, gz), yaw, source: 'tile' });
