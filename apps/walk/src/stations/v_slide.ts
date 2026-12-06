@@ -6,6 +6,7 @@ import { CylinderGeometry, Mesh, MeshBasicMaterial, TorusGeometry, type Group } 
 import type { SlidePublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { ink, nearest } from './look';
+import { place as setModel, wear } from './models';
 import { box, dispose } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -95,6 +96,12 @@ export function build(ctx: ViewCtx): StationView {
   const held = piece();
   if (d.ring) held.rotation.x = Math.PI / 2;
   g.add(held);
+  // The 3D washers or bannetons ride the drawn pieces; the pump or the proofer stands behind (models.ts).
+  const model = ctx.dress === 'pumpSlide' ? 'leather_washer' : ctx.dress === 'proofSlide' ? 'banneton' : null;
+  if (model)
+    for (const p of [...filled, held]) void wear(p, model, d.ring ? { turn: [Math.PI / 2, 0, 0] } : {});
+  if (ctx.dress === 'pumpSlide') void setModel(g, 'hand_pump', [0.55, 0, -0.3], 1.2, -0.5);
+  if (ctx.dress === 'proofSlide') void setModel(g, 'proofing_cabinet', [0.75, 0, -0.45], 1.4, -0.4);
   let shove = 0;
   let presses = 0;
 
