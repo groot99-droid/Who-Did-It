@@ -682,8 +682,9 @@
       "note": "the bench by the east wall at its own tile (16,8), a task source: the Wrench (adjustable_wrench) lies on it by the candle of as.lt_bench. Keep the wrench legible."
     }
   ],
-  "views_note": "name: [eye x, y, z], [target x, y, z], the vertical field of view in degrees (EYE 1.6 and VFOV 70, the walk viewer's). spawn_door and spawn_stairs are the spawns' own views; north, east, south and west look at one wall each from the middle of the room.",
+  "views_note": "name: [eye x, y, z], [target x, y, z], the vertical field of view in degrees (EYE 1.6 and VFOV 70, the walk viewer's). spawn_door and spawn_stairs are the spawns' own views; north, east, south and west look at one wall each from the middle of the room. arrive_stairs is the stair foot's own arrival (the builder's spawn_arrive: the spawn stands at its eye facing due toward its target): the review of 2026-12-05 found the rules' place, (6.2, 3.65) facing west, framed tight between the flight's string and a bookcase (its fan of eye-height rays 3.0 m open on average, the nearest 0.46 m); (6.65, 2.35) facing west, 1.86 m from the stairs' portal, looks down the shop's length past the counter (5.6 m open, the nearest ray 0.84 m) and sees three of its lamps.",
   "views": {
+    "arrive_stairs": [[6.65, 2.35, 1.6], [-2.0, 2.35, 1.3], 70.0],
     "spawn_door": [[-4.5, -4.0, 1.6], [-3.0, 4.5, 1.3], 70.0],
     "spawn_stairs": [[6.5, 4.0, 1.6], [-2.0, 0.0, 1.1], 70.0],
     "north": [[-1.0, -3.0, 1.6], [-1.0, 4.5, 1.4], 70.0],
