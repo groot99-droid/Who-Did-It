@@ -53,6 +53,9 @@ export class Stations {
   private placed: Placed[] = [];
   private flow: Flow = IDLE;
   private at: Placed | null = null;
+  /** The open file's root, and the room's own models of the prop being played, hidden while its game is drawn. */
+  private root: Object3D | null = null;
+  private hidden: Object3D[] = [];
   private view: StationView | null = null;
   private board: { public: unknown; solution: unknown } | null = null;
   private group: Group | null = null;
@@ -108,6 +111,7 @@ export class Stations {
     frame: 'village' | 'room' | null,
   ): Promise<void> {
     this.close();
+    this.root = world.root;
     const asked = this.params.get('station') as StationKind | null;
     const kinds = asked ? [asked] : STATION_KINDS.filter((k) => VIEWS[k]);
     for (const k of kinds) if (VIEWS[k] && !this.mods.has(k)) this.mods.set(k, await VIEWS[k]!());
@@ -118,9 +122,14 @@ export class Stations {
         return console.warn(`?station=${asked}: no such kind with a view`);
       // Played where the open file keeps it (its prop, in its room), else one metre ahead of the spawn.
       const scene = sceneId ? await loadScene(sceneId) : null;
-      const home = placeStations({ root: world.root, collider: world.collider, scene, frame, spawn, stand }).find(
-        (q) => q.kind === asked,
-      );
+      const home = placeStations({
+        root: world.root,
+        collider: world.collider,
+        scene,
+        frame,
+        spawn,
+        stand,
+      }).find((q) => q.kind === asked);
       this.placed = [home ?? { ...st, propId: 'standin', ...standIn(spawn, stand(asked)!), source: 'spawn' }];
       const level = Number(this.params.get('level')) || st.row.difficulty;
       this.enter(this.placed[0]!, level, Number(this.params.get('seed')) || 7);
@@ -145,6 +154,7 @@ export class Stations {
     const mod = this.mods.get(p.kind);
     if (!mod) return;
     this.at = p;
+    this.hideProp(p.propId);
     this.flow = begin(p.row, level, seed);
     this.from = {
       pos: this.camera.position.clone(),
@@ -177,7 +187,19 @@ export class Stations {
     this.pressed.clear();
   }
 
+  /** The game is the prop up close: the room's model of it (its `wdi_id`) would stand inside the game. */
+  private hideProp(id: string): void {
+    this.root?.traverse((o) => {
+      if ((o.userData as { wdi_id?: unknown }).wdi_id === id && o.visible) {
+        o.visible = false;
+        this.hidden.push(o);
+      }
+    });
+  }
+
   private leave(): void {
+    for (const o of this.hidden) o.visible = true;
+    this.hidden = [];
     if (!this.busy) return;
     this.view?.destroy();
     if (this.group) this.scene.remove(this.group);
