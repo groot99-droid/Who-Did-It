@@ -17,8 +17,9 @@ try:
     import numpy as np
     import meshy_cave_build as cb
     import meshy_cave_core as core
+    import meshy_cave_lightmap as lmap
 except ImportError:  # no numpy here
-    np = cb = core = None
+    np = cb = core = lmap = None
 
 
 def gltf(v):
@@ -789,6 +790,368 @@ class RockColourTest(unittest.TestCase):
         self.assertGreater(m["wet_gain"], self.look["mist"]["default"]["wet_gain"])
         self.assertEqual(cb.mist_for("nowhere", self.look), {k: v for k, v in self.look["mist"]["default"].items()})
 
+    @staticmethod
+    def box(x0, y0, z0, x1, y1, z1):
+        """A closed box's 12 triangles (the walls of a room), numpy arrays."""
+        V = np.array([[x, y, z] for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)], float)
+        F = [[0, 1, 3], [0, 3, 2], [4, 6, 7], [4, 7, 5], [0, 4, 5], [0, 5, 1], [2, 3, 7], [2, 7, 6],
+             [0, 2, 6], [0, 6, 4], [1, 5, 7], [1, 7, 3]]
+        return V, np.array(F)
+
+    def test_ray_dist_meets_the_walls_of_a_box(self):
+        V, F = self.box(-1.0, -3.0, 0.0, 1.0, 9.0, 3.0)
+        D = np.array([cb.yaw_dir(0.0), cb.yaw_dir(90.0), cb.yaw_dir(180.0), [0.0, 0.0, -1.0]])
+        d = cb.ray_dist(V, F, [0.0, 0.0, 1.6], D, 20.0)
+        self.assertTrue(np.allclose(d, [9.0, 1.0, 3.0, 1.6]))
+        self.assertEqual(float(cb.ray_dist(V, F, [0.0, 0.0, 1.6], D[:1], 5.0)[0]), 5.0)
+        # the viewer's yaw: 0 looks north, + turns left, so west is 90
+        self.assertTrue(np.allclose(cb.yaw_dir(90.0)[:2], [-1.0, 0.0]))
+        self.assertAlmostEqual(cb.yaw_of(-1.0, 0.0), 90.0)
+
+    def test_a_spawn_facing_the_wall_turns_down_the_passage(self):
+        # a corridor 2 m wide running north, the spawn 0.8 m from its south end looking south (at the wall)
+        V, F = self.box(-1.0, -0.8, 0.0, 1.0, 20.0, 3.0)
+        yaws, dist = cb.eye_ring(V, F, [0.0, 0.0, 1.6])
+        y, clear, depth, kept = cb.best_yaw(yaws, dist, 180.0, 180.0, 180.0)
+        self.assertFalse(kept)
+        self.assertLessEqual(abs(cb.ang_diff(y, 0.0)), 4.0)
+        self.assertGreaterEqual(clear, cb.AIM_CLEAR)
+        # looking north already: kept
+        self.assertTrue(cb.best_yaw(yaws, dist, 0.0, 180.0, 0.0)[3])
+        # a seam arrival turns at most AIM_SEAM_TOL off its travel (the contract allows 15 degrees)
+        y2, clear2, _d, _k = cb.best_yaw(yaws, dist, 180.0, cb.AIM_SEAM_TOL, 180.0)
+        self.assertLessEqual(abs(cb.ang_diff(y2, 180.0)), cb.AIM_SEAM_TOL + 1e-9)
+        self.assertLess(cb.AIM_SEAM_TOL, 15.0)
+
+    def test_aim_spawns_keeps_seam_arrivals_in_the_contracts_cone_and_moves_a_spawn_off_the_wall(self):
+        V, F = self.box(-1.0, -0.8, 0.0, 1.0, 20.0, 3.0)
+        nodes = {"portals": [{"id": "seam_x_b_1", "at": [0.0, 1.0, 0.0], "extras": {"kind": "gate"}}],
+                 "seams": [{"arrival": "undermere_seam_x_b_1", "portal": "seam_x_b_1"}],
+                 "spawns": [{"id": "undermere_seam_x_b_1", "at": [0.0, -0.2, 0.0], "yaw_deg": 180.0,
+                             "extras": {"wdi_facing_deg": 180.0}},
+                            {"id": "undermere_here", "at": [0.85, 12.0, 0.0], "yaw_deg": -90.0,
+                             "extras": {"wdi_facing_deg": -90.0}},
+                            {"id": "undermere_slot", "at": [0.0, 6.0, 0.0], "yaw_deg": -90.0,
+                             "extras": {"wdi_facing_deg": -90.0, "wdi_mode": "sidle"}}]}
+        rows = {r["spawn"]: r for r in cb.aim_spawns(nodes, V, F)}
+        seam, here, slot = nodes["spawns"]
+        self.assertLessEqual(abs(cb.ang_diff(seam["yaw_deg"], 180.0)), cb.AIM_SEAM_TOL)
+        self.assertEqual(seam["at"], [0.0, -0.2, 0.0])
+        self.assertTrue(rows["undermere_seam_x_b_1"]["short"])
+        # still short whichever way its cone allows: it keeps the authored yaw
+        self.assertTrue(rows["undermere_seam_x_b_1"]["kept"])
+        self.assertEqual(seam["yaw_deg"], 180.0)
+        self.assertIn("moved_from", rows["undermere_here"])
+        self.assertLess(here["at"][0], 0.85)
+        self.assertAlmostEqual(here["at"][2], 0.0, places=3)
+        # it looked at the near wall (east: yaw -90, the wall at x = 1); now along the corridor (the longer way, south)
+        self.assertLessEqual(abs(cb.ang_diff(here["yaw_deg"], 180.0)), 30.0)
+        self.assertEqual(here["extras"]["wdi_facing_deg"], here["yaw_deg"])
+        # a sidling arrival is turned to its wall by the viewer: left as authored
+        self.assertEqual(slot["yaw_deg"], -90.0)
+        self.assertTrue(rows["undermere_slot"]["kept"])
+
+    def test_a_seam_arrivals_cone_is_centred_on_the_plane_normal(self):
+        # the travel comes from seam_travel (the plane), not from the return portal, which here stands off to one side
+        V, F = self.box(-1.0, -10.0, 0.0, 1.0, 20.0, 3.0)
+        nodes = {"portals": [{"id": "seam_x_b_1", "at": [0.6, 1.0, 0.0], "extras": {"kind": "gate"}}],
+                 "seams": [{"arrival": "undermere_seam_x_b_1", "portal": "seam_x_b_1"}],
+                 "spawns": [{"id": "undermere_seam_x_b_1", "at": [0.0, -0.2, 0.0], "yaw_deg": 150.0,
+                             "extras": {"wdi_facing_deg": 150.0}}]}
+        rows = cb.aim_spawns(nodes, V, F, travel={"undermere_seam_x_b_1": 180.0})
+        self.assertEqual(rows[0]["travel"], 180.0)
+        self.assertLessEqual(abs(cb.ang_diff(nodes["spawns"][0]["yaw_deg"], 180.0)), cb.AIM_SEAM_TOL + 1e-9)
+        sec_d = {"seams": [{"id": "x", "side": "b", "plane": {"axis": "y", "at": 0.25, "toward": "+"},
+                            "portal": [0.0, 0.7, 0.0], "arrival": {"at": [0.0, -0.95, 0.0]}},
+                           {"id": "w", "side": "a", "plane": {"axis": "x", "at": 99.0, "toward": "-"},
+                            "portal": [99.45, 9.5, 0.0], "arrival": {"at": [100.65, 9.5, 0.0]}}]}
+        t = cb.seam_travel(sec_d)
+        self.assertAlmostEqual(abs(cb.ang_diff(t["undermere_seam_x_b_1"], 180.0)), 0.0)
+        self.assertAlmostEqual(t["undermere_seam_w_a_1"], -90.0)
+
+    def test_a_chamber_spawn_keeps_a_clear_view_and_turns_a_blocked_one_for_clearance(self):
+        # a room 8 m by 3 m (x by y) with the eye 1.5 m from its west wall
+        V, F = self.box(-1.5, -1.5, 0.0, 6.5, 1.5, 3.0)
+        yaws, dist = cb.eye_ring(V, F, [0.0, 0.0, 1.6])
+        # looking north it sees 1.5 m straight ahead: blocked, turned (for clearance: east, down the room)
+        y, cl, de, kept = cb.free_yaw(yaws, dist, 0.0)
+        self.assertFalse(kept)
+        self.assertGreater(cl, 1.5)
+        self.assertLessEqual(abs(cb.ang_diff(y, 0.0)), cb.AIM_FREE_CAP + 1e-9)
+        # looking east it already sees over 2 m clear: kept, though no deeper heading is wanted
+        self.assertTrue(cb.free_yaw(yaws, dist, -90.0)[3])
+        # a blocked view over AIM_BLIND turns at most AIM_FREE_CAP
+        V2, F2 = self.box(-1.2, -1.2, 0.0, 1.2, 30.0, 3.0)
+        yaws2, dist2 = cb.eye_ring(V2, F2, [0.0, 0.0, 1.6])
+        y2, _c2, _d2, k2 = cb.free_yaw(yaws2, dist2, 180.0)   # facing the south wall 1.2 m off
+        self.assertFalse(k2)
+        self.assertLessEqual(abs(cb.ang_diff(y2, 180.0)), cb.AIM_FREE_CAP + 1e-9)
+
+    def test_recheck_nodes_redoes_the_distances_and_the_region_on_moved_spawns(self):
+        sec_d = {"region": {"boxes": [[0.0, 0.0, 0.0, 4.0, 4.0, 3.0]]}}
+        nodes = {"spawns": [{"id": "undermere_a", "name": "Spawn_undermere_a", "at": [2.0, 2.0, 0.0]}],
+                 "portals": [{"id": "p", "name": "Portal_p", "at": [2.0, 3.5, 0.0]}],
+                 "extras": {}, "static_problems": ["kept"]}
+        cb.recheck_nodes(nodes, sec_d)
+        self.assertEqual(nodes["problems"], ["kept"])
+        nodes["spawns"][0]["at"] = [2.0, 2.8, 0.0]
+        cb.recheck_nodes(nodes, sec_d)
+        self.assertEqual(len(nodes["problems"]), 2)
+        nodes["spawns"][0]["at"] = [5.0, 2.0, 0.0]
+        cb.recheck_nodes(nodes, sec_d)
+        self.assertEqual(nodes["extras"]["wdi_walk_region"][2], 5.0)
+
+    def test_the_cascades_big_sheets_are_not_cards(self):
+        T = core.rock.TAG
+        fk = np.array([T["sheet"]] * (cb.CARD_PIECE_MAX + 1) + [T["sheet"]] * cb.CARD_PIECE_MAX + [T["boss"]])
+        fp = np.array([7] * (cb.CARD_PIECE_MAX + 1) + [9] * cb.CARD_PIECE_MAX + [11])
+        drop = cb.card_faces(fk, fp)
+        self.assertFalse(drop[:cb.CARD_PIECE_MAX + 1].any())
+        self.assertTrue(drop[cb.CARD_PIECE_MAX + 1:].all())
+        self.assertEqual(cb.showpiece_sheets(fk, fp), 1)
+        self.assertEqual(cb.CARD_PIECE_MAX, 128)
+
+    def test_wall_cards_are_the_open_sheets(self):
+        T = core.rock.TAG
+        fk = np.array([T["stalactite"], T["sheet"], T["crust"], T["boss"], T["shelf"], T["rock"]])
+        self.assertEqual(cb.card_faces(fk).tolist(), [False, True, True, True, True, False])
+
+    def test_the_cards_stay_in_the_file(self):
+        # dropping them after the bake left their shadow printed on the wall (the sweep of 2026-12-03)
+        self.assertFalse(hasattr(cb, "drop_cards"))
+
+    def test_nearest_index(self):
+        rng = np.random.default_rng(3)
+        Q = rng.uniform(-6.0, 6.0, (400, 3))
+        P = np.vstack([rng.uniform(-6.0, 6.0, (60, 3)), [[40.0, 0.0, 0.0]]])   # the last has nothing within r
+        want = np.array([int(np.argmin(((Q - p) ** 2).sum(1))) for p in P])
+        self.assertEqual(cb.nearest_index(P, Q, 0.5).tolist(), want.tolist())
+
+    def test_wall_key(self):
+        self.assertEqual(cb.wall_key("limestone_floor"), "limestone_wall")
+        self.assertEqual(cb.wall_key("moss_wall"), "moss_wall")
+        self.assertEqual(cb.wall_key("granite_floor_x_floor"), "granite_floor_x_wall")
+
+    def test_a_card_is_dressed_as_the_wall_behind_it(self):
+        # a wall in the plane x = 0 (two materials along z), a card 5 cm proud of it and a stalactite apart
+        ys, zs = np.meshgrid(np.linspace(0.0, 2.0, 9), np.linspace(0.0, 2.0, 9))
+        Vw = np.stack([np.zeros(81), ys.ravel(), zs.ravel()], 1)
+        tint = np.stack([np.full(81, 0.2), Vw[:, 1] / 10.0, np.full(81, 0.1)], 1)
+        near = {"V": Vw, "tint": tint, "wet": Vw[:, 2] / 4.0, "key": (Vw[:, 2] > 1.5).astype(np.int32),
+                "keys": ["sandstone_floor", "slate_wall"]}
+        Vc = np.array([[0.05, 0.5, 0.5], [0.06, 1.0, 0.5], [0.05, 0.5, 1.0], [0.06, 1.0, 1.0],
+                       [3.0, 3.0, 3.0], [3.1, 3.0, 3.0], [3.0, 3.1, 3.0]])
+        F = np.array([[0, 1, 2], [1, 3, 2], [4, 5, 6]])
+        card = np.array([True, True, False])
+        rel = cb.relief_rows(Vc, F, card, np.array([4, 4, 9]), np.full(3, 1.5), near)
+        self.assertEqual(rel["verts"].tolist(), [True] * 4 + [False] * 3)
+        self.assertEqual(rel["faces"].tolist(), [0, 1])
+        for i in range(4):
+            j = int(np.argmin(((Vw - Vc[i]) ** 2).sum(1)))
+            self.assertTrue(np.allclose(rel["tint"][i], tint[j]))
+            self.assertAlmostEqual(rel["wet"][i], Vw[j, 2] / 4.0)
+        # a floor key is read as its kit's wall; the card's majority wins
+        self.assertEqual(rel["face_key"].tolist(), ["sandstone_wall", "sandstone_wall"])
+        # the shell's own projection (x is the dominant axis: UV = (y, z) / repeat), so the scan runs on from the wall
+        self.assertTrue(np.allclose(rel["uv"][0], Vc[F[0]][:, [1, 2]] / 1.5, atol=1e-6))
+        self.assertEqual(rel["uv"].shape, (2, 3, 2))
+
+
+    def test_a_seam_stub_fades_into_the_ink_at_its_far_end_only(self):
+        sec, _w = core.load_section(os.path.join(UNDERMERE, "gallery.json"))
+        ends = cb.stub_ends(sec.d)
+        self.assertTrue(ends)
+        self.assertEqual(len(ends), len([sm for sm in sec.d["seams"] if float(sm.get("stub_m", 0)) > 0]))
+        for sid, ax, at, sign, stub, L, (u0, z0, u1, z1) in ends:
+            self.assertAlmostEqual(L, max(stub - cb.STUB_FADE_END - cb.STUB_FADE_START, 0.5))
+            uc, zc = 0.5 * (u0 + u1), 0.5 * (z0 + z1)
+
+            def at_s(s_, u=uc, z=zc):
+                q = np.zeros((1, 3))
+                q[0, ax], q[0, 1 - ax], q[0, 2] = at + sign * s_, u, z
+                return float(cb.stub_fade_weight(q, [ends[[e[0] for e in ends].index(sid)]])[0])
+            # this file's side of the plane, the arrival's place and the stub's first part keep their light
+            self.assertEqual(at_s(-1.65), 0.0)
+            self.assertEqual(at_s(0.5), 0.0)
+            self.assertEqual(at_s(cb.STUB_FADE_START - 0.01), 0.0)   # the stitch band both files share
+            self.assertEqual(at_s(stub - cb.STUB_FADE_END - L - 0.01), 0.0)
+            # it rises without a step and is complete before the far end
+            ws = [at_s(s_) for s_ in np.linspace(stub - cb.STUB_FADE_END - L, stub, 40)]
+            self.assertTrue(all(b >= a - 1e-12 for a, b in zip(ws, ws[1:])))
+            self.assertTrue(max(abs(b - a) for a, b in zip(ws, ws[1:])) < 0.12)
+            self.assertAlmostEqual(at_s(stub - cb.STUB_FADE_END), cb.STUB_FADE_MAX)
+            self.assertAlmostEqual(at_s(stub), cb.STUB_FADE_MAX)
+            self.assertLess(cb.STUB_FADE_MAX, 1.0)   # the far rock keeps a trace of its light
+            # outside the stub's prism nothing fades: beside the window, and past the stub
+            self.assertEqual(at_s(stub - 0.1, u=u1 + cb.STUB_FADE_SIDE + 0.2), 0.0)
+            self.assertEqual(at_s(stub - 0.1, z=z1 + cb.STUB_FADE_SIDE + 0.2), 0.0)
+            self.assertEqual(at_s(stub + 0.6), 0.0)
+        # the stub's faces are vertex-lit already: the page's seam weight is 0 over the whole stub
+        for sid, ax, at, sign, stub, L, (u0, z0, u1, z1) in ends:
+            q = np.zeros((30, 3))
+            q[:, ax] = at + sign * np.linspace(0.05, stub, 30)
+            q[:, 1 - ax], q[:, 2] = 0.5 * (u0 + u1), 0.5 * (z0 + z1)
+            planes = [(sid, ax, at, sign, (u0, z0, u1, z1), stub)]
+            self.assertTrue(np.all(lmap.seam_weight(q, planes) <= 1e-9))
+
+    @staticmethod
+    def _tube(length: float, bend_at: float | None = None):
+        """A square tube 1 m wide and high along +x from x = 0 (open at both ends), or one closed by a wall at
+        x = bend_at that turns off along +y (a bend: the far wall faces the plane)."""
+        def quad(a, b, c, d):
+            return [a, b, c], [a, c, d]
+        end = length if bend_at is None else bend_at
+        P = [[0, -0.5, 0], [end, -0.5, 0], [end, 0.5, 0], [0, 0.5, 0],
+             [0, -0.5, 1], [end, -0.5, 1], [end, 0.5, 1], [0, 0.5, 1]]
+        F = quad(0, 1, 2, 3) + quad(4, 5, 6, 7) + quad(0, 1, 5, 4) + quad(3, 2, 6, 7)
+        if bend_at is not None:
+            F += quad(1, 2, 6, 5)
+        return np.array(P, float), np.array(F, np.int64)
+
+    def test_a_bent_stub_is_not_faded_a_straight_one_is(self):
+        end = ("s", 0, 0.0, 1.0, 8.0, 6.7, (-0.5, 0.0, 0.5, 1.0))
+        V, F = self._tube(8.0)
+        ok, free = cb.stub_open(V, F, end)
+        self.assertTrue(ok)
+        self.assertTrue(np.all(free >= 8.0 - cb.STUB_OPEN_FROM - cb.STUB_OPEN_SLACK))
+        V, F = self._tube(8.0, bend_at=5.0)
+        ok, free = cb.stub_open(V, F, end)
+        self.assertFalse(ok)
+        self.assertTrue(np.allclose(free, 5.0 - cb.STUB_OPEN_FROM, atol=1e-6))
+        # a near bend keeps the full fade (the Adit), a far one keeps over half its light (the Rising's crawl)
+        self.assertAlmostEqual(cb.bent_fade_max(3.6), cb.STUB_FADE_MAX)
+        self.assertAlmostEqual(cb.bent_fade_max(7.8), cb.STUB_BEND_MAX)
+        self.assertLess(cb.STUB_BEND_MAX, 0.5)
+        hs = np.linspace(3.0, 9.0, 25)
+        ms = [cb.bent_fade_max(h) for h in hs]
+        self.assertTrue(all(b <= a + 1e-12 for a, b in zip(ms, ms[1:])))
+        q = np.array([[7.9, 0.0, 0.5]])
+        self.assertAlmostEqual(float(cb.stub_fade_weight(q, [end + (0.45,)])[0]), 0.45 * float(
+            cb.stub_fade_weight(q, [end])[0]) / cb.STUB_FADE_MAX, places=6)
+
+    def test_a_card_takes_the_light_of_the_wall_round_it_not_under_it(self):
+        # a wall in the plane x = 0 on a 0.1 m grid: dark (its shadow) under the card, lit round it
+        ys, zs = np.meshgrid(np.linspace(-1.0, 1.0, 21), np.linspace(-1.0, 1.0, 21))
+        Ps = np.stack([np.zeros(ys.size), ys.ravel(), zs.ravel()], 1)
+        under = (np.abs(Ps[:, 1]) <= 0.21) & (np.abs(Ps[:, 2]) <= 0.21)
+        Cs = np.where(under[:, None], 0.05, 0.4).astype(np.float32) * np.ones((1, 4), np.float32)
+        Os = np.where(under, 0.8, 0.1)
+        # a card 0.4 m square, 5 cm proud, centred on the wall's origin (piece 7)
+        Pc = np.array([[0.05, y, z] for y in (-0.2, 0.0, 0.2) for z in (-0.2, 0.0, 0.2)])
+        own = np.full((len(Pc), 4), 0.3, np.float32)
+        C, O, ok = cb.card_light_rows(Pc, np.full(len(Pc), 7), Ps, Cs, Os, own, np.full(len(Pc), 0.5))
+        self.assertTrue(np.allclose(C[:, :3], 0.4))
+        self.assertTrue(np.allclose(O, 0.1))
+        self.assertEqual(C.shape, (9, 4))
+        self.assertTrue(ok.all())
+
+    def test_a_shadowed_wall_vertex_does_not_smudge_a_card_and_it_is_never_darker_than_its_own_light(self):
+        # round 3's smudge: the ring held a few vertices in a formation's shadow, and a card vertex took one of them
+        ys, zs = np.meshgrid(np.linspace(-1.0, 1.0, 21), np.linspace(-1.0, 1.0, 21))
+        Ps = np.stack([np.zeros(ys.size), ys.ravel(), zs.ravel()], 1)
+        dark = (Ps[:, 1] > 0.25) & (Ps[:, 1] < 0.45) & (Ps[:, 2] > 0.25) & (Ps[:, 2] < 0.45)
+        Cs = np.where(dark[:, None], 0.01, 0.4).astype(np.float32) * np.ones((1, 4), np.float32)
+        Os = np.where(dark, 0.9, 0.1)
+        Pc = np.array([[0.05, y, z] for y in (-0.2, 0.0, 0.2) for z in (-0.2, 0.0, 0.2)])
+        own = np.full((len(Pc), 4), 0.2, np.float32)
+        C, O, ok = cb.card_light_rows(Pc, np.zeros(len(Pc), int), Ps, Cs, Os, own, np.full(len(Pc), 0.3))
+        lum = C[:, :3] @ np.array([0.2126, 0.7152, 0.0722])
+        self.assertTrue(ok.all())
+        self.assertGreater(lum.min(), cb.CARD_RING_SHARE * 0.4 - 1e-6)   # no smudge at the corner by the shadow
+        self.assertTrue(np.all(O <= 0.3 + 1e-9))                         # the lantern never dimmer than its own
+        # a card whose own light is brighter than the wall round it keeps at least CARD_OWN_FLOOR of it
+        own = np.full((len(Pc), 4), 0.7, np.float32)
+        C, O, ok = cb.card_light_rows(Pc, np.zeros(len(Pc), int), Ps, Cs, Os, own, np.full(len(Pc), 0.3))
+        lum = C[:, :3] @ np.array([0.2126, 0.7152, 0.0722])
+        self.assertTrue(np.all(lum >= cb.CARD_OWN_FLOOR * 0.7 - 1e-5))
+
+    def test_a_card_with_no_wall_round_it_keeps_its_own_look(self):
+        Ps = np.array([[5.0, 5.0, 5.0], [5.1, 5.0, 5.0]])     # the shell's nearest rock is metres away
+        Cs = np.full((2, 4), 0.02, np.float32)
+        Pc = np.array([[0.0, y, z] for y in (-0.2, 0.2) for z in (-0.2, 0.2)])
+        own = np.full((len(Pc), 4), 0.3, np.float32)
+        C, O, ok = cb.card_light_rows(Pc, np.zeros(len(Pc), int), Ps, Cs, np.zeros(2), own, np.full(len(Pc), 0.4))
+        self.assertFalse(ok.any())
+        self.assertTrue(np.allclose(C, own))
+        self.assertTrue(np.allclose(O, 0.4))
+
+    def test_the_gate_lamp_is_a_caged_glass_and_the_vista_is_not_lilac(self):
+        hx, hy, hz = cb.LAMP_GLASS_HALF
+        self.assertLess(max(hx, hy), 0.07)
+        parts = cb.lamp_cage((1.0, 2.0, 3.0), (1.0, 0.0))
+        self.assertEqual(len(parts), 5)
+        V, _F = cb.merge(parts)
+        self.assertGreater(V[:, 0].max() - V[:, 0].min(), 2 * hx)
+        self.assertGreater(V[:, 2].max() - V[:, 2].min(), 2 * hz)
+        import meshy_room_build as rb
+        d = rb.agx(np.array([cb.LAMP_GLASS_EMIT]) * self.look["wdi_exposure"])[0]
+        self.assertTrue(np.all(np.asarray(cb.LAMP_GLASS_EMIT) <= 1.0))
+        self.assertGreater(d[0], d[2] + 0.1)            # warm, a lantern ...
+        self.assertGreater(d[1], 0.78)                  # ... yellow-white, not the old peach (#F0B481, green 0.71)
+        self.assertLess(d[0] - d[1], 0.1)
+        for h in (cb.VISTA_SNOW, cb.VISTA_GRAVEL, cb.VISTA_WALL):
+            r, g, b = (int(h[i:i + 2], 16) for i in (1, 3, 5))
+            self.assertGreaterEqual(r, b, h)   # never bluer than red: no lilac under the sky's blue light
+
+    def test_the_vista_light_is_taken_to_the_villages_blue_ink_at_its_own_luminance(self):
+        blue = np.array([[0.10, 0.14, 0.40], [0.02, 0.03, 0.08], [0.30, 0.28, 0.25]])
+        out = cb.neutral_rows(blue)
+        w = np.array([0.2126, 0.7152, 0.0722])
+        self.assertTrue(np.allclose(out @ w, blue @ w))
+        ink = cb.neutral_rows(blue, 1.0)
+        # the hue is the village's fog: blue over green over red, so it reads blue (round 3b: grey) and never lilac
+        self.assertTrue((ink[:, 2] > ink[:, 1]).all() and (ink[:, 1] > ink[:, 0]).all())
+        g = np.array(cb.VISTA_INK)
+        self.assertTrue(np.allclose(ink / ink.sum(1, keepdims=True), g / g.sum(), atol=1e-9))
+        # a warm row turns blue; the result keeps a little of the bake's own colour
+        self.assertGreater(out[2, 2], out[2, 0])
+        self.assertTrue(np.allclose(out, (1 - cb.VISTA_NEUTRAL) * blue + cb.VISTA_NEUTRAL * ink))
+        self.assertTrue(np.allclose(cb.guard_display(out.copy()), out))   # the lilac and teal guards leave it
+
+    def test_a_stubs_open_far_end_is_found(self):
+        end = ("s", 0, 0.0, 1.0, 8.0, 6.7, (-0.5, 0.0, 0.5, 1.0))
+        V, F = self._tube(8.0)
+        self.assertGreater(cb.stub_hole(V, F, end, cell=0.0), 0)       # the open far end, at x = 8
+        V2, F2 = self._tube(8.0, bend_at=5.0)
+        self.assertEqual(cb.stub_hole(V2, F2, end, cell=0.0), 0)       # closed by the bend's wall, 3 m short of it
+
+    def test_every_seam_arrival_sees_4m_of_passage_ahead(self):
+        # round 4: the seam passages run straight about 5 m from the plane before they turn (levels_adit's arrivals
+        # saw rock 1.3 and 1.9 m ahead in round 3b); the field along the arrival's facing at its eye
+        eye = {"walk": 1.6, "crawl": 0.55, "sidle": 1.6, "climb": 1.6}
+        net = json.load(open(os.path.join(UNDERMERE, "undermere.network.json"), encoding="utf-8"))
+        short = []
+        for key in net["sections"]:
+            sec, _w = core.load_section(os.path.join(UNDERMERE, f"{key}.json"))
+            for sm in sec.d["seams"]:
+                a = sm["arrival"]
+                y = math.radians(a.get("yaw_deg", 0.0))
+                o = np.array(a["at"], float) + [0.0, 0.0, eye[a["mode"]]]
+                ts = np.arange(0.0, 4.0, 0.05)
+                f = sec.field_points(o + ts[:, None] * np.array([-math.sin(y), math.cos(y), 0.0]))
+                if (f <= 0).any():
+                    short.append((key, sm["id"], round(float(ts[np.argmax(f <= 0)]), 2)))
+        self.assertEqual(short, [])
+
+    def test_every_stub_ends_in_rock(self):
+        # round 4: each stub runs on until the neighbour's passage has left the window's prism, so its far face is
+        # rock and the viewer never shows the clear colour through it (round 3b: navy rectangles at five stub ends)
+        net = json.load(open(os.path.join(UNDERMERE, "undermere.network.json"), encoding="utf-8"))
+        wrong = []
+        for key in net["sections"]:
+            sec, _w = core.load_section(os.path.join(UNDERMERE, f"{key}.json"))
+            for sm in sec.d["seams"]:
+                ax = 0 if sm["plane"]["axis"] == "x" else 1
+                sg = 1.0 if sm["plane"].get("toward", "+") == "+" else -1.0
+                u0, z0, u1, z1 = sm["window"]
+                far = float(sm["stub_m"]) + (0.125 if sg > 0 else 0.0)
+                uu, zz = np.meshgrid(np.arange(u0 - 0.25, u1 + 0.25 + 1e-9, 0.0625),
+                                     np.arange(z0 - 0.25, z1 + 0.25 + 1e-9, 0.0625))
+                P = np.zeros((uu.size, 3))
+                P[:, ax], P[:, 1 - ax], P[:, 2] = sm["plane"]["at"] + sg * far, uu.ravel(), zz.ravel()
+                if (sec.field_points(P) > 0).any():
+                    wrong.append((key, sm["id"], float(sm["stub_m"])))
+        self.assertEqual(wrong, [])
 
 if __name__ == "__main__":
     unittest.main()
