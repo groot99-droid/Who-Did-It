@@ -514,6 +514,58 @@ a cave.
 - *The spawns.* A spawn whose tile centre is within 1.9 m of a door stays within it when nudged (`SPAWN_PROMPT_M`;
   the walker's door prompt shows within 2 m): round 3's 0.7 m nudge had put six spawns 2.2 m from their doors.
 
+**Round 4 (2026-12-05)**, the review of round 3b's frames. Each change was tried first in the walk viewer on the live
+file (vertex colours or material values changed in the page), then built and swept against the live frames:
+
+- *The band in the Tin Gallery mouth.* It is the `HM_Rock_wall` slot of the back walls (below the vault's lip, which
+  is the slot's edge), its warm albedo lit by the fill alone. A scan change cannot move it: the vertex colours carry
+  the albedo over the scan's mean, so a duller scan only raises the ratio. In the page, a warm fill on the lower wall,
+  twice the light there and a green tilt each kept the strip; less and cooler light at the foot, graded up into the
+  vault's, took it away. So the fill on the rock is graded by height (`WALL_FILL_GRADE`: 0.45 of `WALK_FILL` at
+  z 0, cooler, all of it from z 3 m, smoothstep); the lamps' light is as it was. Only `cave_entry` takes it.
+- *The navy hole at the end of the gallery passage.* The passage (`HM_Rock`) runs to y 21.5 with its end open; the
+  drawn hull's wall at y 21.0 showed through it. A rock cap now closes it at y 20.45 (`PASSAGE_CAPS`,
+  `HM_Rock_cap_gallery`: a 9 x 6 m grid at 0.25 m, its surface wandering 0.3 m, the wall's slot, tiled and baked as the
+  shell). The passage now ends in dark rock.
+- *The puddle card at the mouth spawn.* A puddle (`HM_Water_*`) now draws as the wet floor round it
+  (`PUDDLE_FEATHER`, 0.5 m; `PUDDLE_DARK`, 0.7): its light is the floor's drawn colour at the nearest floor corner
+  over the puddle map's mean, its `_tint` the floor's albedo there over the same mean, both at 1 at the edge and going
+  down to 0.7 inside. Keeping its own bake inside (the first try) left it at half the floor's brightness, still a card.
+  The bat roost east of the mouth spawn (a decal, `CAVE_DECALS`) is left as it was.
+- *The sea door's boards.* `C_board` on `WP_sea_door` is toned to (0.70, 0.40, 0.24) before its map is baked
+  (`PROP_TONE`; (0.62, 0.45, 0.30) drew olive under the moss lamp) and its fill strength scaled by 0.6
+  (`PROP_FILL_SCALE`). The spawn stays as it was, 1.5 m from the door.
+- *Dark iron.* The models' fill is over the material's albedo but never over less than 0.05 (`PROP_FILL_ALB_MIN`):
+  the beam engine's iron (albedo 0.019) took 0.49 and drew mid-grey; it now takes 0.18 and draws as iron. Also on
+  the sea door's stalactites (0.04, now 0.75 of their fill) and a few dark rocks and the dry grass.
+- *GPU bakes.* The bakes run on `WDI_CYCLES_DEVICE` (CPU unless it names OPTIX or CUDA), as `meshy_walk_export.py`.
+
+`cave_entry` changed in light and geometry, so its file comes from a GPU job's bake; `cave_gallery` and `sea_exit`
+were rebuilt on the laptop at 32 samples as before (their bakes did not change); the woods did not change. A test set
+(the live set with the three files, `cave_entry` at 8 samples) gave the live set's notes exactly: `walk_index.py`
+1,257 pass, 0 fail, 123 notes; `check_areas.mjs` 1,325 pass, 0 fail, 101 notes.
+
+**Published 2026-12-06** (Pages run 47661258292; every area's sha256 in the live `walk-index.json` checked against
+the set): `cave_entry` from a rented 4090's bake (OPTIX, 384 samples), and 12 of the 16 Undermere caves from the same
+box's round-4 rebake (bottom, domes, gallery, highlevel, ice, north, reach, river, rising, spar, well, white). Two
+reviewers cleared each against the live frames. `cave_gallery`, `sea_exit`, the village sections and the rooms stay as
+they were. Held, so still live as before:
+
+- *swallow*: a new thin black bar at the `undermere_swallow` spawn, heading 180, and a white flowstone drape missing.
+- *killas*: the `swallow_killas_b` stub is now 34 m long and fades to near-black.
+- *adit*: one reviewer saw a flat right half at the adit spawn, heading 180.
+- *levels*: 15% more triangles. Live levels still has two navy holes (`seam_bottom_levels_b_1` heading 90,
+  `seam_white_levels_b_1` heading 180) that the round-4 levels fixes, so it is the first to publish once its triangles
+  are down.
+
+A cave's seams are stitched to its neighbours' seam light, so the six cleared caves that border a held one (gallery,
+river, domes, white, spar, bottom) were rebuilt from the box's bakes (`--raw`) and stitched to the held neighbour's
+live seam light. A control rebuild of gallery against the box's own light came out byte-identical to the box's
+file. On every held seam, the swept seam mismatch is no worse than live.
+The new-new seam `reach_bottom` measures 0.105 against live's 0.021 (both reviewers accepted it) and is worth a look in
+the next pass. Sweeps must hide the gamepads (`navigator.getGamepads`): a connected pad moves the walker in a headless
+sweep.
+
 **The index of the whole map**: 45 areas, 26 seams, 66 doors (cave mouths and room and wild doors) all resolved,
 nothing pending. `walk_index.py` with `--decoded-collision`: 1,258 pass, 0 fail, 117 notes; `check_areas.mjs`: 1,325
 pass, 0 fail, 96 notes. 281 MB of area files in all.
