@@ -93,6 +93,49 @@ IMPOSTOR_FILL = 0.5                    # ... the rest this share of the opaque t
 CLOSE_KEEP_M = 8.0                     # over the triangle target, close pines farther than this take the impostor
 SEAM_TURN_MAX, SEAM_TURN_STEP = 12.0, 4.0
 TRUNK_R = 0.45
+# fix 15 (look sweep round 4, 2026-12-05: arrivals facing rock, banks, trunks and walls point-blank: the square's
+# south side, the manor's front door, the tavern's alley, the platform, the West Woods' banks and trunks). Every spawn
+# of a section is measured on the written section's own meshes and collision (arrival_views): its walkable run along
+# the facing (walk_run: the eye's way over the ground in ARRIVAL_STEP_M steps, ended by a climb of more than
+# ARRIVAL_CLIMB_M in a step, by a drawn surface at ARRIVAL_HEIGHTS over the ground or by the collision at 1 m), the
+# least of the facing and ARRIVAL_SPREAD either side. Under ARRIVAL_RUN_M the spawn turns (and, where its kind lets
+# it, moves) to the smallest change that gives that much: a seam arrival only turns, at most SEAM_TURN_MAX (the
+# contract's 15 degrees, docs/walk-areas.md section 6: its place is the contract's); a district spawn turns up to
+# DISTRICT_TURN_MAX (its wdi_sees words stay true) and moves up to MOVE_MAX_M; a door spawn (Spawn_overworld_<id> with
+# its own Portal_ov.<id>) turns up to DOOR_TURN_MAX (never back into its door) and moves only within DOOR_REACH_M of
+# its door portal (or its first distance, where that is more); the scene's other spawns (the square's ten, the drops)
+# turn freely and move up to MOVE_MAX_M; a cave mouth's arrival is measured only (the gates' own placement: a turn of
+# 15 degrees, and a move of 1.5 m, each brought the Swallow gate's pillar and lantern into the frame, round-4 sweep).
+# A moved spawn stands where the capsule can (spawn_stands) and PORTAL_KEEP_M from every portal of the file
+ARRIVAL_RUN_M = 6.0
+ARRIVAL_FAR_M = 12.0
+ARRIVAL_STEP_M = 0.25
+ARRIVAL_CLIMB_M = 0.3
+ARRIVAL_HEIGHTS = (0.5, 1.6)
+ARRIVAL_SPREAD = (-10.0, 0.0, 10.0)
+# ... and, for every kind but the seams (whose place and facing the contract fixes), the frame's sides: the runs at
+# ARRIVAL_SIDE either side reach ARRIVAL_SIDE_M (a wall or a trunk filling half the frame within 5 m, beside a clear
+# middle, read as point-blank in the round-4 frames: the barn's door turned along its wall, the square's south side)
+ARRIVAL_SIDE = (-30.0, -20.0, 20.0, 30.0)
+ARRIVAL_SIDE_M = 5.0
+DISTRICT_TURN_MAX, DOOR_TURN_MAX, SCENE_TURN_MAX, MOUTH_TURN_MAX = 60.0, 90.0, 180.0, 0.0
+TURN_STEP = 15.0
+MOVE_MAX_M = 1.5
+DOOR_REACH_M = 1.9
+PORTAL_KEEP_M = 1.2
+VIEW_REACH_M = ARRIVAL_FAR_M + 4.0
+CAPSULE_R, STEP_H, BODY_H, VIS_CLEAR_M = 0.3, 0.35, 1.75, 0.45
+# ... and a seam whose arrivals still look into trees (the Mass path's, in the woods on both sides) carries
+# `clear_m` in the cut: every tree whose mesh the arrivals' walkable runs (both sides, the facing and ARRIVAL_SPREAD)
+# meet within that many metres is left out of every section (clear_seam_trees: the same list in every file, so the
+# look across the seam stays equal), and its trunk shell leaves the collision (CLEAR_SHELL_M round its trunk)
+CLEAR_SHELL_M = 1.2
+# fix 15b (look sweep round 4: the drystone walls' hedge tops read as triangle shards; the Meshy master's own hedge is
+# thin shard faces, the same on every LOD): the hedge on every drystone wall mesh (local z over HEDGE_Z0) shades as one
+# mass: its corner normals turned toward the hedge's volume normal (HEDGE_UP up, the rest out from the wall's middle
+# plane), fully over HEDGE_Z0 + HEDGE_BAND (soften_hedge); no triangle is added or moved
+HEDGE_MESHES = ("drystone_wall@walk", "drystone_wall@walk_mid")
+HEDGE_Z0, HEDGE_BAND, HEDGE_UP = 0.95, 0.15, 0.75
 
 
 def log(*a):
@@ -258,6 +301,329 @@ def seam_view(x: float, y: float, facing: float, circles) -> tuple:
         runs.append((run, t, who))
     run, t, who = max(runs, key=lambda q: q[0])
     return facing + t, run, who
+
+
+def walk_run(vis, coll, x: float, y: float, z: float, deg: float, far: float = ARRIVAL_FAR_M) -> tuple:
+    """fix 15: (metres, what) the walker can see and walk ahead from (x, y) standing at z along `deg` (counter-
+    clockwise from east): steps of ARRIVAL_STEP_M over the collision's ground (a ray down from 2.2 m over the last
+    ground), ended by a climb of more than ARRIVAL_CLIMB_M in a step (a bank, a rock, a wall's top), by no ground (the
+    water, the edge), or by a drawn surface (`vis`) met by the segment from the last step to this one at
+    ARRIVAL_HEIGHTS over the ground, or by the collision met at 1 m (a wall, a shell, the section's edge)."""
+    dx, dy = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    g, px, py, s = z, x, y, 0.0
+    down = Vector((0.0, 0.0, -1.0))
+    while s < far - 1e-9:
+        s += ARRIVAL_STEP_M
+        qx, qy = x + dx * s, y + dy * s
+        h = coll.ray_cast(Vector((qx, qy, g + 2.2)), down, 6.0)
+        if h[0] is None:
+            return s - ARRIVAL_STEP_M, "no ground"
+        ng = h[0].z
+        if ng - g > ARRIVAL_CLIMB_M:
+            return s - ARRIVAL_STEP_M, "climb"
+        for bvh, heights in ((vis, ARRIVAL_HEIGHTS), (coll, (1.0,))):
+            if bvh is None:
+                continue
+            for hh in heights:
+                a = Vector((px, py, g + hh))
+                d = Vector((qx, qy, ng + hh)) - a
+                L = d.length
+                hit = bvh.ray_cast(a, d / L, L)
+                if hit[0] is not None:
+                    return s - ARRIVAL_STEP_M + hit[3] * ARRIVAL_STEP_M / L, ("surface" if bvh is vis else "collision")
+        g, px, py = ng, qx, qy
+    return far, None
+
+
+def view_run(vis, coll, x: float, y: float, z: float, deg: float, sides: bool = False) -> float:  # noqa: D401
+    """fix 15: the least walkable run of the facing and ARRIVAL_SPREAD either side; with `sides`, a run that also needs
+    ARRIVAL_SIDE_M at ARRIVAL_SIDE (else it counts as the shortest side run, so it never passes ARRIVAL_RUN_M)."""
+    r = min(walk_run(vis, coll, x, y, z, deg + d, ARRIVAL_FAR_M)[0] for d in ARRIVAL_SPREAD)
+    if sides and r >= ARRIVAL_RUN_M:
+        side = min(walk_run(vis, coll, x, y, z, deg + d, ARRIVAL_SIDE_M)[0] for d in ARRIVAL_SIDE)
+        if side < ARRIVAL_SIDE_M - 1e-6:
+            return min(r, ARRIVAL_RUN_M - 0.01 - (ARRIVAL_SIDE_M - side))
+    return r
+
+
+def turn_list(limit: float, step: float) -> list:
+    """fix 15: 0, then +-step, +-2 step ... up to +-limit (180 once)."""
+    out, k = [0.0], step
+    while k <= limit + 1e-9:
+        out += [k] if abs(k - 180.0) < 1e-9 else [k, -k]
+        k += step
+    return out
+
+
+def spawn_stands(coll, vis, x: float, y: float, z_ref: float):
+    """fix 15: the floor z where the viewer's capsule can stand at (x, y) within a step of z_ref, else None: a floor no
+    steeper than 45 degrees under a ray from 0.6 m over z_ref, not inside a shell (6 of 8 level rays at 1 m meet one
+    from inside), at most 2 of 8 level rays at 1 m meet the collision within 1 m (the contract check's clearance), room
+    for the body, no collision within the capsule's radius at three heights, and no drawn surface within VIS_CLEAR_M of
+    the body (the exporter's spawn_clear)."""
+    hit = coll.ray_cast(Vector((x, y, z_ref + 0.6)), Vector((0.0, 0.0, -1.0)), 3.0)
+    if hit[0] is None or hit[1].z < 0.7 or abs(hit[0].z - z_ref) > STEP_H:
+        return None
+    z = hit[0].z
+    inside = near = 0
+    for k in range(8):
+        a = k * math.pi / 4
+        d = Vector((math.cos(a), math.sin(a), 0.0))
+        h = coll.ray_cast(Vector((x, y, z + 1.0)), d, 40.0)
+        if h[0] is not None and h[1].dot(d) > 0.0:
+            inside += 1
+        if h[0] is not None and h[3] <= 1.0:
+            near += 1
+    if inside >= 6 or near > 2:
+        return None
+    if coll.ray_cast(Vector((x, y, z + 0.05)), Vector((0.0, 0.0, 1.0)), BODY_H)[0] is not None:
+        return None
+    for hz in (STEP_H + 0.05, 0.9, 1.5):
+        for k in range(16):
+            a = k * math.pi / 8
+            if coll.ray_cast(Vector((x, y, z + hz)), Vector((math.cos(a), math.sin(a), 0.0)), CAPSULE_R)[0] is not None:
+                return None
+    if vis is not None:
+        for hz in (0.6, 1.0, 1.6):
+            if vis.find_nearest(Vector((x, y, z + hz)), VIS_CLEAR_M)[0] is not None:
+                return None
+    return z
+
+
+def spawn_kind(o, portal_names) -> str:
+    """fix 15: seam, mouth, door, scene or district."""
+    n = o.name
+    if o.get("wdi_seam"):
+        return "seam"
+    if n.startswith("Spawn_overworld_mouth_"):
+        return "mouth"
+    if n.startswith("Spawn_overworld_"):
+        return "door" if "Portal_ov." + n[len("Spawn_overworld_"):] in portal_names else "scene"
+    return "district"
+
+
+_view_run = view_run
+
+
+def best_view(vis, coll, x, y, z, base, kind, door_xy=None, door_reach=None, portals=(), poly=None):
+    """fix 15: (x, y, z, facing, run, moved_m, turned_deg) for one spawn: the facing kept when its run reaches
+    ARRIVAL_RUN_M; else the smallest turn of its kind that does, at its place; else (kinds that may move) the nearest
+    standing place within reach with the smallest turn that does; else the longest run found, when it beats the first
+    by half a metre."""
+    limit = {"seam": SEAM_TURN_MAX, "district": DISTRICT_TURN_MAX, "door": DOOR_TURN_MAX, "scene": SCENE_TURN_MAX,
+             "mouth": MOUTH_TURN_MAX}[kind]
+    step = SEAM_TURN_STEP if kind == "seam" else TURN_STEP
+    turns = turn_list(limit, step)
+    sd = kind != "seam"
+
+    def view_run(vis_, coll_, x_, y_, z_, deg_):
+        return _view_run(vis_, coll_, x_, y_, z_, deg_, sd)
+    run0 = view_run(vis, coll, x, y, z, base)
+    best = (run0, 0.0, 0.0, x, y, z)
+    if run0 >= ARRIVAL_RUN_M or kind == "mouth":
+        return x, y, z, base, run0, 0.0, 0.0
+    for t in turns[1:]:
+        r = view_run(vis, coll, x, y, z, base + t)
+        if r >= ARRIVAL_RUN_M:
+            return x, y, z, base + t, r, 0.0, t
+        if r > best[0]:
+            best = (r, t, 0.0, x, y, z)
+    if kind != "seam":
+        for rad in (0.5, 1.0, 1.5):
+            if rad > MOVE_MAX_M + 1e-9:
+                break
+            found = None
+            for k in range(12):
+                a = k * math.pi / 6
+                xx, yy = x + rad * math.cos(a), y + rad * math.sin(a)
+                if poly is not None and not wc.poly_contains(poly, xx, yy):
+                    continue
+                if door_xy is not None and math.hypot(xx - door_xy[0], yy - door_xy[1]) > door_reach + 1e-9:
+                    continue
+                if min((math.hypot(xx - px, yy - py) for px, py in portals), default=1e9) < PORTAL_KEEP_M:
+                    continue
+                zz = spawn_stands(coll, vis, xx, yy, z)
+                if zz is None:
+                    continue
+                for t in turns:
+                    r = view_run(vis, coll, xx, yy, zz, base + t)
+                    if r >= ARRIVAL_RUN_M and (found is None or abs(t) < abs(found[1])):
+                        found = (r, t, rad, xx, yy, zz)
+                        break
+                    if r > best[0]:
+                        best = (r, t, rad, xx, yy, zz)
+            if found is not None:
+                r, t, rad, xx, yy, zz = found
+                return xx, yy, zz, base + t, r, rad, t
+    r, t, rad, xx, yy, zz = best
+    if r >= run0 + 0.5:
+        return xx, yy, zz, base + t, r, rad, t
+    return x, y, z, base, run0, 0.0, 0.0
+
+
+def arrival_views(X, root, sid, poly, cbvh) -> dict:
+    """fix 15: every spawn of the section turned (and moved, by its kind) to a walkable run of ARRIVAL_RUN_M
+    (best_view), measured on this file's own drawn meshes (within VIEW_REACH_M of its spawns) and collision."""
+    t0 = time.time()
+    bpy.context.view_layer.update()       # the seam nodes were just made: their world matrices
+    spawns = [o for o in under(root) if o.type == "EMPTY" and o.name.startswith("Spawn_")]
+    portals = {o.name: tuple(o.matrix_world.translation)[:2] for o in under(root)
+               if o.type == "EMPTY" and o.name.startswith("Portal_")}
+    pts = [tuple(o.matrix_world.translation)[:2] for o in spawns]
+    objs = []
+    for o in under(root):
+        if o.type != "MESH" or o.name.startswith("HM_Collision"):
+            continue
+        lo, hi = world_box(o)
+        if min((wc.rect_point_dist(lo[:2], hi[:2], x, y) for x, y in pts), default=1e9) <= VIEW_REACH_M:
+            objs.append(o)
+    vis = mesh_bvh(objs)
+    rows = {}
+    for o in spawns:
+        kind = spawn_kind(o, portals)
+        t = o.matrix_world.translation
+        x, y = t.x, t.y
+        zh = cbvh.ray_cast(Vector((x, y, t.z + 0.6)), Vector((0.0, 0.0, -1.0)), 3.0)
+        z = zh[0].z if zh[0] is not None else t.z - 0.05
+        face0 = float(o.get("wdi_facing_deg", math.degrees(o.matrix_world.to_euler().z) + 90.0))
+        base = face0
+        if kind == "seam" and o.get("wdi_facing_seam") is not None:
+            base = float(o["wdi_facing_seam"])      # fix 13's turn undone: this pass decides from the travel facing
+        door_xy = door_reach = None
+        if kind == "door":
+            door_xy = portals["Portal_ov." + o.name[len("Spawn_overworld_"):]]
+            door_reach = max(DOOR_REACH_M, math.hypot(x - door_xy[0], y - door_xy[1]))
+        others = [p for n, p in portals.items()]
+        nx, ny, nz, face, run, moved, turned = best_view(vis, cbvh, x, y, z, base, kind, door_xy, door_reach,
+                                                         others, poly)
+        run_first = view_run(vis, cbvh, x, y, z, face0, kind != "seam")
+        rec = dict(kind=kind, run_m=round(run, 2), first_run_m=round(run_first, 2), turned_deg=round(turned, 1),
+                   moved_m=round(moved, 2))
+        changed = moved > 0.0 or abs(face - face0) > 1e-6
+        if changed:
+            o["wdi_facing_cut_from"] = round(((face0 + 180.0) % 360.0) - 180.0, 3)
+            if kind == "seam":
+                o["wdi_facing_seam"] = round(((base + 180.0) % 360.0) - 180.0, 3)
+            loc = o.matrix_world.translation.copy()
+            if moved > 0.0:
+                o["wdi_moved_cut_m"] = round(moved, 2)
+                loc = Vector((nx, ny, nz + 0.05))
+            o["wdi_facing_deg"] = round(((face + 180.0) % 360.0) - 180.0, 3)
+            o.rotation_mode = "XYZ"
+            o.matrix_world = Matrix.Translation(loc) @ Matrix.Rotation(math.radians(face - 90.0), 4, "Z")
+            if door_xy is not None:
+                rec["door_m"] = round(math.hypot(nx - door_xy[0], ny - door_xy[1]), 2)
+            log("arrival view", o.name, kind, "run %.2f -> %.2f m" % (run_first, run), "turned %.0f deg" % turned,
+                "moved %.2f m" % moved)
+        rows[o.name] = rec
+    short = sorted(n for n, r in rows.items() if r["run_m"] < ARRIVAL_RUN_M)
+    return dict(spawns=rows, under_run=short, view_objects=len(objs), seconds=round(time.time() - t0, 1))
+
+
+def seam_arrival_points(cut: dict, seam: dict) -> list:
+    """fix 15: both sides' arrivals of one seam: [(x, y, facing_deg)]."""
+    sides = wc.seam_nodes(seam, wc.sections_by_id(cut), cut.get("scene", "overworld"))
+    return [(q["xy"][0], q["xy"][1], q["facing_deg"]) for s in ("a", "b") for q in sides[s]["arrivals"]]
+
+
+def clear_seam_trees(E, X, cut, root, coll) -> dict:
+    """fix 15: the trees in the way of the arrivals of every seam that carries `clear_m`: each arrival's walkable run
+    (walk_run over the full collision's ground, against the trees' own meshes only) at its facing and ARRIVAL_SPREAD
+    either side, the first tree met within clear_m taken out and the runs measured again, until none is met. The
+    objects are removed from the blend (the same in every section's run); returns {"trees": [...], "trunks": [(x,
+    y)]} for the collision (CLEAR_SHELL_M) and the report."""
+    out = dict(trees=[], trunks=[])
+    seams = [m for m in cut["seams"] if float(m.get("clear_m", 0.0)) > 0.0]
+    if not seams:
+        return out
+    cbvh = mesh_bvh([coll])
+    trees = [o for o in under(root) if o.type == "MESH" and X.cat.get(o.name) in wc.TREE_CATS]
+    for seam in seams:
+        reach = float(seam["clear_m"])
+        c, _n, _t = wc.seam_frame(seam)
+        near = [o for o in trees if o.name in bpy.data.objects
+                and wc.rect_point_dist(world_box(o)[0][:2], world_box(o)[1][:2], *c) <= reach + 6.0]
+        gone = set()
+        for _round in range(12):
+            live = [o for o in near if o.name not in gone]
+            if not live:
+                break
+            owners = []
+            for o in live:
+                owners += [o.name] * len(o.data.polygons)
+            tb = mesh_bvh(live)
+            hit_any = None
+            for ax, ay, face in seam_arrival_points(cut, seam):
+                zh = cbvh.ray_cast(Vector((ax, ay, 80.0)), Vector((0.0, 0.0, -1.0)), 200.0)
+                if zh[0] is None:
+                    continue
+                for d in ARRIVAL_SPREAD:
+                    hit = first_tree(tb, cbvh, ax, ay, zh[0].z, face + d, reach)
+                    if hit is not None:
+                        hit_any = owners[hit]
+                        break
+                if hit_any:
+                    break
+            if hit_any is None:
+                break
+            gone.add(hit_any)
+        for name in sorted(gone):
+            o = bpy.data.objects[name]
+            tx, ty = trunk_xy(E, o, {})
+            out["trees"].append(dict(seam=seam["id"], tree=name, trunk=[round(tx, 2), round(ty, 2)]))
+            out["trunks"].append((tx, ty))
+            bpy.data.objects.remove(o, do_unlink=True)
+        log("seam", seam["id"], "clear_m", reach, ": trees left out", sorted(gone))
+    return out
+
+
+def first_tree(tb, cbvh, x, y, z, deg, far):
+    """fix 15: the polygon index of the first tree surface the walkable run from (x, y, z) along deg meets within
+    `far` (segments at ARRIVAL_HEIGHTS over the collision's ground), else None."""
+    dx, dy = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    g, px, py, s = z, x, y, 0.0
+    while s < far - 1e-9:
+        s += ARRIVAL_STEP_M
+        qx, qy = x + dx * s, y + dy * s
+        h = cbvh.ray_cast(Vector((qx, qy, g + 2.2)), Vector((0.0, 0.0, -1.0)), 6.0)
+        ng = h[0].z if h[0] is not None and h[0].z - g <= ARRIVAL_CLIMB_M else g
+        for hh in ARRIVAL_HEIGHTS:
+            a = Vector((px, py, g + hh))
+            d = Vector((qx, qy, ng + hh)) - a
+            L = d.length
+            hit = tb.ray_cast(a, d / L, L)
+            if hit[0] is not None:
+                return hit[2]
+        g, px, py = ng, qx, qy
+    return None
+
+
+def soften_hedge(me, z0: float = HEDGE_Z0, band: float = HEDGE_BAND, up: float = HEDGE_UP) -> dict:
+    """fix 15b: the hedge on a drystone wall mesh (local z over z0; the wall's long axis x or y) shades as one mass:
+    each corner normal blended toward the hedge's volume normal (`up` up, the rest out from the wall's middle plane),
+    fully over z0 + band. Custom normals only: no vertex moves, no triangle is added."""
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    lo, hi = co.min(0), co.max(0)
+    ax = 1 if (hi[0] - lo[0]) >= (hi[1] - lo[1]) else 0     # the axis across the wall
+    mid, half = (lo[ax] + hi[ax]) / 2.0, max(1e-3, (hi[ax] - lo[ax]) / 2.0)
+    ln = np.empty(len(me.loops) * 3)
+    me.corner_normals.foreach_get("vector", ln)
+    ln = ln.reshape(-1, 3)
+    lv = np.empty(len(me.loops), np.int64)
+    me.loops.foreach_get("vertex_index", lv)
+    p = co[lv]
+    w = np.clip((p[:, 2] - z0) / band, 0.0, 1.0)[:, None]
+    vol = np.zeros_like(p)
+    vol[:, ax] = np.clip((p[:, ax] - mid) / half, -1.0, 1.0) * (1.0 - up)
+    vol[:, 2] = up
+    vol /= np.linalg.norm(vol, axis=1, keepdims=True)
+    new = ln * (1.0 - w) + vol * w
+    new /= np.maximum(np.linalg.norm(new, axis=1, keepdims=True), 1e-9)
+    me.normals_split_custom_set(new.tolist())
+    me["wdi_hedge_soft"] = True
+    return dict(mesh=me.name, loops=len(lv), hedge_loops=int((w[:, 0] > 0).sum()))
 
 
 def demote_order(trees, pts, keep_m: float) -> list:
@@ -704,8 +1070,10 @@ def crop_mask(poly, grow):
     return mask, x0, y0, cell
 
 
-def build_collision(cut, sec, coll, edge, extra_boxes, ground_bvh):
-    """Today's collision cropped to the polygon grown by CROP_M, the edge planes and the boxes. Returns the mesh."""
+def build_collision(cut, sec, coll, edge, extra_boxes, ground_bvh, cleared=()):
+    """Today's collision cropped to the polygon grown by CROP_M, the edge planes and the boxes. Returns the mesh.
+    fix 15: the small closed pieces (trunk shells) within CLEAR_SHELL_M of a tree cleared at a seam (`cleared`, its
+    trunks in plan) go with the tree."""
     me = coll.data
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get("co", co)
@@ -747,12 +1115,17 @@ def build_collision(cut, sec, coll, edge, extra_boxes, ground_bvh):
     for k, f in enumerate(faces):
         comp.setdefault(find(f[0]), []).append(k)
     drop = set()
+    n_clear_drop = 0
     for ks in comp.values():
         vs = co[sorted({i for k in ks for i in faces[k]})]
         lo, hi = vs.min(0), vs.max(0)
         diag = math.hypot(hi[0] - lo[0], hi[1] - lo[1])
         if diag < SMALL_PIECE_M and wc.edge_dist(sec["polygon"], (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2) < diag / 2 + EDGE_CLEAR_M:
             drop.update(ks)
+        elif diag < SMALL_PIECE_M and any(math.hypot((lo[0] + hi[0]) / 2 - tx, (lo[1] + hi[1]) / 2 - ty) <= CLEAR_SHELL_M
+                                          for tx, ty in cleared):
+            drop.update(ks)
+            n_clear_drop += 1
     faces = [f for k, f in enumerate(faces) if k not in drop]
     used = sorted({i for f in faces for i in f})
     remap = {v: k for k, v in enumerate(used)}
@@ -802,7 +1175,8 @@ def build_collision(cut, sec, coll, edge, extra_boxes, ground_bvh):
     out = bpy.data.meshes.new("HM_Collision_" + sec["id"])
     out.from_pydata(V, [], F)
     out.update()
-    return out, dict(cropped_tris=n_crop, small_pieces_dropped_at_edge=len(drop), edge_planes=len(edge["walls"]), boxes=nbox, tris=tris_of(out))
+    return out, dict(cropped_tris=n_crop, small_pieces_dropped_at_edge=len(drop), edge_planes=len(edge["walls"]), boxes=nbox,
+                     tris=tris_of(out), shells_cleared=n_clear_drop)
 
 
 # ------------------------------------------------------------------------------------------------ one section
@@ -833,6 +1207,12 @@ def cut_section(E, X, cut, sec, args, cards, imps=None):
     bpy.context.view_layer.update()
     ground_bvh = mesh_bvh([coll])
     info = dict(section=sid, tiers={})
+    # fix 15: the trees in the way of the arrivals of a seam with clear_m leave every section (the same list each run)
+    cleared = clear_seam_trees(E, X, cut, root, coll)
+    info["cleared_trees"] = cleared["trees"]
+    # fix 15b: the drystone walls' hedge tops shade as one mass (custom normals; no triangle added)
+    info["hedge_soft"] = [soften_hedge(m) for m in (bpy.data.meshes.get(k) for k in HEDGE_MESHES)
+                          if m is not None and not m.get("wdi_hedge_soft")]
     # ---- the inventory and the plan
     inv, trunks = [], []
     for o in under(root):
@@ -1084,7 +1464,7 @@ def cut_section(E, X, cut, sec, args, cards, imps=None):
             o["wdi_area"] = sid
     # ---- the collision
     edge = wc.edge_walls(cut, sid, dims)
-    me, cinfo = build_collision(cut, sec, coll, edge, extra_boxes, ground_bvh)
+    me, cinfo = build_collision(cut, sec, coll, edge, extra_boxes, ground_bvh, cleared["trunks"])
     bpy.data.objects.remove(coll, do_unlink=True)
     cob = bpy.data.objects.new(me.name, me)
     X.collection().objects.link(cob)
@@ -1128,6 +1508,8 @@ def cut_section(E, X, cut, sec, args, cards, imps=None):
                 e["wdi_scene"], e["wdi_area"], e["wdi_core"] = "overworld", sid, False
                 n_nodes += 1
     info["seam_nodes"] = n_nodes
+    # ---- fix 15: every spawn's first view: a walkable run of ARRIVAL_RUN_M, turned (and moved, by its kind) to it
+    info["arrival_views"] = arrival_views(X, root, sid, P, cbvh)
     # ---- empty groups, then the Area
     for o in [o for o in under(root) if o.type == "EMPTY" and o.name.startswith("I_") and not o.children]:
         bpy.data.objects.remove(o, do_unlink=True)
