@@ -138,13 +138,15 @@ describe('the task hold', () => {
     const start = await open(party, h, 'mendFence');
     expect(start?.kind).toBe('crates');
     const good = cratesAnswer(start?.public);
-    await answer(party, h, 'mendFence', { placed: good.placed, stop: good.stop > 0.5 ? 0 : 1 });
-    await answer(party, h, 'mendFence', { done: true });
-    await answer(party, h, 'mendFence', 'done');
+    // Wrong answers short of the cap (A630) keep the board open; the cap itself is the anti-cheat case below.
+    const wrong = [{ placed: good.placed, stop: good.stop > 0.5 ? 0 : 1 }, { done: true }, 'done'];
+    const tries = balance.minigames.anticheat.maxRetries - 1;
+    expect(tries).toBeGreaterThanOrEqual(2);
+    for (const w of wrong.slice(0, tries)) await answer(party, h, 'mendFence', w);
     expect(me.priv.tasks[0]?.done).toBe(false);
     expect(qty(me, 'planks')).toBe(2);
     expect(party.room.state.taskBar).toBe(0);
-    expect(errors(h).filter((c) => c === ErrorCode.cannot).length).toBeGreaterThanOrEqual(3);
+    expect(errors(h).filter((c) => c === ErrorCode.cannot).length).toBeGreaterThanOrEqual(tries);
     await answer(party, h, 'mendFence', good);
     expect(me.priv.tasks[0]?.done).toBe(true);
     expect(qty(me, 'planks')).toBe(0);
@@ -274,6 +276,30 @@ describe('anti-cheat (A630, GDD 3.35)', () => {
     expect(me.priv.tasks[0]?.done).toBe(false);
     advance(party, S(balance.minigames.anticheat.minS.slide));
     await sendNow(party, h, 'fixPump', right);
+    expect(me.priv.tasks[0]?.done).toBe(true);
+  });
+
+  it('closes the board at the third wrong answer; a fresh hold deals a new one that can still be won', async () => {
+    const { party, h, me } = await world();
+    assign(me, 'mendFence');
+    give(me, 'planks', 2);
+    stand(party, h, FENCE);
+    const start = await open(party, h, 'mendFence');
+    const good = cratesAnswer(start?.public);
+    const bad = { placed: good.placed, stop: good.stop > 0.5 ? 0 : 1 };
+    const ends = () => h.log.filter((m) => m.type === S2C.minigameEnd).map((m) => m.payload);
+    const cap = balance.minigames.anticheat.maxRetries;
+    for (let i = 1; i < cap; i++) await answer(party, h, 'mendFence', bad);
+    expect(ends()).toEqual([]);
+    await answer(party, h, 'mendFence', bad);
+    expect(ends()).toEqual([
+      { taskId: 'mendFence', kind: 'crates', done: true, won: false, line: 'station.lost' },
+    ]);
+    await answer(party, h, 'mendFence', good); // the board is gone: the old answer opens nothing
+    expect(me.priv.tasks[0]?.done).toBe(false);
+    const again = await open(party, h, 'mendFence');
+    expect(again?.kind).toBe('crates');
+    await answer(party, h, 'mendFence', cratesAnswer(again?.public));
     expect(me.priv.tasks[0]?.done).toBe(true);
   });
 

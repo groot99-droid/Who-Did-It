@@ -718,7 +718,7 @@ run again from the first band. (6H)
 | Stock the cold room | crates | 1 |
 | Proof the loaves | slide | 2 |
 
-After 20 s (`minigames.json` `assistS`) the Done control appears. A wrong answer completes nothing and may be tried again.
+After 20 s (`minigames.json` `assistS`) the Done control appears. A wrong answer completes nothing and may be tried again, up to the cap of 3.35 "Anti-cheat".
 A Cabal seat's fake task plays the same mini-game, writes the same alibi entry and never moves the task bar (3.5).
 The co-op task keeps its two-player hold. (6H) The hold opens the mini-game at once, with no timer, at a target prop of
 the task within reach, in the task's own time of day (Light the lanterns only at night), and only for a task on the
@@ -1475,7 +1475,7 @@ lock has a narrower band (`lowerTierBandMult`). The attempt sounds as the intera
 **The answer** is a trace of attempts `{t, pin, lift, tension}` that the server replays (`rules/minigames.ts
 lockpickOutcome`): a lift within `band` of the pin's set point sets it, a tension of `snapAt` or more snaps the pick, and
 all pins set opens the lock. Times ascend and keep `minAttemptS` apart and a trace holds at most `maxAttempts`, so no
-trace is faster than a hand. A trace that leaves a pin unset or is malformed is `BAD_REQUEST` and the board stays open.
+trace is faster than a hand. A trace that leaves a pin unset or is malformed is `BAD_REQUEST` and the board stays open, up to the cap of 3.35 "Anti-cheat".
 
 **Opening and snapping.** An opened lock becomes the public prop state `open` (3.14; it names no one). A snapped pick
 spends one Lockpicks and refuses `PICK_SNAPPED`; a charge is lost only that way. Nothing else changes in public view: the
@@ -1874,7 +1874,8 @@ or outside the verb phases closes and gives nothing; a one-round board answered 
   answer is a record of play that `checkMinigame` replays; a bare "done" completes nothing. A right answer gives the
   row's `reward`. A row with `assistS` shows the Done control after that many seconds, and the Done control gives the
   row's `base`: the result changes quality, never the possibility. A wrong answer leaves the board open for another
-  try, unless the row is `oneRound`: then it closes the board and the row's `miss` lands. **A lost board** (A621; as
+  try, unless the row is `oneRound` or it is the board's last try ("Anti-cheat" below): then it closes the board and
+  the row's `miss` lands. **A lost board** (A621; as
   the lock-pick's unset trace, 3.29): a board lost in the hands (torn dough, a billet too many off the glow, a dark
   loaf, a snapped or slack line, the wrong tip, a clang too many, a safe out of stops, a wire out of sends, any of
   them out of time) is a wrong record, so the server would refuse it `BAD_REQUEST` and keep the board. The client
@@ -2087,7 +2088,10 @@ are placed: `cl.wine_door`, `wb.closet_door`, `mh.pantry_door`. A safe is never 
 server holds every skill board's record to the clock: a record that claims more than the seconds the board has been
 open plus `minigames.anticheat.graceS` (2) is judged a wrong answer, so a client that reads its board still has to take
 as long as a hand would. A record with no times in it (crates, slide, rake) is a wrong answer when it comes sooner than
-its kind's `minigames.anticheat.minS` (crates 2 s, slide 2 s, rake 4 s). A served board (dice, cards, the well) keeps
+its kind's `minigames.anticheat.minS` (crates 2 s, slide 2 s, rake 4 s). Every refused answer counts against the board: at the
+`minigames.anticheat.maxRetries`-th (3) the board closes as a failure, as a one-round board's loss does (a station's
+miss lands), and the seat is told so privately; holding the prop or task again deals a fresh board (a lock keeps its
+set points for the match). A served board (dice, cards, the well) keeps
 its secret on the server and turns it up move by move, so neither check applies to it. The fields a board must draw
 travel with it; the ones that are felt or come later (the lock's set points, the safe's gates, the wire's clear text,
 the fish's bites, the oven's heats, the slide's order, the pour's and the tap's later bands) are served move by move

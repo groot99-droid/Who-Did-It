@@ -555,7 +555,7 @@
       "temperBonusUses": 2,
       "lootTier": 2
     },
-    "anticheat": { "graceS": 2, "minS": { "crates": 2, "slide": 2, "rake": 4 } },
+    "anticheat": { "graceS": 2, "minS": { "crates": 2, "slide": 2, "rake": 4 }, "maxRetries": 3 },
     "gddRef": "3.16"
   },
   "reader": { "spinesMin": 3, "spinesMax": 5, "pageMaxChars": 600, "gddRef": "3.26" },
