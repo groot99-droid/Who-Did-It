@@ -1,6 +1,6 @@
 // Where a station stands in an area file (DECISIONS A623; `docs/walk-areas.md` 4a). A `Station_<propId>` empty when
 // the file has one; else the prop's tile in the scene file through the builder's tile frame, snapped to the floor;
-// else one metre ahead of the spawn. A station's frame has the game at its origin and the player `stand` metres
+// else the first free side round it; else one metre ahead of the spawn. A station's frame has the game at its origin and the player `stand` metres
 // toward its +Z.
 import interactionsJson from '@wdi/content/data/interactions.json';
 import { Line3, Vector3, type Object3D } from 'three';
@@ -47,6 +47,8 @@ export interface Placed extends Thing {
 
 /** The builder's tiles: 1.5 m unless the file says otherwise (`wdi_tile_m`). */
 export const TILE_M = 1.5;
+/** A room's tiles: the room builder's (`tools/blender/meshy_room_build.py`), which writes no `wdi_tile_m`. */
+export const ROOM_TILE_M = 1;
 export const STATION_PREFIX = 'Station_';
 
 type Match = { ids?: string[]; kinds?: string[]; stems?: string[] };
@@ -216,10 +218,39 @@ export interface PlaceInput {
 const standOf = (p: PlaceInput, t: Thing): number | null =>
   t.game ? p.stand(t.game.view) : t.take ? TAKE_STAND : null;
 
+/** A prop whose open side has no room to stand (a mixer against a bench, an oven in a corner): the game at the first
+ * of sixteen headings round it, nearest that side first, with free floor for the player at about the prop's level.
+ * Null when it is boxed in, and the game falls back to the spawn. */
+export function aroundProp(
+  c: Collider,
+  at: { x: number; z: number },
+  refY: number,
+  stand: number,
+  away: { x: number; z: number },
+): { at: Vector3; yaw: number } | null {
+  const a0 = Math.atan2(away.z, away.x);
+  for (let i = 0; i < 16; i++) {
+    const a = a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 8);
+    const d = { x: Math.cos(a), z: Math.sin(a) };
+    let k = 0;
+    while (k < 1.5 && blocked(c, at.x + d.x * k, refY + 0.3, at.z + d.z * k, 0.1)) k += 0.25;
+    if (k >= 1.5) continue;
+    const gx = at.x + d.x * k;
+    const gz = at.z + d.z * k;
+    const ground = c.groundBelow(gx + d.x * stand, refY + 2, gz + d.z * stand, 5);
+    if (ground === null || Math.abs(ground - refY) > 1.2) continue;
+    if (blocked(c, gx + d.x * stand, ground, gz + d.z * stand)) continue;
+    return { at: new Vector3(gx, ground, gz), yaw: yawFacing(d.x, d.z) };
+  }
+  return null;
+}
+
 /** Every station of an open file, by the rule at the top. */
 export function placeStations(p: PlaceInput): Placed[] {
   const out: Placed[] = [];
-  const s = Number((p.root.userData as Record<string, unknown>).wdi_tile_m) || TILE_M;
+  const s =
+    Number((p.root.userData as Record<string, unknown>).wdi_tile_m) ||
+    (p.frame === 'room' ? ROOM_TILE_M : TILE_M);
   const props = p.scene?.props ?? [];
   const empties = findStationEmpties(p.root);
   for (const e of empties) {
@@ -260,8 +291,11 @@ export function placeStations(p: PlaceInput): Placed[] {
     const ground = p.collider.groundBelow(px, refY + 2, pz, 5);
     if (ground === null) continue; // no floor here: another section's prop
     const yaw = yawFacing(away.x, away.z);
+    const round = blocked(p.collider, px, ground, pz) ? aroundProp(p.collider, c, refY, stand, away) : null;
     if (!blocked(p.collider, px, ground, pz)) {
       out.push({ ...st, propId: prop.id, at: new Vector3(gx, ground, gz), yaw, source: 'tile' });
+    } else if (round) {
+      out.push({ ...st, propId: prop.id, ...round, source: 'tile' });
     } else if (p.spawn && !out.some((o) => o.source === 'spawn')) {
       const si = standIn(p.spawn, stand);
       out.push({ ...st, propId: prop.id, ...si, source: 'spawn' });
