@@ -7,6 +7,8 @@
 import type { Group, Mesh, MeshBasicMaterial } from 'three';
 import type { LockAttempt, LockpickPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { nearest } from './look';
+import { wear } from './models';
 import { box, dispose } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -153,6 +155,7 @@ const DRESS: Record<string, Dress> = {
         return b;
       });
       g.add(chest, lid, ...bands);
+      void wear(chest, 'oak_chest', { also: [lid, ...bands], sit: 'base' }); // the 3D chest (models.ts)
     },
   },
 };
@@ -203,7 +206,7 @@ export function build(ctx: ViewCtx): StationView {
   }
   // The tension gauge under the plate: a dark track, the fill, and the snap line.
   const TW = 0.3;
-  const track = box(TW, 0.02, 0.004, 0x222222, true);
+  const track = box(TW, 0.02, 0.004, 0x12141c, true);
   track.position.set(0, y - 0.13, 0.012);
   const fill = box(1, 0.02, 0.006, 0x5fb36a, true);
   const snap = box(0.006, 0.035, 0.008, 0xe0563c, true);
@@ -211,6 +214,7 @@ export function build(ctx: ViewCtx): StationView {
   // The pick in the keyhole: it tilts with the tension.
   const pick = box(0.16, 0.008, 0.008, 0xc0c4ca);
   g.add(track, fill, snap, pick);
+  void wear(pick, 'lock_picks', { turn: [0, 0, Math.PI / 2] }); // the 3D picks ride the drawn one (models.ts)
   const held = { up: false, down: false };
   let jolt = 0;
 
@@ -224,13 +228,17 @@ export function build(ctx: ViewCtx): StationView {
         0.016,
       );
       const cap = caps[i]!.material as MeshBasicMaterial;
-      cap.color.setHex(hand.set.has(i) ? 0x5fb36a : sel && hand.feels ? 0xffb457 : sel ? 0xf2efe6 : 0x9a958a);
-      (cols[i]!.material as MeshBasicMaterial).color.setHex(sel ? 0x4a4438 : 0x2a2620);
+      cap.color.set(
+        nearest(hand.set.has(i) ? 0x5fb36a : sel && hand.feels ? 0xffb457 : sel ? 0xf2efe6 : 0x9a958a),
+      );
+      (cols[i]!.material as MeshBasicMaterial).color.set(nearest(sel ? 0x4a4438 : 0x2a2620));
     }
     const k = Math.max(0.001, hand.tension);
     fill.scale.set(TW * k, 1, 1);
     fill.position.set(-TW / 2 + (TW * k) / 2, y - 0.13, 0.014);
-    (fill.material as MeshBasicMaterial).color.setHex(hand.tension >= pub.snapAt * 0.8 ? 0xd8a23a : 0x5fb36a);
+    (fill.material as MeshBasicMaterial).color.set(
+      nearest(hand.tension >= pub.snapAt * 0.8 ? 0xd8a23a : 0x5fb36a),
+    );
     pick.position.set(0.08, y - 0.08, 0.02);
     pick.rotation.z = hand.snapped ? -0.6 : hand.tension * 0.25;
     pick.scale.set(hand.snapped ? 0.5 : 1, 1, 1);

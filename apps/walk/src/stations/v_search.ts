@@ -3,6 +3,8 @@
 // hold. The record is the longest hold (`heldS`). In practice nothing is taken.
 import { DoubleSide, Mesh, MeshBasicMaterial, RingGeometry, type Group } from 'three';
 import type { Action } from './actions';
+import { nearest } from './look';
+import { wear } from './models';
 import { box, dispose } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -51,12 +53,15 @@ export function build(ctx: ViewCtx): StationView {
   const sack = box(0.25, 0.35, 0.22, 0xb9a27a);
   sack.position.set(0.48, 0.175, -0.05);
   g.add(crate, lid, sack);
+  // The 3D crate and sack take the drawn ones' places; the lid stays ajar (models.ts, once loaded).
+  void wear(crate, 'wooden_crate', { sit: 'base' });
+  void wear(sack, 'hessian_sack', { fit: 'height' });
   const track = new Mesh(
     new RingGeometry(0.09, 0.12, 48),
-    new MeshBasicMaterial({ color: 0x222222, side: DoubleSide }),
+    new MeshBasicMaterial({ color: nearest(0x12141c), side: DoubleSide, toneMapped: false }),
   );
   track.position.set(0, Y + 0.25, 0.15);
-  const ringMat = new MeshBasicMaterial({ color: 0x5fb36a, side: DoubleSide });
+  const ringMat = new MeshBasicMaterial({ color: nearest(0x5fb36a), side: DoubleSide, toneMapped: false });
   let ring = new Mesh(new RingGeometry(0.09, 0.12, 48, 1, Math.PI / 2, 0.0001), ringMat);
   g.add(track, ring);
   let shown = -1;

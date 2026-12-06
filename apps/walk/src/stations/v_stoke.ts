@@ -3,9 +3,11 @@
 // `holdS` seconds running; leaving the band starts the count again, as the 2.5D widget's `StokeModel`. The record is
 // every feed's time (`taps`). The row dresses it: oak into the brick oven, charcoal into the forge with a blade on the
 // anvil, billets into the Collier's kiln.
-import { CylinderGeometry, Mesh, MeshStandardMaterial, type Group, type MeshBasicMaterial } from 'three';
+import { CylinderGeometry, Mesh, type Group, type MeshBasicMaterial } from 'three';
 import type { StokePublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { ink, nearest, surface } from './look';
+import { model, place as setModel, wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -30,6 +32,10 @@ function anvil(g: Group) {
   const blade = box(0.3, 0.012, 0.05, 0x6a6a6a, true);
   blade.position.set(-0.6, 0.506, 0.05);
   g.add(foot, top, blade);
+  // The 3D anvil sits on the drawn foot; the blade goes up onto its face (models.ts, once loaded).
+  void wear(top, 'anvil', { sit: 'base', scale: 1.6 }).then((m) => {
+    if (m) blade.position.y = 0.625;
+  });
   return {
     heat: (k: number) =>
       (blade.material as MeshBasicMaterial).color.setRGB(0.4 + 0.6 * k, 0.4 + 0.15 * k, 0.4 - 0.3 * k),
@@ -38,15 +44,16 @@ function anvil(g: Group) {
 
 /** The Collier's kiln: a round brick drum with a chimney, smoke thickening with the heat. */
 function drum(g: Group) {
-  const body = new Mesh(
-    new CylinderGeometry(0.5, 0.55, 0.9, 20),
-    new MeshStandardMaterial({ color: 0x7a5440 }),
-  );
+  const body = new Mesh(new CylinderGeometry(0.5, 0.55, 0.9, 20), ink(nearest(0x7a5440)));
   body.position.set(0, 0.45, -0.95);
   const chimney = box(0.14, 0.5, 0.14, 0x5a3e30);
   chimney.position.set(0.15, 1.1, -1.05);
   const smoke = box(0.18, 0.3, 0.18, 0x9a9a9a, true);
   g.add(body, chimney, smoke);
+  // Once the 3D kiln stands in front (build, models.ts) the drawn drum is not needed; the smoke stays.
+  void model('brick_kiln').then((m) => {
+    if (m) body.visible = chimney.visible = false;
+  });
   return {
     heat(k: number) {
       smoke.scale.set(0.6 + k, 0.4 + 1.6 * k, 0.6 + k);
@@ -99,6 +106,12 @@ export function build(ctx: ViewCtx): StationView {
   const g: Group = ctx.group;
   const body = box(0.7, 0.8, 0.5, d.body);
   body.position.set(0, 0.4, -0.25);
+  // A brick oven's body is brick (look.ts, A625).
+  if (ctx.dress === 'ovenStoke') {
+    (body.material as MeshBasicMaterial).dispose();
+    body.material = surface('brick', 71);
+  }
+  let front = 0;
   const mouth = box(0.36, 0.26, 0.02, 0x140c08, true);
   mouth.position.set(0, 0.42, 0.005);
   const fire = box(0.3, 0.2, 0.01, 0xff7a1a, true);
@@ -108,6 +121,22 @@ export function build(ctx: ViewCtx): StationView {
     return l;
   });
   g.add(body, mouth, fire, ...logs);
+  // The 3D logs ride the drawn ones; the brick oven takes the body's place, mouth and fire drawn on it (models.ts).
+  for (const l of logs) void wear(l, 'oak_billet');
+  // The 3D oven, forge or kiln takes the body's place; it is deeper than the drawn body, so its mouth and fire come
+  // out to its face once loaded (models.ts).
+  const shell = (
+    {
+      ovenStoke: ['small_brick_oven', 0.2],
+      temper: ['smith_forge', 0.15],
+      fireKiln: ['brick_kiln', 0.2],
+    } as Record<string, [string, number]>
+  )[ctx.dress ?? ''];
+  if (shell)
+    void wear(body, shell[0], { fit: 'height' }).then((m) => {
+      if (m) front = shell[1];
+    });
+  if (ctx.dress === 'ovenStoke') void setModel(g, 'charcoal_sack', [0.8, 0, -0.2], 0.45, -0.3);
   const dial = gauge(g, GAUGE, 'y');
   dial.group.position.set(0.5, 0.35, 0.1);
   const lamp = box(0.06, 0.06, 0.02, 0x333333, true);
@@ -118,7 +147,8 @@ export function build(ctx: ViewCtx): StationView {
   const place = () => {
     const k = Math.max(0.02, hand.heat);
     fire.scale.set(1, k, 1);
-    fire.position.set(0, 0.3 + (0.2 * k) / 2, 0.012);
+    fire.position.set(0, 0.3 + (0.2 * k) / 2, front + 0.012);
+    mouth.position.z = front + 0.005;
     dial.set(pub.bandStart, pub.bandFrac, hand.heat);
     const lit = hand.held / pub.holdS;
     // The lamp above the gauge fills from dark to green as the heat is held.
