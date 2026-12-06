@@ -16,8 +16,10 @@ import {
   stationOfKind,
   standIn,
   thingOfProp,
+  walkProp,
   type Placed,
 } from './place';
+import { place as setModel } from './models';
 import { VIEWS, type StationView, type ViewModule } from './registry';
 import './stations.css';
 
@@ -197,6 +199,7 @@ export class Stations {
               stand: this.stand,
             }).find((q) => q.game && q.game.id === hooked[0]!.game?.id);
       this.placed = home ? [home, ...hooked.slice(1)] : hooked;
+      this.dress(world.root);
       const first = this.placed[0]!;
       if ((asked === 'station' || asked === 'board') && first.game) {
         const level = Number(this.params.get('level')) || first.game.difficulty;
@@ -213,6 +216,18 @@ export class Stations {
       spawn,
       stand: this.stand,
     });
+    this.dress(world.root);
+  }
+
+  /** The stations the built map has no model of yet (`WALK_PROPS`): their models stand where they are played. */
+  private dress(root: Object3D): void {
+    for (const q of this.placed) {
+      const w = walkProp(q.propId);
+      if (w)
+        void setModel(root, w.model, [q.at.x, q.at.y, q.at.z], w.size, q.yaw).then((m) => {
+          if (m) m.userData.wdi_id = q.propId;
+        });
+    }
   }
 
   /** Leaves any game and forgets the open file's stations. */
