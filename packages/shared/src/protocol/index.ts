@@ -640,6 +640,12 @@ export interface S2CPayloads {
 
 export type ErrorPayload = S2CPayloads['error'];
 
+/**
+ * R13.1 (A630): the seconds' worth of a type's rate a seat may send at once before `RATE_LIMITS` holds it to the rate;
+ * a sustained sender gets the rate, a flood is dropped past the burst.
+ */
+export const RATE_BURST_S = 5;
+
 /** Per-type rate limits in messages per second (5.5 "Limit" column). */
 export const RATE_LIMITS: Partial<Record<C2SType, number>> = {
   'input.move': 25,

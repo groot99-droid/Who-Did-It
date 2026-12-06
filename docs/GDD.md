@@ -2091,7 +2091,9 @@ as long as a hand would. A record with no times in it (crates, slide, rake) is a
 its kind's `minigames.anticheat.minS` (crates 2 s, slide 2 s, rake 4 s). Every refused answer counts against the board: at the
 `minigames.anticheat.maxRetries`-th (3) the board closes as a failure, as a one-round board's loss does (a station's
 miss lands), and the seat is told so privately; holding the prop or task again deals a fresh board (a lock keeps its
-set points for the match). A served board (dice, cards, the well) keeps
+set points for the match). Every client message is held to its type's rate (`RATE_LIMITS`, ARCHITECTURE 5.5)
+where the server queues it, on the room's clock: a seat may send `RATE_BURST_S` (5) seconds' worth at once, then the
+rate; past it a message is dropped and counted, never answered; movement keeps only the newest. A served board (dice, cards, the well) keeps
 its secret on the server and turns it up move by move, so neither check applies to it. The fields a board must draw
 travel with it; the ones that are felt or come later (the lock's set points, the safe's gates, the wire's clear text,
 the fish's bites, the oven's heats, the slide's order, the pour's and the tap's later bands) are served move by move
