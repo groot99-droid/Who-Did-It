@@ -1,6 +1,7 @@
 // Sharpen in the walk (GDD 3.36, _proposed_; the rule is `rules/sharpen.ts`). The grindstone turns, the blade on it
 // tips with the wobble; Left and Right hold the needle in the green, and the edge comes only while it is there.
 import { Group, Mesh, RingGeometry } from 'three';
+import { wear } from '../stations/models';
 import type { StationView, ViewCtx } from '../stations/registry';
 import { Gauge, box, cyl, flat, lit, machineView, tint } from './kit';
 import { SharpenMachine, type SharpenPublic } from './rules/sharpen';
@@ -14,8 +15,12 @@ export function build(ctx: ViewCtx): StationView {
   const g = ctx.group;
   const wheel = cyl(0.3, 0.1, lit(0x9c968a), [0, Y, -0.1], 28);
   wheel.rotation.z = Math.PI / 2;
-  g.add(wheel, box(0.08, Y - 0.25, 0.08, lit(0x5a4028), [-0.12, (Y - 0.25) / 2, -0.1]));
-  g.add(box(0.08, Y - 0.25, 0.08, lit(0x5a4028), [0.12, (Y - 0.25) / 2, -0.1]));
+  const legs = [-0.12, 0.12].map((x) => box(0.08, Y - 0.25, 0.08, lit(0x5a4028), [x, (Y - 0.25) / 2, -0.1]));
+  // The wheel and its legs are one stand-in for the 3D grindstone (models.ts, once loaded).
+  const stone = new Group();
+  stone.add(wheel, ...legs);
+  g.add(stone);
+  void wear(stone, 'grindstone', { turn: [0, Math.PI / 2, 0], fit: 'height', sit: 'base' });
   const blade = new Group();
   blade.add(
     box(0.4, 0.05, 0.01, lit(0xb8bec4), [0, 0, 0]),

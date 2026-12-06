@@ -1,6 +1,7 @@
 // Pry in the walk (GDD 3.36, _proposed_; the rule is `rules/pry.ts`). A nailed crate and a crowbar under the lid: hold
 // A to lean, the lid creaks up the gauge; let go in the give band before the slip line, nail by nail.
 import { Group } from 'three';
+import { wear } from '../stations/models';
 import type { StationView, ViewCtx } from '../stations/registry';
 import { Gauge, box, cyl, flat, lit, machineView } from './kit';
 import { PryMachine, type PryPublic } from './rules/pry';
@@ -12,8 +13,9 @@ export function build(ctx: ViewCtx): StationView {
   const m = new PryMachine(p);
   const g = ctx.group;
   const H = 0.5;
-  g.add(box(0.8, H, 0.55, lit(0x9a7a52), [0, H / 2, 0]));
-  for (const yy of [0.1, 0.25, 0.4]) g.add(box(0.81, 0.02, 0.56, lit(0x7d6040), [0, yy, 0]));
+  const body = box(0.8, H, 0.55, lit(0x9a7a52), [0, H / 2, 0]);
+  const slats = [0.1, 0.25, 0.4].map((yy) => box(0.81, 0.02, 0.56, lit(0x7d6040), [0, yy, 0]));
+  g.add(body, ...slats);
   // The lid hinges at the back and lifts at the front, where the bar is.
   const lid = new Group();
   lid.position.set(0, H, -0.275);
@@ -28,6 +30,9 @@ export function build(ctx: ViewCtx): StationView {
   bar.add(box(0.025, 0.025, 0.55, lit(0x3d4a5a), [0, 0, 0.27]));
   bar.position.set(0.18, H + 0.01, 0.27);
   g.add(bar);
+  // The 3D crate under the drawn lid and its nails, and the 3D crowbar on the drawn bar (models.ts, once loaded).
+  void wear(body, 'nailed_crate', { also: slats });
+  void wear(bar, 'crowbar');
   const gauge = new Gauge(g, 0.55, 0.2, 0.6, 0xd9c7a0);
 
   return machineView(g, m, p.dt, {

@@ -1,6 +1,7 @@
 // Dig in the walk (GDD 3.36, _proposed_; the rule is `rules/dig.ts`). A cut through the ground shows the soil and the
 // vein: hold A and the spade goes down; let go with it in the ore band; past the band the vein breaks.
 import { Group } from 'three';
+import { wear } from '../stations/models';
 import type { StationView, ViewCtx } from '../stations/registry';
 import { box, flat, lit, machineView, tint } from './kit';
 import { DigMachine, type DigPublic } from './rules/dig';
@@ -25,6 +26,7 @@ export function build(ctx: ViewCtx): StationView {
     box(0.14, 0.18, 0.015, lit(0x8d939a), [0, -0.06, 0]),
   );
   g.add(vein, hole, spade);
+  void wear(spade, 'spade', { fit: 'height' }); // the 3D spade digs as the drawn one (models.ts)
   const tally = Array.from({ length: p.holes }, (_, i) => {
     const t = box(0.06, 0.06, 0.06, flat(0x3a3a3a), [-0.4 + i * 0.09, TOP + 0.1, 0.05]);
     g.add(t);

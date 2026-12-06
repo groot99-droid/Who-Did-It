@@ -1,6 +1,7 @@
 // Saw in the walk (GDD 3.36, _proposed_; the rule is `rules/saw.ts`). A log across the horse (or the head saw's
 // carriage); Left and Right push and pull the blade in turn, on the beat the pendulum swings.
 import { Group } from 'three';
+import { wear } from '../stations/models';
 import type { StationView, ViewCtx } from '../stations/registry';
 import { box, cyl, flat, lit, machineView, tint } from './kit';
 import { SawMachine, type SawPublic } from './rules/saw';
@@ -31,6 +32,7 @@ export function build(ctx: ViewCtx): StationView {
   const bob = cyl(0.04, 0.02, flat(0xe0c050), [0, 0, 0], 16);
   bob.rotation.x = Math.PI / 2;
   g.add(kerf, saw, bob);
+  if (p.hand) void wear(saw, 'bow_saw'); // the 3D bow saw strokes as the drawn one (models.ts)
   let x = 0;
 
   return machineView(g, m, p.dt, {
