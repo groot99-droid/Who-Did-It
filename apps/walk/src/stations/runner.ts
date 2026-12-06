@@ -120,6 +120,12 @@ export class Stations {
     root.append(this.prompt, this.strip, this.pad, this.card, this.carry, this.note, this.choose);
   }
 
+  /** The open game's group. The page draws it over the room in a pass of its own, so the walls, ceiling and
+   * furniture round its prop never hide it; the room stays all round it as the backdrop. */
+  get overlay(): Object3D | null {
+    return this.view ? this.group : null;
+  }
+
   get busy(): boolean {
     return this.flow.phase !== 'idle' || this.choosing !== null;
   }
