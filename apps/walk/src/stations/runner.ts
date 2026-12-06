@@ -186,8 +186,20 @@ export class Stations {
     if (asked) {
       if (!hooked)
         return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
-      this.placed = hooked;
-      const first = hooked[0]!;
+      // A game is played where the open file keeps it (its prop, in its room), else beside the spawn.
+      const home =
+        asked === 'chore'
+          ? undefined
+          : placeStations({
+              root: world.root,
+              collider: world.collider,
+              scene: sceneId ? await loadScene(sceneId) : null,
+              frame,
+              spawn,
+              stand: this.stand,
+            }).find((q) => q.game && q.game.id === hooked[0]!.game?.id);
+      this.placed = home ? [home, ...hooked.slice(1)] : hooked;
+      const first = this.placed[0]!;
       if ((asked === 'station' || asked === 'board' || asked === 'craft') && first.game) {
         const level = Number(this.params.get('level')) || first.game.difficulty;
         this.enter(first, level, Number(this.params.get('seed')) || 7);
