@@ -19,6 +19,7 @@ import {
 import type { Action } from './actions';
 import { box, dispose, label, mesh, tint } from './kit_bakery';
 import { hideWorldProp, surface } from './look';
+import { wear } from './models';
 import type { StationView, ViewCtx } from './registry';
 
 export const stand = 1.9;
@@ -171,6 +172,8 @@ export function build(ctx: ViewCtx): StationView {
   const onPeel = mesh(new SphereGeometry(1, 16, 8), LOAF.baked);
   onPeel.scale.set(0.12, 0.05, 0.08);
   g.add(blade, shaft, onPeel);
+  // The 3D peel rides the drawn shaft, blade and all (models.ts, once loaded); the loaves keep their baking colours.
+  void wear(shaft, 'bread_peel', { turn: [Math.PI / 2, 0, 0], also: [blade], scale: 1.1 });
 
   return {
     pose: () => ({

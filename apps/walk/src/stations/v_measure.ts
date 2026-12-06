@@ -18,6 +18,7 @@ import {
 import type { Action } from './actions';
 import { box, dispose, label, mesh, tint } from './kit_bakery';
 import { hideWorldProp, surface } from './look';
+import { wear } from './models';
 import type { StationView, ViewCtx } from './registry';
 
 export const stand = 0.95;
@@ -130,6 +131,12 @@ export function build(ctx: ViewCtx): StationView {
   const cursor = mesh(new ConeGeometry(0.018, 0.045, 10), 0xffd23a);
   cursor.rotation.x = Math.PI;
   g.add(mortar, fill, card, cursor);
+  // The 3D apothecary's things ride the drawn ones, so the beam tips and the pans swing as before (models.ts).
+  void wear(beam, 'balance_beam');
+  for (const p of pans) void wear(p, 'balance_pan');
+  for (const w of weights) void wear(w, 'brass_weight');
+  for (const j of jars) void wear(j.children[0]!, 'apothecary_jar');
+  void wear(mortar, 'mortar_pestle', { fit: 'height', scale: 1.4 });
 
   const benchSpot = (i: number) => [-0.35 + i * 0.07, TOP + 0.02, 0.2] as const;
   const panAt = (side: number, tilt: number) => {

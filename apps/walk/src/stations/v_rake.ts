@@ -18,6 +18,7 @@ import {
 import type { Action } from './actions';
 import { box, dispose, mesh, tint } from './kit_bakery';
 import { hideWorldProp, surface } from './look';
+import { wear } from './models';
 import type { StationView, ViewCtx } from './registry';
 
 export const stand = 1.35;
@@ -177,6 +178,9 @@ export function build(ctx: ViewCtx): StationView {
   const carried = mesh(new CylinderGeometry(0.035, 0.035, 0.3, 10), 0xa06a35);
   carried.rotation.x = Math.PI / 2;
   g.add(...spots, ...billets, carried);
+  // The 3D rake rides the drawn handle (its head with it), the 3D billets the drawn ones (models.ts, once loaded).
+  void wear(handle, 'coal_rake', { also: [head], scale: 1.2 });
+  for (const b of [...billets, carried]) void wear(b, 'oak_billet', { turn: [Math.PI / 2, 0, 0] });
 
   return {
     pose: () => ({ eye: [0, 1.5, stand], look: [0, FLOOR + 0.18, -0.06], fov: 55 }),

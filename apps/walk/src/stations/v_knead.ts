@@ -18,6 +18,7 @@ import {
 import type { Action } from './actions';
 import { box, dispose, mesh, tint } from './kit_bakery';
 import { hideWorldProp, platePlane } from './look';
+import { wear } from './models';
 import type { StationView, ViewCtx } from './registry';
 
 export const stand = 0.75;
@@ -157,6 +158,7 @@ export function build(ctx: ViewCtx): StationView {
   const dot = mesh(new SphereGeometry(0.022, 12, 8), 0xfff4d2);
   const arrow = mesh(new ConeGeometry(0.035, 0.09, 12), 0xf0c75e);
   g.add(dough, ...lumps, dot, arrow);
+  void wear(dough, 'dough_ball'); // the 3D dough, pressed with the drawn one (models.ts)
 
   const zoneMesh = () => {
     if (zoneFor === hands.state.n) return;
