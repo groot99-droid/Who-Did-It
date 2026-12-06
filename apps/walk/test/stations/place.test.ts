@@ -77,11 +77,29 @@ describe('station placement', () => {
   const base = { root: new Object3D(), scene: room, frame: 'room' as const, spawn: null, stand: () => 2 };
 
   it('places a wall prop out of the wall, the player on the floor', () => {
-    // The wall row is z < -1.5 at 1.5 m tiles: the dartboard's tile centre is z = -2.25.
-    const [p] = placeStations({ ...base, collider: collider(10, (_x, z) => z < -1.5) });
+    // A file that names 1.5 m tiles: the wall row is z < -1.5, the dartboard's tile centre is z = -2.25.
+    const root = Object.assign(new Object3D(), { userData: { wdi_tile_m: 1.5 } });
+    const [p] = placeStations({ ...base, root, collider: collider(10, (_x, z) => z < -1.5) });
     expect(p).toMatchObject({ source: 'tile', propId: 'tb.dartboard', game: { view: 'darts' }, yaw: 0 });
     expect(p!.at.x).toBeCloseTo(-0.75);
     expect(p!.at.z).toBeCloseTo(-1.5);
+  });
+
+  it('reads a room that names no tile at the room builder tiles, a metre each', () => {
+    // The dartboard's tile centre is (-0.5, -1.5); the wall ends at z = -1.
+    const [p] = placeStations({ ...base, collider: collider(10, (_x, z) => z < -1) });
+    expect(p).toMatchObject({ source: 'tile', propId: 'tb.dartboard' });
+    expect(p!.at.x).toBeCloseTo(-0.5);
+    expect(p!.at.z).toBeCloseTo(-1);
+  });
+
+  it('looks round a prop whose open side has no room to stand, before the spawn', () => {
+    // Straight out from the wall the player would stand at z = 1, inside a bench (z > 0.6).
+    const spawn = { position: new Vector3(5, 0, 5), yaw: 0 };
+    const [p] = placeStations({ ...base, spawn, collider: collider(10, (_x, z) => z < -1 || z > 0.6) });
+    expect(p).toMatchObject({ source: 'tile', propId: 'tb.dartboard' });
+    expect(p!.yaw).not.toBe(0);
+    expect(p!.at.z).toBeGreaterThan(-1.5);
   });
 
   it('drops a prop with no floor, and stands in at the spawn when the place is blocked', () => {
