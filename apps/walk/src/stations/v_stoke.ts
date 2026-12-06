@@ -134,6 +134,10 @@ export function build(ctx: ViewCtx): StationView {
     {
       ovenStoke: ['small_brick_oven', 0.2],
       temper: ['smith_forge', 0.15],
+      craftOven: ['small_brick_oven', 0.2],
+      craftBrickOven: ['small_brick_oven', 0.2],
+      craftForge: ['smith_forge', 0.15],
+      craftKiln: ['brick_kiln', 0.2],
       fireKiln: ['brick_kiln', 0.2],
     } as Record<string, [string, number]>
   )[ctx.dress ?? ''];

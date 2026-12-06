@@ -7,6 +7,7 @@ import { CylinderGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Group, type
 import type { PourPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { ink, nearest } from './look';
+import { place as setModel, wear } from './models';
 import { box } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -37,6 +38,7 @@ function votives(g: Group) {
       const flame = box(0.02, 0.035, 0.02, 0xffb457, true);
       flame.position.set(candle.position.x, candle.position.y + 0.06, candle.position.z);
       g.add(candle, flame);
+      void wear(candle, 'votive_candle', { fit: 'height' }); // the 3D votive (models.ts)
       flames.push(flame);
     }
   }
@@ -56,6 +58,7 @@ function scrubFloor(g: Group) {
   const bristles = box(0.2, 0.02, 0.07, 0xd9c79a);
   bristles.position.set(-0.3, 0.012, 0.1);
   g.add(stones, wet, brush, bristles);
+  void wear(brush, 'scrub_brush', { also: [bristles], sit: 'base' }); // the 3D brush (models.ts)
   return {
     lit(k: number) {
       wet.scale.set(0.2 + 0.9 * k, 1, 0.15 + 0.6 * k);
@@ -170,6 +173,18 @@ export function build(ctx: ViewCtx): StationView {
   );
   g.add(glass, base, post, fill, bandMesh, can, stream);
   const props = d.props?.(g);
+  // The 3D pourer rides the drawn can; the vessel stays drawn, its level to be read. The place's own things stand by
+  // (models.ts, once loaded).
+  void wear(can, ctx.dress === 'lanternPour' ? 'oil_can' : 'water_jug', { fit: 'height', scale: 1.1 });
+  const by = (
+    {
+      lanternPour: ['storm_lantern', 0.35],
+      doughPour: ['mixing_bowl', 0.36],
+      craftBasin: ['stone_basin', 0.6],
+      craftDoughMixer: ['dough_tub', 0.7],
+    } as Record<string, [string, number]>
+  )[ctx.dress ?? ''];
+  if (by) void setModel(g, by[0], [0.5, 0, 0.05], by[1], -0.3);
   let tilt = 0;
 
   const place = () => {

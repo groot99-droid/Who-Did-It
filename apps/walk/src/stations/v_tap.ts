@@ -7,7 +7,7 @@ import { CircleGeometry, CylinderGeometry, Group, Mesh } from 'three';
 import { hideWorldProp, ink, nearest, plate } from './look';
 import { tapMarkerAt, type TapPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
-import { wear } from './models';
+import { place as setModel, wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { Pose, StationView, ViewCtx } from './registry';
 
@@ -213,6 +213,11 @@ export function build(ctx: ViewCtx): StationView {
 
   // The letter and the pinned ones are the 3D sealed letter (models.ts, once loaded).
   if (atBoard) for (const p of [marker, ...pins]) void wear(p, 'sealed_letter', { scale: 1.6 });
+  // At the anvil the marker is the 3D hammer, and the anvil stands below the track (models.ts, once loaded).
+  if (ctx.dress === 'craftAnvil') {
+    void wear(marker, 'smith_hammer', { turn: [0, 0, Math.PI / 2], scale: 3 });
+    void setModel(g, 'anvil', [0, 0, -0.25], 0.8);
+  }
 
   const place = () => {
     track.set(hand.band, pub.bandFrac, hand.marker);
