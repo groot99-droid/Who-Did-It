@@ -245,6 +245,18 @@ IMPOSTOR_CAVE_FILL = 0.08
 # CAVE_PROP_FILL is of the shell's baked brightness plus this. (Calibrated on round 3's frames: at a strength of 0.08
 # the mine timbers, albedo 0.2, drew a little brighter than the lantern-lit rock beside them, 0.078 to 0.053 linear.)
 PROP_FILL_LANTERN = 0.009
+# ... over the material's albedo, but never over less than this (linear luminance; round 4): a very dark material draws
+# darker than the rock round it, in proportion. Without it the beam engine's iron cylinder at the sinkhole landing
+# (albedo 0.019) took strength 0.49 and drew mid-grey like the rock; with it 0.18, and it draws as iron. (Tried in the
+# viewer on the live file first: the iron at 0.31 of its strength drew dark iron.)
+PROP_FILL_ALB_MIN = 0.05
+# A model's material toned before its map is baked (round 4): {scene: {object: {material: linear RGB multiplier}}}.
+# The boarded sea door in the Tin Gallery mouth (its pale grey boards, `C_board`) filled the sea spawn's view east flat
+# pale green-grey, lit by the moss lamp and its fill: the boards take a weathered wood's brown (redder than the wood
+# it means, as the moss lamp's green light is on it: (0.62, 0.45, 0.30) drew olive).
+PROP_TONE = {"cave_entry": {"WP_sea_door": {"C_board": (0.70, 0.40, 0.24)}}}
+# ... and a baked material's fill strength scaled: {scene: {material: share}} (the door: 0.6, tried in the viewer)
+PROP_FILL_SCALE = {"cave_entry": {"WA_WP_sea_door": 0.6}}
 # A cave place's floor decals, baked like the shell (albedo map, light in the vertices, unlit, so the lantern lights
 # them as it does the floor round them), their albedo lifted to at least DECAL_LIFT of the floor's: the bat roost's
 # guano patch at the Tin Gallery mouth, albedo 0.03 and drawn lit, was a black octagon on the lantern-lit floor
@@ -270,6 +282,30 @@ MOON_BAKE = {"sea_exit"}
 # so the rock read as a void (owner, 2026-12-01).
 WALK_FILL = {"cave_entry": 0.08, "cave_gallery": 0.08, "sea_exit": 0.08}
 FILL_TINT = (0.90, 0.97, 1.10)   # the viewer cools dim baked light itself (lantern.ts fill.cool)
+# The fill on the walls graded by height (round 4, the Tin Gallery mouth's band): (z0, z1, share at z0, tint at z0).
+# On the rock (`HM_Rock*`) the fill is `share` of WALK_FILL at z0 and under, all of it at z1 and over, smoothstep
+# between, its hue going from FILL_TINT times `tint` at z0 to FILL_TINT at z1. The band was the lower 3 m of the back
+# walls (the `HM_Rock_wall` slot, its warm albedo) lit by the fill alone: a flat red-brown strip with the vault's lip a
+# hard line over it, 18 m from the mouth spawn. The lamps' light is left as it was. Tried in the viewer on the live
+# file first (the shell's vertex colours changed in the page): a warm fill on the lower wall, the light there twice as
+# bright and a green tilt each kept the strip (warmer, brighter or green); less and cooler light at the foot, graded up
+# into the vault's, took it away.
+WALL_FILL_GRADE = {"cave_entry": (0.0, 3.0, 0.45, (0.72, 1.0, 1.12))}
+# A cave place's passage that runs out of the shell (round 4): a rock cap, part of the shell (tiled and baked as
+# `HM_Rock`), closing it short of the hull. The Tin Gallery mouth's gallery passage ran to y 21.5 with its end open, and
+# the drawn hull's wall at y 21.0 (HULL_DRAWN) showed through it as a jagged navy hole at the end of the passage (the
+# gallery spawn, turned north). Each: name, the rock piece whose first slot it takes, the plane's centre (x, y) and
+# size (across, up from z0), z0, and how far its surface wanders along y (smooth noise, metres).
+PASSAGE_CAPS = {"cave_entry": (dict(name="HM_Rock_cap_gallery", rock="HM_Rock", centre=(1.25, 20.45), size=(9.0, 6.0),
+                                    z0=-1.8, rough=0.3),)}
+# A cave place's puddles drawn as wet floor (round 4, the Tin Gallery mouth: a flat dark card with a hard edge at the
+# mouth spawn). A puddle's baked light is the floor's drawn colour at the nearest floor corner (its light times its
+# scan's mean) over the puddle map's mean, and its lantern grade (`_tint`, as the shell's) the floor's albedo there over
+# the map's mean: at its edge it draws as the floor round it, lantern or not. Over PUDDLE_FEATHER metres in from the
+# edge both go down to PUDDLE_DARK of that (wet ground is darker), smoothstep. (Round 4's first try kept the puddle's
+# own baked light inside and the reference grade at the edge: half the floor's brightness, still a card.)
+PUDDLE_FEATHER = {"cave_entry": 0.5}
+PUDDLE_DARK = 0.7
 FLOOR_NAMES = ("HM_Ground", "HM_Mere", "HM_GalleryBoards")
 FLOOR_PREFIX = ("HM_Water",)
 NOT_DRAWN_PREFIX = ("HM_Section", "HM_Cut", "HM_CaveHull", "HM_StillCam")
@@ -1210,9 +1246,41 @@ def q_moon_on(look: dict) -> bool:
     return bool(look.get("moon", {}).get("on", True))
 
 
-def add_fill(o, fill: float) -> tuple[float, float]:
-    """Add the ambient floor `fill` (luminance, FILL_TINT's hue) to `o`'s WalkLight; returns the share of corners
-    below 1/255 before and after."""
+def passage_cap(spec: dict):
+    """A rock cap across a passage's end (PASSAGE_CAPS): a grid facing -y at the spec's centre, its points wandering
+    along y by smooth noise, with the first material of the rock piece `spec["rock"]`; linked to the scene. None when
+    that piece is missing."""
+    from mathutils import noise
+    rock = bpy.data.objects.get(spec["rock"])
+    if rock is None or rock.type != "MESH" or not rock.data.materials:
+        log(f"passage cap {spec['name']}: no {spec['rock']}")
+        return None
+    (cx, cy), (w, h), z0, rough = spec["centre"], spec["size"], spec["z0"], spec["rough"]
+    nx, nz = max(2, int(round(w / 0.25))), max(2, int(round(h / 0.25)))
+    verts, faces = [], []
+    for j in range(nz + 1):
+        for i in range(nx + 1):
+            x, z = cx - w / 2 + w * i / nx, z0 + h * j / nz
+            dy = rough * noise.noise(Vector((x * 0.55, z * 0.55, 3.7)))
+            verts.append((x, cy + dy, z))
+    for j in range(nz):
+        for i in range(nx):
+            a = j * (nx + 1) + i
+            faces.append((a, a + 1, a + nx + 2, a + nx + 1))   # wound so the normal faces -y, down the passage
+    me = bpy.data.meshes.new(spec["name"])
+    me.from_pydata(verts, [], faces)
+    me.update()
+    me.materials.append(rock.data.materials[0])
+    me.shade_smooth()
+    o = bpy.data.objects.new(spec["name"], me)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def add_fill(o, fill: float, grade=None) -> tuple[float, float]:
+    """Add the ambient floor `fill` (luminance, FILL_TINT's hue) to `o`'s WalkLight, graded by each corner's height
+    with `grade` (WALL_FILL_GRADE's (z0, z1, share, tint)); returns the share of corners below 1/255 before and
+    after."""
     attr = o.data.color_attributes["WalkLight"]
     n = len(attr.data)
     c = np.empty(n * 4, dtype=np.float32)
@@ -1222,7 +1290,15 @@ def add_fill(o, fill: float) -> tuple[float, float]:
     tint = np.array(FILL_TINT, dtype=np.float32)
     tint /= float(tint @ lum)
     dark0 = float(((c[:, :3] @ lum) < 1.0 / 255.0).mean()) if n else 0.0
-    c[:, :3] += fill * tint
+    if grade is not None and n:
+        z0, z1, share, low = grade
+        t = np.clip((corner_world(o)[:, 2] - z0) / max(z1 - z0, 1e-6), 0.0, 1.0)
+        t = (t * t * (3.0 - 2.0 * t))[:, None]
+        low_tint = tint * np.array(low, dtype=np.float32)
+        low_tint /= float(low_tint @ lum)
+        c[:, :3] += (fill * (share + (1.0 - share) * t) * ((1.0 - t) * low_tint + t * tint)).astype(np.float32)
+    else:
+        c[:, :3] += fill * tint
     attr.data.foreach_set("color", c.ravel())
     dark1 = float(((c[:, :3] @ lum) < 1.0 / 255.0).mean()) if n else 0.0
     return dark0, dark1
@@ -1402,6 +1478,88 @@ def tile_shell(o, means: list) -> dict:
                 ratio_p95=round(float(np.percentile(rl, 95)), 3),
                 clipped=round(float(((A / np.maximum(D, 1e-4) @ lum) > TILE_RATIO[1]).mean()), 4),
                 albedo_mean=[round(float(v), 4) for v in A.mean(axis=0)])
+
+
+def puddle_feather(o, img, floor_drawn, feather: float) -> dict:
+    """The puddle piece `o` (its map `img`) drawn as the wet floor round it (PUDDLE_FEATHER): each vertex's light is the
+    floor's drawn colour at the nearest floor corner over the map's mean, and its `_tint` (the lantern's grade) the
+    floor's albedo there over the map's mean; both times 1 at the puddle's edge, going down to PUDDLE_DARK at `feather`
+    metres in (along its edges, smoothstep). `floor_drawn` is (corner positions, drawn linear RGB, albedo linear RGB)
+    of the floor. Stats."""
+    import bmesh
+    me = o.data
+    nv = len(me.vertices)
+    if not nv:
+        return {}
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    rim = np.zeros(nv, bool)
+    for v in bm.verts:
+        rim[v.index] = v.is_boundary
+    bm.free()
+    ev = np.empty(len(me.edges) * 2, np.int64)
+    me.edges.foreach_get("vertices", ev)
+    ev = ev.reshape(-1, 2)
+    co = np.empty(nv * 3)
+    me.vertices.foreach_get("co", co)
+    M = np.array(o.matrix_world)
+    P = co.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
+    el = np.linalg.norm(P[ev[:, 0]] - P[ev[:, 1]], axis=1)
+    d = np.where(rim, 0.0, np.inf)
+    for _ in range(200):   # the distance in from the edge, along the edges
+        d0 = d.copy()
+        np.minimum.at(d, ev[:, 0], d[ev[:, 1]] + el)
+        np.minimum.at(d, ev[:, 1], d[ev[:, 0]] + el)
+        if np.array_equal(d, d0):
+            break
+    d[~np.isfinite(d)] = feather
+    t = np.clip(d / feather, 0.0, 1.0)
+    t = t * t * (3.0 - 2.0 * t)
+    k = (1.0 - t) + t * PUDDLE_DARK
+    fp, frgb, falb = floor_drawn
+    kd = KDTree(len(fp))
+    for i, p in enumerate(fp):
+        kd.insert(Vector(p), i)
+    kd.balance()
+    near = np.array([kd.find(Vector(p))[1] for p in P])
+    dm = np.maximum(image_mean_linear(img), 1e-4)
+    light = k[:, None] * frgb[near] / dm
+    ratio = np.clip(k[:, None] * falb[near] / dm, TILE_RATIO[0], TILE_RATIO[1])
+    lv = np.empty(len(me.loops), np.int64)
+    me.loops.foreach_get("vertex_index", lv)
+    L = corner_values(me, "WalkLight")
+    lum = np.array([0.2126, 0.7152, 0.0722])
+    own = float((L[:, :3] @ lum).mean())
+    L[:, :3] = light[lv]
+    me.color_attributes["WalkLight"].data.foreach_set("color", L.astype(np.float32).ravel())
+    tint = TINT_REF * ratio ** (1.0 / TINT_GAMMA)
+    if "_tint" in me.attributes:
+        me.attributes.remove(me.attributes["_tint"])
+    me.attributes.new("_tint", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", tint.astype(np.float32).ravel())
+    return dict(vertices=nv, rim=int(rim.sum()), inside=int((t >= 1.0).sum()), own_light=round(own, 4),
+                light=round(float((light @ lum).mean()), 4), ratio_p50=round(float(np.median(ratio @ lum)), 3))
+
+
+def toned_material(m, rgb):
+    """A copy of `m` whose base colour is multiplied by `rgb` (linear; PROP_TONE), for the albedo bake."""
+    t = m.copy()
+    t.name = f"{m.name}@tone"
+    b = principled(t)
+    if b is None:
+        return m
+    bc = b.inputs["Base Color"]
+    if bc.is_linked:
+        src = bc.links[0].from_socket
+        mix = t.node_tree.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        mix.blend_type = "MULTIPLY"
+        mix.inputs["Factor"].default_value = 1.0
+        t.node_tree.links.new(src, mix.inputs["A"])
+        mix.inputs["B"].default_value = (*[float(v) for v in rgb], 1.0)
+        t.node_tree.links.new(mix.outputs["Result"], bc)
+    else:
+        bc.default_value = (*[float(c) * float(v) for c, v in zip(bc.default_value[:3], rgb)], bc.default_value[3])
+    return t
 
 
 def material_albedo(m):
@@ -1620,6 +1778,13 @@ class Wild:
         for o in sc.objects:   # nothing that is not drawn takes part in a bake but the hulls that hold the light in
             if o.type == "MESH" and o.name not in keep_names and not o.name.startswith("HM_CaveHull"):
                 o.hide_render = True
+        caps = []
+        for spec in PASSAGE_CAPS.get(self.scene_id, ()):   # a passage's end closed short of the hull (PASSAGE_CAPS)
+            cap = passage_cap(spec)
+            if cap is not None:
+                self.objs.append(cap)
+                caps.append(dict(name=cap.name, triangles=tris_of(cap.data), material=cap.data.materials[0].name))
+        self.rep["passage_caps"] = caps
         log(f"{len(self.objs)} meshes drawn, {len(dropped)} left out, {len(self.lights)} lights")
 
     # ------------------------------------------------------------ 3. geometry
@@ -1761,7 +1926,7 @@ class Wild:
     def materials(self):
         sc = self.sc
         sc.render.engine = "CYCLES"
-        sc.cycles.device = "CPU"
+        self.rep["cycles_device"] = walk_export().cycles_device(sc)   # the CPU unless WDI_CYCLES_DEVICE names a GPU
         sc.cycles.use_denoising = False
         sc.cycles.max_bounces = 4
         sc.render.bake.margin = 4
@@ -1847,11 +2012,13 @@ class Wild:
                 light_s += bake_vertex_light(o, mats, self.a.bake_samples)
                 smooth_corner_light(o)
                 if fill > 0.0:
-                    d0, d1 = add_fill(o, fill)
+                    grade = WALL_FILL_GRADE.get(self.scene_id) if o.name.startswith("HM_Rock") else None
+                    d0, d1 = add_fill(o, fill, grade)
                     fills[o.name] = dict(dark_before=round(d0, 4), dark_after=round(d1, 4))
                 done.append((o, img))
                 log(f"shell bakes {o.name}: {'tiled' if img is None else str(img.size[0]) + ' px'}, "
                     f"{light_s:.0f}s light so far")
+            floor_drawn, puddles_rep = None, {}
             for o, img in done:
                 me = o.data
                 if img is None:
@@ -1878,6 +2045,14 @@ class Wild:
                         me.materials.append(nm)
                     me.polygons.foreach_set("material_index", new_mi)
                     keep = "WalkTile"
+                    if o.name.startswith("HM_Ground") and floor_drawn is None:   # the puddles' edge (PUDDLE_FEATHER)
+                        M3 = np.asarray(scan_means, np.float64).reshape(-1, 3)[new_mi[loop_polys(me)]]
+                        lvf = np.empty(len(me.loops), np.int64)
+                        me.loops.foreach_get("vertex_index", lvf)
+                        tf = np.empty(len(me.vertices) * 3, np.float32)
+                        me.attributes["_tint"].data.foreach_get("vector", tf)
+                        Rf = (tf.reshape(-1, 3).astype(np.float64)[lvf] / TINT_REF) ** TINT_GAMMA
+                        floor_drawn = (corner_world(o), corner_values(me, "WalkLight")[:, :3] * M3, Rf * M3)
                 else:
                     D = float(np.dot(image_mean_linear(img), [0.2126, 0.7152, 0.0722]))
                     nm = baked_material(f"WL_{o.name}", img, "WalkBake", unlit=True, light_attr="WalkLight")
@@ -1886,6 +2061,9 @@ class Wild:
                     me.materials.clear()
                     me.materials.append(nm)
                     keep = "WalkBake"
+                    feather = PUDDLE_FEATHER.get(self.scene_id, 0.0)
+                    if feather > 0.0 and o.name.startswith(CAVE_WATER) and floor_drawn is not None:
+                        puddles_rep[o.name] = puddle_feather(o, img, floor_drawn, feather)
                 for uvl in [u.name for u in me.uv_layers if u.name != keep]:
                     me.uv_layers.remove(me.uv_layers[uvl])
                 o["wdi_shell_baked"] = True
@@ -1896,6 +2074,7 @@ class Wild:
                 shell_lum.append(Lc * D)
             self.shell_light = (np.concatenate(shell_pts), np.concatenate(shell_lum)) if shell_pts else None
             self.rep["shell_tiles"] = tiles_rep
+            self.rep["puddles_feathered"] = puddles_rep
             self.rep["fill"] = dict(luminance=fill, tint=list(FILL_TINT), objects=fills,
                                     moon_in_bake=self.scene_id in MOON_BAKE and q_moon_on(self.look))
         n_rebaked = n_atlas = 0
@@ -1905,6 +2084,12 @@ class Wild:
             if o.get("wdi_shell_baked"):
                 continue
             me = o.data
+            tones = PROP_TONE.get(self.scene_id, {}).get(o.name.split(".")[0])
+            if tones:   # a material toned before the bake (PROP_TONE)
+                for i, m in enumerate(me.materials):
+                    if m is not None and m.name in tones:
+                        me.materials[i] = toned_material(m, tones[m.name])
+                        self.rep.setdefault("toned", []).append(f"{o.name}: {m.name} x {list(tones[m.name])}")
             need = []
             rebake = me.get("ww_rebake_from")   # a positions-only LOD (simplified()): every map baked from its master
             orig = list(me.materials)
@@ -2028,7 +2213,8 @@ class Wild:
                 alb = material_albedo(m)
                 if alb is None:
                     continue
-                k = min(PROP_FILL_MAX, CAVE_PROP_FILL * (here + PROP_FILL_LANTERN) / max(alb, 1e-3))
+                k = min(PROP_FILL_MAX, CAVE_PROP_FILL * (here + PROP_FILL_LANTERN) / max(alb, PROP_FILL_ALB_MIN))
+                k *= PROP_FILL_SCALE.get(self.scene_id, {}).get(name, 1.0)
                 if m.get("ww_impostor") or name in trees:   # a pine's cards, a tree: flat (IMPOSTOR_CAVE_FILL)
                     k = IMPOSTOR_CAVE_FILL
                 if prop_fill(m, k):
