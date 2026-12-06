@@ -116,7 +116,12 @@ export class Stations {
       const st = stationOfKind(asked);
       if (!st || !spawn || stand(asked) === null)
         return console.warn(`?station=${asked}: no such kind with a view`);
-      this.placed = [{ ...st, propId: 'standin', ...standIn(spawn, stand(asked)!), source: 'spawn' }];
+      // Played where the open file keeps it (its prop, in its room), else one metre ahead of the spawn.
+      const scene = sceneId ? await loadScene(sceneId) : null;
+      const home = placeStations({ root: world.root, collider: world.collider, scene, frame, spawn, stand }).find(
+        (q) => q.kind === asked,
+      );
+      this.placed = [home ?? { ...st, propId: 'standin', ...standIn(spawn, stand(asked)!), source: 'spawn' }];
       const level = Number(this.params.get('level')) || st.row.difficulty;
       this.enter(this.placed[0]!, level, Number(this.params.get('seed')) || 7);
       return;
