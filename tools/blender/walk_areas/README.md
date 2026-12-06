@@ -566,6 +566,33 @@ The new-new seam `reach_bottom` measures 0.105 against live's 0.021 (both review
 the next pass. Sweeps must hide the gamepads (`navigator.getGamepads`): a connected pad moves the walker in a headless
 sweep.
 
+**Round 5, published 2026-12-06** (Pages run 47699209875; all 45 per-area sha256 in the live `walk-index.json` checked
+against the set): `under_levels`, `under_adit`, `under_spar` and `room_manor_hall`.
+
+- *levels*: the round-4 file (which closes live's two navy holes, `seam_white_levels_b_1` heading 180 and
+  `seam_bottom_levels_b_1` heading 90) rebuilt `--raw` from the box's bake with the new `--stub-decimate`: the
+  vertex-lit stub faces past 1.25 m from each seam plane are collapsed in bands (35 %, 20 %, 4 % kept), the stitch band
+  and every lightmapped face locked. Render triangles 434,390 to 376,908 (live had 377,692). **Pass `--stub-decimate`
+  on every levels rebuild**, or it goes back to about 434k.
+- *adit*: the round-4 file (the Air Door's second opening closed) rebuilt `--raw` with the new `--card-fill`: wall
+  cards are vertex-lit, so they missed the viewer's dim-light fill (`LANTERN.fill`) that the lightmapped wall gets and
+  read as flat ochre plates at `undermere_adit` heading 180. The flag runs the same fill on the cards' light. Every
+  cave's cards have this mismatch; the flag is opt-in for now.
+- levels and adit are stitched to each other's and every neighbour's pass-1 seam light from the box. *spar* is the
+  box's round-4 final, which matches (spar_levels 0.035 to 0.022). The box's white, bottom and domes matched too, but
+  they draw the same as live and stay as they were.
+- *manor_hall*: the round-4 risers took the paint material and read flat grey; they use the joinery's wood again and
+  the treads take its ink-floor reference (rooms branch).
+- Not published: *swallow*/*killas*. Round 4's straight Killas slot ran into the Clay Hall's west wall, which caused
+  the black bar at the swallow spawn, the lost drape and killas' 34 m stub. The slot is back in its round-3b bend and
+  killas' `stub_m` back to 4.0, so both rebuild as live (killas byte for byte); nothing to ship.
+  `test_every_seam_arrival_sees_4m_of_passage_ahead` exempts that one seam. *tavern_bar*: its barrels go to lod 0.55
+  (rooms branch, +6.6k triangles over live instead of +34k) and need a rebake before they can ship.
+- Seam steps that moved (luma, `|ln(LA/LB)|`): levels_adit 0.092 to 0.122 and white_levels 0.038 to 0.067, both from
+  the new arrival views (a drive ahead where live had a wall) rather than the light; bottom_levels 0.243 to 0.255.
+- The index is a release asset too: upload `walk-index.json` with the GLBs, or Pages serves the new files under the
+  old hashes.
+
 **The index of the whole map**: 45 areas, 26 seams, 66 doors (cave mouths and room and wild doors) all resolved,
 nothing pending. `walk_index.py` with `--decoded-collision`: 1,258 pass, 0 fail, 117 notes; `check_areas.mjs`: 1,325
 pass, 0 fail, 96 notes. 281 MB of area files in all.

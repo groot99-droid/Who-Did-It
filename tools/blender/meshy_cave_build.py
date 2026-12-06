@@ -3809,6 +3809,92 @@ def fade_stubs(objs: list, ends: list, shell: list = ()) -> dict:
     return rep
 
 
+# Round 5 (2026-12-06): round 4 ended every stub in rock (stub_m to where the neighbour's passage leaves the window's
+# prism), and under_levels' white_levels stub ran 34.6 m down the White Gallery (5.5 m live): the file had 15 % more
+# triangles than live, nearly all of them stub rock meshed at the core's 0.125 m cells (68 k faces past the stitch
+# band). The stub is seen only through its seam, drawn vertex-lit (`_seamv`) and fading to the ink; down a long one
+# it is mostly the prism's flat clip walls. So --stub-decimate collapses the stubs' `_seamv` faces after the light
+# (on the final vertex light, the fade done; no bake is needed again): faces wholly STUB_DEC_BANDS' lo to hi metres
+# past the plane, within STUB_DEC_SIDE of the window, to the band's share (Blender's collapse in edit mode, which
+# interpolates the point attributes: COLOR_0, `_occl`, `_tint`, `_wet`). Locked (never moved): every vertex nearer
+# the plane than the band (the stitch band, SEAM_BAND, both files share stays exact), every vertex of a face left
+# out (the page's faces, the formations' bases) and every vertex on an object's open edge (the chunks meet there).
+STUB_DEC_SIDE = 0.75    # metres round the seam window a stub face may lie and be decimated
+STUB_DEC_BANDS = ((1.25, 4.0, 0.35), (4.0, 7.0, 0.2), (7.0, 1.0e9, 0.04))  # (from m, to m, share of faces kept)
+
+
+def stub_depth(P: np.ndarray, ends: list) -> np.ndarray:
+    """Per point: metres past the plane of the stub whose prism (within STUB_DEC_SIDE of the window, to stub + 0.5 m)
+    holds it, the most of any; -1 outside every stub."""
+    P = np.asarray(P, np.float64)
+    d = np.full(len(P), -1.0)
+    for row in ends:
+        _sid, ax, at, sign, stub, _L, (u0, z0, u1, z1) = row[:7]
+        s = (P[:, ax] - at) * sign
+        m = STUB_DEC_SIDE
+        inside = ((s > 0.0) & (s <= stub + 0.5) & (P[:, 1 - ax] >= u0 - m) & (P[:, 1 - ax] <= u1 + m)
+                  & (P[:, 2] >= z0 - m) & (P[:, 2] <= z1 + m))
+        d = np.where(inside, np.maximum(d, s), d)
+    return d
+
+
+def decimate_stubs(shell: list, ends: list, bands=STUB_DEC_BANDS) -> dict:
+    """The stubs' vertex-lit faces collapsed band by band (the block above), the farthest band first. Returns the
+    faces before and after, per band and in all, and the locked vertices that moved (0: none may)."""
+    import bmesh
+    rep = {"faces_before": 0, "faces_after": 0, "objects": 0, "bands": [], "locked_moved": 0}
+    if not ends:
+        return rep
+    shell = [o for o in shell if o.type == "MESH" and len(o.data.polygons)]
+    rep["faces_before"] = rep["faces_after"] = sum(len(o.data.polygons) for o in shell)
+    if bpy.context.object is not None and bpy.context.object.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    for lo, hi, share in sorted(bands, key=lambda b: -b[0]):
+        brow = {"from_m": lo, "to_m": hi, "share": share, "selected": 0, "removed": 0}
+        for o in shell:
+            me = o.data
+            seamv = np.array([m is not None and m.name.endswith(SEAMV) for m in me.materials] or [False])
+            pm = np.empty(len(me.polygons), np.int32)
+            me.polygons.foreach_get("material_index", pm)
+            lp = np.empty(len(me.loops), np.int32)
+            me.loops.foreach_get("vertex_index", lp)
+            F = lp.reshape(-1, 3)
+            d = stub_depth(_verts(o), ends)
+            sel = seamv[pm] & ((d[F] >= lo) & (d[F] < hi)).all(axis=1)
+            if not sel.any():
+                continue
+            bpy.ops.object.select_all(action="DESELECT")
+            o.select_set(True)
+            bpy.context.view_layer.objects.active = o
+            bpy.ops.object.mode_set(mode="EDIT")
+            bm = bmesh.from_edit_mesh(me)
+            bm.select_mode = {"FACE"}
+            bm.faces.ensure_lookup_table()
+            for f in bm.faces:
+                f.select_set(False)
+            for i in np.flatnonzero(sel).tolist():
+                bm.faces[i].select_set(True)
+            locked = []
+            for v in bm.verts:
+                if v.select and (v.is_boundary or not all(f.select for f in v.link_faces)):
+                    v.select = False
+                if not v.select:
+                    locked.append(v.co.copy())
+            bmesh.update_edit_mesh(me)
+            n0 = len(me.polygons)
+            bpy.ops.mesh.decimate(ratio=share)
+            bm = bmesh.from_edit_mesh(me)
+            have = {tuple(round(c, 5) for c in v.co) for v in bm.verts}
+            rep["locked_moved"] += sum(1 for c in locked if tuple(round(x, 5) for x in c) not in have)
+            bpy.ops.object.mode_set(mode="OBJECT")
+            brow["selected"] += int(sel.sum())
+            brow["removed"] += n0 - len(me.polygons)
+            rep["objects"] += 1
+        rep["bands"].append(brow)
+        rep["faces_after"] -= brow["removed"]
+    return rep
+
+
 # The wall cards (relief_cards) kept their own baked light: standing up to ~12 cm off the wall, they catch more of it
 # than the wall behind, and the sweep of 2026-12-04 still read them as ochre plates and flat rectangles (under_north,
 # rising, white, well, domes, highlevel). Their light cannot be baked again without the card (a saved bake is reused),
@@ -3899,8 +3985,38 @@ def vertex_lit_copy(src: str):
     return MATS[cname]["mat"]
 
 
-def match_cards(forms: list, shell: list) -> dict:
-    """The block above: the cards drawn in the shell's material, lit as the wall round them (card_light_rows)."""
+# Round 5 (2026-12-06): the cards still read as ochre plates on a plain wall (under_adit, undermere_adit 180, where
+# round 4 closed the Air Door's old branch and four cards stand on the new wall in the middle of the view). Their
+# light is the wall's, but the viewer does not draw the two the same: the wall's light comes from the page, and the
+# viewer's dim-light fill (apps/walk/src/lantern.ts at <aomap_fragment>, LANTERN.fill in apps/walk/src/config.ts)
+# takes most of its colour off where it is dim, cools it and lifts it; the cards' vertex light (COLOR_0, a `_seamv`
+# material) multiplies the scan and never meets that fill, so a card keeps the light's full warmth (a cave's light
+# is dim: at the Adit's spawn the fill leaves the wall 35 % of the colour the card shows). With --card-fill each card
+# vertex's light is passed through the same fill first, weighted by the page's own share of the light there
+# (lmap.seam_weight: 0 in the seam's vertex-lit band, where the wall is drawn from COLOR_0 too and has no fill).
+VIEWER_FILL = {"chroma": 0.35, "cool": 0.3, "knee": 0.8, "lift": 0.05}   # LANTERN.fill (apps/walk/src/config.ts)
+VIEWER_COOL = np.array([0.80, 0.95, 1.20])                               # lantern.ts: the fill's cold hue
+
+
+def viewer_fill_rows(rgb: np.ndarray, w=1.0, fill: dict = VIEWER_FILL) -> np.ndarray:
+    """Linear light rows (N, 3) as the viewer's dim-light fill draws a page's light (lantern.ts, AO_ANCHOR): the
+    colour kept falls to `chroma` and a `cool` share of a cold grey comes in as the light's luminance falls under
+    `knee`, and `lift` x dim^2 of the cold hue is added. `w` (scalar or per row) is how much of it to take."""
+    rgb = np.asarray(rgb, np.float64)
+    L = rgb @ _LUM3
+    t = np.clip(L / float(fill["knee"]), 0.0, 1.0)
+    dim = 1.0 - t * t * (3.0 - 2.0 * t)
+    grey = L[:, None] + (1.0 + (float(fill["chroma"]) - 1.0) * dim)[:, None] * (rgb - L[:, None])
+    out = grey + (L[:, None] * VIEWER_COOL[None, :] - grey) * (float(fill["cool"]) * dim)[:, None]
+    out = out + float(fill["lift"]) * (dim * dim)[:, None] * VIEWER_COOL[None, :]
+    w = np.broadcast_to(np.asarray(w, np.float64), (len(rgb),))
+    return rgb + w[:, None] * (out - rgb)
+
+
+def match_cards(forms: list, shell: list, fill_seams: list | None = None) -> dict:
+    """The block above: the cards drawn in the shell's material, lit as the wall round them (card_light_rows). With
+    `fill_seams` (lm_seams' rows: the shell is drawn from the page) each card's light is also taken through the
+    viewer's dim-light fill (viewer_fill_rows) by the page's share of the light there (lmap.seam_weight)."""
     rep = {}
     if not shell or not CARD_ROWS:
         return rep
@@ -3930,6 +4046,10 @@ def match_cards(forms: list, shell: list) -> dict:
         rgba = _point_rgba(o)
         occ = _point_occl(o)
         c_, o_, ok_ = card_light_rows(_verts(o)[vi], piece_v[vi], Ps, Cs, Os, rgba[vi], occ[vi])
+        if fill_seams is not None and ok_.any():
+            wf = lmap.seam_weight(_verts(o)[vi].astype(np.float64), fill_seams) if fill_seams else np.ones(len(vi))
+            c_ = np.array(c_, copy=True)
+            c_[ok_, :3] = viewer_fill_rows(c_[ok_, :3], wf[ok_]).astype(c_.dtype)
         lum0 = rgba[vi, :3].astype(np.float64) @ _LUM3
         rgba[vi] = c_
         me.color_attributes[ATTR].data.foreach_set("color", rgba.ravel())
@@ -4401,6 +4521,10 @@ def parse(argv):
     ap.add_argument("--journey", action="store_true", help="also write <area>_journey.glb (walker's nodes, no Draco)")
     ap.add_argument("--no-lightmap", action="store_true", help="the shell's light per vertex (COLOR_0), as route 3")
     ap.add_argument("--lm-tpm", type=float, default=None, help="the lightmap's texels per metre (else the rule's)")
+    ap.add_argument("--card-fill", action="store_true",
+                    help="take the wall cards' vertex light through the viewer's dim-light fill (viewer_fill_rows)")
+    ap.add_argument("--stub-decimate", action="store_true",
+                    help="collapse the stubs' vertex-lit faces after the light (decimate_stubs; a --raw rebuild may)")
     return ap.parse_args(argv)
 
 
@@ -4602,7 +4726,7 @@ def main(argv) -> int:
         LM["report"]["bake_seconds"] = lsecs
     # the wall cards drawn as the wall behind them, then the stubs' far ends faded into the ink (both on the final
     # vertex light: the stitch and the page are done)
-    cards_rep = match_cards(forms, shell)
+    cards_rep = match_cards(forms, shell, lm_seams(sec.d, built) if (use_lm and a.card_fill) else None)
     if cards_rep:
         log(f"wall cards lit and drawn as the wall: {cards_rep}")
     fade_rep = fade_stubs(bake_objs, stub_ends(sec.d), shell)
@@ -4615,6 +4739,10 @@ def main(argv) -> int:
     if water:
         lk["water"] = wrep
         log(f"water: {wrep}")
+    dec_rep = None
+    if a.stub_decimate:
+        dec_rep = decimate_stubs(shell, stub_ends(sec.d))
+        log(f"stub faces decimated: {dec_rep}")
     # 4. export
     out = {"section": sec.key, "area": aid, "core": {"geometry_md5": report["geometry_md5"], "ok": report["ok"],
                                                      "problems": report["problems"]},
@@ -4632,7 +4760,7 @@ def main(argv) -> int:
            "collision_triangles": coll_tris, "extras": nodes["extras"],
            "rock": {"moss": dict(MOSS), "formation_objects": {o.name: len(o.data.polygons) for o in forms},
                     "wall_cards_relief": dict(RELIEF), "showpiece_sheets_kept": shows_kept,
-                    "wall_cards_as_wall": cards_rep, "stub_fade": fade_rep,
+                    "wall_cards_as_wall": cards_rep, "stub_fade": fade_rep, "stub_decimate": dec_rep,
                     "decor": report.get("formations", {}).get("decor")}}
     if a.glb:
         to_export(bake_objs + others + water, look)
