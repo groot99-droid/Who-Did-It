@@ -6,6 +6,7 @@ import { CylinderGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Group } fro
 import type { PourPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { RAMP, disposeGroup, hideWorldProp, ink, nearest, platePlane, surface } from './look';
+import { place as setModel, wear } from './models';
 import type { StationView, ViewCtx } from './registry';
 
 export const stand = 0.85;
@@ -123,6 +124,11 @@ export function build(ctx: ViewCtx): StationView {
     ring.position.set(0, d.y + H - 0.0125, 0);
     g.add(ring);
   }
+  // The 3D pourer rides the drawn can; the vessel stays drawn, its level to be read (models.ts, once loaded).
+  const oil = ctx.dress === 'lanternPour' || ctx.dress === 'altarOffering';
+  void wear(can, oil ? 'oil_can' : 'water_jug', { fit: 'height', scale: 1.1 });
+  if (ctx.dress === 'lanternPour') void setModel(g, 'storm_lantern', [0.42, 0, 0.05], 0.35, 0.4);
+  if (ctx.dress === 'jailScrub') void setModel(g, 'scrub_brush', [0.36, 0, 0.18], 0.2, 0.9);
   let tilt = 0;
 
   const place = () => {
