@@ -2,6 +2,7 @@
 // slate beside it; the arrows move the marker, A picks. A look-alike's colour and shape stray from the true one by the
 // board's tell, less at a higher level.
 import { Color, Group } from 'three';
+import { place } from '../stations/models';
 import type { StationView, ViewCtx } from '../stations/registry';
 import { ball, box, cyl, flat, lit, machineView } from './kit';
 import { ForageMachine, type ForagePublic } from './rules/forage';
@@ -57,6 +58,11 @@ export function build(ctx: ViewCtx): StationView {
   const ref = plant(kind, false, 0);
   ref.position.set(w / 2 + 0.24, 0.08, -0.02);
   g.add(ref);
+  // 3D plants grow by the bed (models.ts, once loaded); the bed's own stay drawn, their tells to be read.
+  const wild =
+    ctx.dress === 'mushroom' ? ['mushroom_cluster', 'herb_sorrel'] : ['herb_foxglove', 'herb_nettle'];
+  void place(g, wild[0]!, [-w / 2 - 0.22, 0, -0.12], 0.25, 0.5);
+  void place(g, wild[1]!, [-w / 2 - 0.2, 0, 0.14], 0.2, 1.7);
   const marker = box(0.12, 0.012, 0.12, flat(0xf2efe6, 0.8));
   g.add(marker);
 

@@ -1,6 +1,7 @@
 // Chop in the walk (GDD 3.36, approved A625; the rule is `rules/chop.ts`). A trunk with a glowing notch on one side, the
 // axe raised by a swing meter: Left or Right picks the side, A held raises the axe, let go in the band at the top.
 import { Group } from 'three';
+import { wear } from '../stations/models';
 import type { StationView, ViewCtx } from '../stations/registry';
 import { Gauge, box, cap, cyl, flat, lit, machineView } from './kit';
 import { ChopMachine, type ChopPublic } from './rules/chop';
@@ -43,6 +44,7 @@ export function build(ctx: ViewCtx): StationView {
   );
   axe.position.set(0, y - 0.35, 0.3);
   g.add(axe);
+  void wear(axe, 'woodcutter_axe', { turn: [0, -Math.PI / 2, 0], sit: 'base' }); // the 3D axe swings (models.ts)
   const meter = new Gauge(g, t.r + 0.45, y - 0.35, 0.7, 0xe0c050);
   let flash = 0;
   let seen = 0;
