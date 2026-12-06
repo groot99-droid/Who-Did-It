@@ -197,8 +197,17 @@ export class Stations {
               frame,
               spawn,
               stand: this.stand,
-            }).find((q) => q.game && q.game.id === hooked[0]!.game?.id);
-      this.placed = home ? [home, ...hooked.slice(1)] : hooked;
+            }).find((q) => {
+              const id = hooked[0]!.game?.id;
+              return q.game?.id === id || q.crafts?.some((c) => c.id === id);
+            });
+      // A recipe is played at the station that offers it: the station's place, the recipe's game.
+      this.placed = home
+        ? [
+            { ...hooked[0]!, at: home.at, yaw: home.yaw, propId: home.propId, source: home.source },
+            ...hooked.slice(1),
+          ]
+        : hooked;
       const first = this.placed[0]!;
       if ((asked === 'station' || asked === 'board' || asked === 'craft') && first.game) {
         const level = Number(this.params.get('level')) || first.game.difficulty;
