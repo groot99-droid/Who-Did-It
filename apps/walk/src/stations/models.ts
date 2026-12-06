@@ -29,6 +29,11 @@ const LAMP = new Vector3(0.35, 0.8, 0.5).normalize();
 /** The paint a stand-in wears once its model has come: nothing drawn, its children still are. */
 const UNSEEN = new MeshBasicMaterial({ visible: false });
 
+function unseen(paint: MeshBasicMaterial): MeshBasicMaterial {
+  return new MeshBasicMaterial({ visible: false, color: paint.color });
+}
+const ratio = (now: number, was: number) => (was > 0.02 ? Math.min(2, now / was) : 1);
+
 const cache = new Map<string, Promise<Object3D | null>>();
 
 function lightUp(root: Object3D): void {
@@ -83,6 +88,8 @@ export interface Wear {
   scale?: number;
   /** Where in the part's box the model sits: 'centre' (default) or on its floor ('base'). */
   sit?: 'centre' | 'base';
+  /** Other parts the model stands for (a rake's head beside its handle): hidden with the stand-in, not measured. */
+  also?: Object3D[];
 }
 
 /** Fits the model `id` into `standIn` (a mesh or a group of the view's own parts) and hides their paint once it has
@@ -112,9 +119,25 @@ export async function wear(standIn: Object3D, id: string, how: Wear = {}): Promi
   const c = own.getCenter(new Vector3()).multiplyScalar(k);
   const at = inner.getCenter(new Vector3());
   m.position.set(at.x - c.x, how.sit === 'base' ? inner.min.y - own.min.y * k : at.y - c.y, at.z - c.z);
-  standIn.traverse((o) => {
-    if ((o as Mesh).isMesh) (o as Mesh).material = UNSEEN;
-  });
+  // The stand-in keeps a paint of its own, unseen: a view that tints the part for feedback (a flash, a glow) tints
+  // the model by the same ratio.
+  const paint = ([] as Material[]).concat((standIn as Mesh).material ?? [])[0] as
+    MeshBasicMaterial | undefined;
+  const base = paint?.color?.clone();
+  for (const part of [standIn, ...(how.also ?? [])])
+    part.traverse((o) => {
+      if ((o as Mesh).isMesh) (o as Mesh).material = o === standIn && paint ? unseen(paint) : UNSEEN;
+    });
+  if (base && (standIn as Mesh).isMesh) {
+    const now = ((standIn as Mesh).material as MeshBasicMaterial).color;
+    m.traverse((o) => {
+      if (!(o as Mesh).isMesh) return;
+      const mat = (o as Mesh).material as MeshBasicMaterial;
+      (o as Mesh).onBeforeRender = () => {
+        mat.color.setRGB(ratio(now.r, base.r), ratio(now.g, base.g), ratio(now.b, base.b));
+      };
+    });
+  }
   standIn.add(m);
   return m;
 }
