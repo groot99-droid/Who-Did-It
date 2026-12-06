@@ -118,3 +118,26 @@ export async function wear(standIn: Object3D, id: string, how: Wear = {}): Promi
   standIn.add(m);
   return m;
 }
+
+/** Sets the model `id` on `parent` as dressing: its base at `at`, its longest side `size` metres, turned `turn` about
+ * the vertical. Nothing is added when there is no model. */
+export async function place(
+  parent: Object3D,
+  id: string,
+  at: [number, number, number],
+  size: number,
+  turn = 0,
+): Promise<Object3D | null> {
+  const m = await model(id);
+  if (!m) return null;
+  m.rotation.y = turn;
+  m.updateMatrixWorld(true);
+  const box = new Box3().setFromObject(m);
+  const have = box.getSize(new Vector3());
+  const k = size / Math.max(have.x, have.y, have.z, 1e-6);
+  m.scale.multiplyScalar(k);
+  const c = box.getCenter(new Vector3());
+  m.position.set(at[0] - c.x * k, at[1] - box.min.y * k, at[2] - c.z * k);
+  parent.add(m);
+  return m;
+}
