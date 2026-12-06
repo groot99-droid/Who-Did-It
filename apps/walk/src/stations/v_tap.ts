@@ -7,6 +7,7 @@ import { CircleGeometry, CylinderGeometry, Group, Mesh } from 'three';
 import { hideWorldProp, ink, nearest, plate } from './look';
 import { tapMarkerAt, type TapPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { Pose, StationView, ViewCtx } from './registry';
 
@@ -206,6 +207,9 @@ export function build(ctx: ViewCtx): StationView {
     g.add(p);
     return p;
   });
+
+  // The letter and the pinned ones are the 3D sealed letter (models.ts, once loaded).
+  if (atBoard) for (const p of [marker, ...pins]) void wear(p, 'sealed_letter', { scale: 1.6 });
 
   const place = () => {
     track.set(hand.band, pub.bandFrac, hand.marker);
