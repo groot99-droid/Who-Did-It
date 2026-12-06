@@ -60,6 +60,9 @@ export class Stations {
   private placed: Placed[] = [];
   private flow: Flow = IDLE;
   private at: Placed | null = null;
+  /** The open file's root, and the room's own models of the prop being played, hidden while its game is drawn. */
+  private root: Object3D | null = null;
+  private hidden: Object3D[] = [];
   private view: StationView | null = null;
   private board: { public: unknown; solution: unknown } | null = null;
   private group: Group | null = null;
@@ -180,6 +183,7 @@ export class Stations {
     frame: 'village' | 'room' | null,
   ): Promise<void> {
     this.close();
+    this.root = world.root;
     await this.load(Object.keys(VIEWS));
     const hooked = spawn && (await this.hooked(spawn));
     const asked = ['station', 'board', 'craft', 'chore', 'prop'].find((k) => this.params.has(k));
@@ -242,6 +246,7 @@ export class Stations {
     const mod = p.game && this.mods.get(p.game.view);
     if (!mod || !p.game) return;
     this.at = p;
+    this.hideProp(p.propId);
     this.flow = begin(p.game, level, seed);
     this.from = {
       pos: this.camera.position.clone(),
@@ -275,7 +280,19 @@ export class Stations {
     this.pressed.clear();
   }
 
+  /** The game is the prop up close: the room's model of it (its `wdi_id`) would stand inside the game. */
+  private hideProp(id: string): void {
+    this.root?.traverse((o) => {
+      if ((o.userData as { wdi_id?: unknown }).wdi_id === id && o.visible) {
+        o.visible = false;
+        this.hidden.push(o);
+      }
+    });
+  }
+
   private leave(): void {
+    for (const o of this.hidden) o.visible = true;
+    this.hidden = [];
     if (!this.busy) return;
     this.view?.destroy();
     if (this.group) this.scene.remove(this.group);
