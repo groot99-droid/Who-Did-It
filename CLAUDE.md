@@ -6,7 +6,8 @@ A browser multiplayer hidden-role game for 4 to 10 players: a static Phaser clie
 GitHub Pages and an authoritative Colyseus server. V1 is isometric 2.5D (since round 5,
 DECISIONS A49) with pre-rendered and generated sprites; V2 is first-person 3D on the same
 server, rules and world data; its first step is `apps/walk`, a single-player first-person walk through
-the 3D HollowMere (DECISIONS A610), and the game now has two modes, 2.5D and 3D (A613). The quick mode
+the 3D HollowMere (DECISIONS A610). Since 2026-12-06 2.5D is no longer built (A628): the walk becomes the game's
+client and its games the real mechanics (A629, ROADMAP R13), and `apps/client` is frozen until R13.7 removes it. The quick mode
 it once had was removed in round 7 (DECISIONS A115, `GDD.md` 3.11).
 
 Implementation started 2026-10-10 in four parallel sessions and has run in rounds since; `docs/SESSIONS.md`
@@ -30,9 +31,9 @@ says which paths each session owns, round by round. Everything in the layout bel
 ## Layout
 
 ```
-apps/client/      Phaser + Vite client (base '/Who-Did-It/', hash routing), DOM overlay HUD, admin page, Studio
+apps/client/      FROZEN (A629): Phaser + Vite client (base '/Who-Did-It/', hash routing), DOM overlay HUD, admin page, Studio
 apps/server/      Colyseus server: PartyRoom, AdminRoom, StudioRoom, sim/ (Step, Commands, Visibility, Portals, ...)
-apps/walk/        V2 first step (A610): Vite + Three.js first-person walk-through, base '/Who-Did-It/walk/'
+apps/walk/        the game's client from R13 (A610, A629): Vite + Three.js first person, base '/Who-Did-It/walk/'
 packages/shared/  @wdi/shared: schema (builder style, no decorators), protocol, pure rules, constants
 packages/content/ @wdi/content: every rules record, balance, looks, maps, scenes, story (JSON + zod)
 tools/            grid exporter, sprite packer, Blender rig and 3D village build, bot swarm, auto runner

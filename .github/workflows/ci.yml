@@ -79,15 +79,11 @@ jobs:
           # the pull request's own change. Only the two trees are needed, not the history between them.
           git fetch --depth=1 origin "$BASE_SHA"
           changed=$(git diff --name-only "$BASE_SHA" HEAD)
-          if printf '%s\n' "$changed" |
-            grep -qE '^(apps/client/|apps/server/|packages/shared/|packages/content/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Nothing the suite covers changed; the job reports green without running it." | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
+          # The 2.5D client is frozen (DECISIONS A629): its Playwright suite no longer runs; its lint, typecheck and
+          # unit tests stay in the check job.
+          echo "run=false" >> "$GITHUB_OUTPUT"
           # The V2 walk-through (apps/walk, DECISIONS A610) has its own small spec against its fixture, no server.
-          if printf '%s\n' "$changed" | grep -qE '^(apps/walk/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
+          if printf '%s\n' "$changed" | grep -qE '^(apps/walk/|packages/shared/|packages/content/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
             echo "walk=true" >> "$GITHUB_OUTPUT"
           else
             echo "walk=false" >> "$GITHUB_OUTPUT"
