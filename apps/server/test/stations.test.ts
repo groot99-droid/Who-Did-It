@@ -1,6 +1,7 @@
 import type { ColyseusTestServer } from '@colyseus/testing';
 import { balance, classesOfProp, interactions, minigames, scenes, type SceneId } from '@wdi/content';
 import {
+  RATE_LIMITS,
   C2S,
   Phase,
   S2C,
@@ -113,6 +114,8 @@ async function open(party: Party, h: Human, gameId: string): Promise<Start | nul
 }
 
 async function answer(party: Party, h: Human, taskId: string, a: unknown, waitS = 0): Promise<void> {
+  // A hand answers no faster than the message's rate (A630): `RATE_LIMITS` holds a flood to it.
+  advance(party, S(1 / RATE_LIMITS[C2S.minigameResult]!));
   if (waitS > 0) advance(party, S(waitS));
   else {
     // A hand takes as long as its record says (A630): wait that long, less what the board has been open.

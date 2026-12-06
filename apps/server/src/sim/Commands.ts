@@ -1,5 +1,5 @@
 import type { Client } from '@colyseus/core';
-import { C2S, RATE_LIMITS } from '@wdi/shared';
+import { C2S, RATE_BURST_S, RATE_LIMITS } from '@wdi/shared';
 import type { PartyRoom } from '../rooms/PartyRoom';
 import { KeyedBuckets } from '../services/TokenBucket';
 import { runAction } from './Actions';
@@ -39,7 +39,8 @@ export interface QueuedCommand {
 
 export class CommandQueue {
   private items: QueuedCommand[] = [];
-  /** R13.1 (A630): one token bucket per message type, keyed by seat, filled at the type's `RATE_LIMITS` a second. */
+  /** R13.1 (A630): one token bucket per message type, keyed by seat, filled at the type's `RATE_LIMITS` a second,
+   * holding `RATE_BURST_S` seconds' worth. */
   private limits = new Map<string, KeyedBuckets>();
   /** Messages dropped over their rate, by seat: counted, never answered. */
   readonly dropped = new Map<string, number>();
@@ -47,7 +48,7 @@ export class CommandQueue {
   /** `input.move` keeps only the newest per client: one is applied per tick, newest wins (5.6). */
   private moves = new Map<string, unknown>();
 
-  /** The wall clock in ms; a test passes its own. */
+  /** The clock in ms: the room's tick (`PartyRoom`); the wall clock by default. */
   constructor(private readonly now: () => number = Date.now) {}
 
   push(client: Pick<Client, 'sessionId'>, type: string, payload: unknown): void {
@@ -65,7 +66,7 @@ export class CommandQueue {
     const rate = (RATE_LIMITS as Record<string, number | undefined>)[type];
     if (rate === undefined) return true;
     let buckets = this.limits.get(type);
-    if (!buckets) this.limits.set(type, (buckets = new KeyedBuckets(rate, rate)));
+    if (!buckets) this.limits.set(type, (buckets = new KeyedBuckets(rate * RATE_BURST_S, rate)));
     return buckets.take(seat, this.now());
   }
 
