@@ -17,6 +17,7 @@ import {
 import type { WellBand, WellPublic, WellReveal } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
 import { PAL, RAMP, surface } from './look';
+import { place, wear } from './models';
 import { drawn, ease, flat, freeGroup } from './tavern_kit';
 
 export const stand = 0.85;
@@ -130,6 +131,9 @@ export function build(ctx: ViewCtx): StationView {
   const coin = new Mesh(new CylinderGeometry(0.014, 0.014, 0.003, 16), flat(RAMP.brass[2]!));
   coin.rotation.x = Math.PI / 2;
   g.add(wall, inner, rim, water, ripple, meter, coin);
+  // The 3D coin rides the drawn one's fall; a bucket stands by the wall (models.ts, once loaded).
+  void wear(coin, 'copper_coin', { turn: [Math.PI / 2, 0, 0] });
+  void place(g, 'well_bucket', [0.6, 0, 0.12], 0.32, -0.6);
 
   let band: WellBand | null = null;
   let t = -1;

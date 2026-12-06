@@ -9,6 +9,7 @@ import { SAFE_MAX_LAPS, safeDist, safeFeel, type SafeAnswer, type SafePublic } f
 import type { Action } from './actions';
 import type { StationView, ViewCtx } from './registry';
 import { PAL, RAMP, hideWorldProp, surface } from './look';
+import { wear } from './models';
 import { drawn, flat, freeGroup } from './tavern_kit';
 
 export const stand = 0.62;
@@ -150,6 +151,8 @@ export function build(ctx: ViewCtx): StationView {
     return l;
   });
   g.add(body, door, dialHolder, index, lever, handle);
+  // The 3D strongbox takes the body's place once loaded (models.ts); door, dial and lamps stay drawn to be read.
+  void wear(body, 'strongbox_safe');
 
   const turn = (way: 1 | -1) => {
     const r = hand.turn(way);

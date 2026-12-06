@@ -15,6 +15,7 @@ import {
 import type { DicePublic, DiceReveal, ServedStep } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
 import { PAL, RAMP, hideWorldProp, platePlane, surface } from './look';
+import { place } from './models';
 import { drawn, flat, freeGroup } from './tavern_kit';
 
 export const stand = 0.62;
@@ -155,6 +156,9 @@ export function build(ctx: ViewCtx): StationView {
   felt.rotation.x = -Math.PI / 2;
   felt.position.set(0, TOP + 0.001, -0.08);
   g.add(top, felt);
+  // The 3D cup and a coin stack beside the tray, once loaded (models.ts); the dice keep their faces to be read.
+  void place(g, 'dice_cup', [-0.36, TOP, -0.22], 0.12);
+  void place(g, 'coin_stack', [-0.36, TOP, 0.06], 0.035);
 
   const die = (x: number, z: number) => {
     const m = new Mesh(new BoxGeometry(SIZE, SIZE, SIZE), [edge, edge, faces[0]!, side, side, side]);

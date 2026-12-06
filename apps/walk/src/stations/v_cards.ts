@@ -7,6 +7,7 @@ import { CylinderGeometry, Mesh, PlaneGeometry, type MeshBasicMaterial } from 't
 import type { CardsPublic, CardsReveal, ServedStep } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
 import { PAL, RAMP, hideWorldProp, platePlane, surface } from './look';
+import { place } from './models';
 import { drawn, flat, freeGroup } from './tavern_kit';
 
 export const stand = 0.62;
@@ -153,6 +154,7 @@ export function build(ctx: ViewCtx): StationView {
   deck.rotation.x = -Math.PI / 2;
   deck.position.set(0.22, TOP + 0.008, -0.3);
   g.add(deck);
+  void place(g, 'coin_stack', [-0.42, TOP, -0.3], 0.035); // 3D dressing, once loaded (models.ts)
 
   const laid: Mesh[] = [];
   /** Lays the cards of one hand in a row at `z`, faces from `cards` (null: face down). */
