@@ -199,15 +199,21 @@ describe('station games: every row opens and is answered', () => {
     },
   );
 
-  it('refuses a bare done and an empty record, and keeps the board open for another try', async () => {
+  it('refuses a bare done and an empty record, keeps the board open for another try, and loses it at the cap', async () => {
     const { party, me } = await world();
     const start = (await open(party, me, 'kneadDough'))!;
-    for (const junk of [null, {}, { done: true }, { marks: [] }, { assist: true }]) {
-      await answer(party, me, start.taskId, junk);
+    const junk = [null, {}, { done: true }, { marks: [] }, { assist: true }];
+    const cap = balance.minigames.anticheat.maxRetries; // A630
+    expect(junk.length).toBeGreaterThanOrEqual(cap);
+    for (const j of junk.slice(0, cap - 1)) {
+      await answer(party, me, start.taskId, j);
       expect(reasons(me).at(-1)).toBe('BAD_REQUEST');
     }
     expect(openStation(party.room, me.id)).toBeDefined();
     expect(ends(me)).toEqual([]);
+    await answer(party, me, start.taskId, junk[cap - 1]);
+    expect(openStation(party.room, me.id)).toBeUndefined();
+    expect(ends(me).at(-1)).toMatchObject({ done: true, won: false, line: 'station.lost' });
   });
 });
 

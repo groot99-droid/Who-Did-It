@@ -22,3 +22,12 @@ export function tooFast(
   const least = (b.minS as Record<string, number>)[kind];
   return least !== undefined && openS < least;
 }
+
+/**
+ * Counts a wrong answer to an open board (A630). True at the `maxRetries`-th: the caller then closes the board as a
+ * failure, and a fresh hold deals a new one, so a board cannot be answered at random until something sticks.
+ */
+export function spentByWrong(open: { wrong?: number }): boolean {
+  open.wrong = (open.wrong ?? 0) + 1;
+  return open.wrong >= balance.minigames.anticheat.maxRetries;
+}
