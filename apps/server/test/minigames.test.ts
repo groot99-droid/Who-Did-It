@@ -138,13 +138,15 @@ describe('the task hold', () => {
     const start = await open(party, h, 'mendFence');
     expect(start?.kind).toBe('crates');
     const good = cratesAnswer(start?.public);
-    await answer(party, h, 'mendFence', { placed: good.placed, stop: good.stop > 0.5 ? 0 : 1 });
-    await answer(party, h, 'mendFence', { done: true });
-    await answer(party, h, 'mendFence', 'done');
+    // Wrong answers short of the cap (A630) keep the board open; the cap itself is the anti-cheat case below.
+    const wrong = [{ placed: good.placed, stop: good.stop > 0.5 ? 0 : 1 }, { done: true }, 'done'];
+    const tries = balance.minigames.anticheat.maxRetries - 1;
+    expect(tries).toBeGreaterThanOrEqual(2);
+    for (const w of wrong.slice(0, tries)) await answer(party, h, 'mendFence', w);
     expect(me.priv.tasks[0]?.done).toBe(false);
     expect(qty(me, 'planks')).toBe(2);
     expect(party.room.state.taskBar).toBe(0);
-    expect(errors(h).filter((c) => c === ErrorCode.cannot).length).toBeGreaterThanOrEqual(3);
+    expect(errors(h).filter((c) => c === ErrorCode.cannot).length).toBeGreaterThanOrEqual(tries);
     await answer(party, h, 'mendFence', good);
     expect(me.priv.tasks[0]?.done).toBe(true);
     expect(qty(me, 'planks')).toBe(0);
