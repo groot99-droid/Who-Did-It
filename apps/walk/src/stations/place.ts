@@ -219,7 +219,8 @@ const standOf = (p: PlaceInput, t: Thing): number | null =>
   t.game ? p.stand(t.game.view) : t.take ? TAKE_STAND : null;
 
 /** A prop whose open side has no room to stand (a mixer against a bench, an oven in a corner): the game at the first
- * of sixteen headings round it, nearest that side first, with free floor for the player at about the prop's level.
+ * of sixteen headings round it, nearest that side first, with free floor for the player at about the prop's level
+ * (stepping out up to 1.5 m past furniture in front of it).
  * Null when it is boxed in, and the game falls back to the spawn. */
 export function aroundProp(
   c: Collider,
@@ -235,12 +236,15 @@ export function aroundProp(
     let k = 0;
     while (k < 1.5 && blocked(c, at.x + d.x * k, refY + 0.3, at.z + d.z * k, 0.1)) k += 0.25;
     if (k >= 1.5) continue;
-    const gx = at.x + d.x * k;
-    const gz = at.z + d.z * k;
-    const ground = c.groundBelow(gx + d.x * stand, refY + 2, gz + d.z * stand, 5);
-    if (ground === null || Math.abs(ground - refY) > 1.2) continue;
-    if (blocked(c, gx + d.x * stand, ground, gz + d.z * stand)) continue;
-    return { at: new Vector3(gx, ground, gz), yaw: yawFacing(d.x, d.z) };
+    // Furniture before the prop (a desk under the telegraph): the game steps out to its front.
+    for (let e = 0; e <= 1.5; e += 0.25) {
+      const gx = at.x + d.x * (k + e);
+      const gz = at.z + d.z * (k + e);
+      const ground = c.groundBelow(gx + d.x * stand, refY + 2, gz + d.z * stand, 5);
+      if (ground === null || Math.abs(ground - refY) > 1.2) continue;
+      if (blocked(c, gx + d.x * stand, ground, gz + d.z * stand)) continue;
+      return { at: new Vector3(gx, ground, gz), yaw: yawFacing(d.x, d.z) };
+    }
   }
   return null;
 }
