@@ -7,6 +7,7 @@ import { tapMarkerAt, type CratesPublic } from '@wdi/shared/rules';
 import { CylinderGeometry, Mesh, type Group } from 'three';
 import type { Action } from './actions';
 import { ink, nearest } from './look';
+import { wear, type Wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -39,6 +40,7 @@ function block(g: Group) {
   const game = box(0.2, 0.1, 0.12, 0x7a4a34);
   game.position.set(0.3, 0.965, -0.06);
   g.add(cleaver, handle, game);
+  void wear(cleaver, 'cleaver', { also: [handle], scale: 1.5 }); // the 3D cleaver (models.ts)
 }
 
 /** The jail's sparring post: a padded post with two arms; each jab lands a strike mark up it. */
@@ -163,6 +165,15 @@ export function build(ctx: ViewCtx): StationView {
     g.add(p);
     return p;
   });
+  // The 3D planks, sacks or crates ride the drawn pieces, at the pieces' height so the stack reads the same.
+  const model: [string, Wear] | undefined = (
+    {
+      fenceCrates: ['fence_plank', { turn: [Math.PI / 2, Math.PI / 2, 0], fit: 'height' }],
+      flourCrates: ['flour_sack', { fit: 'height' }],
+      coldCrates: ['wooden_crate', { fit: 'height' }],
+    } as Record<string, [string, Wear]>
+  )[ctx.dress ?? ''];
+  if (model) for (const p of pieces) void wear(p, ...model);
   const dial = gauge(g, GAUGE, 'y');
   dial.group.position.set(-0.3, shelfY - 0.1, 0);
   d.props?.(g);

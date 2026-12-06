@@ -8,6 +8,7 @@ import type { Group, Mesh, MeshBasicMaterial } from 'three';
 import type { LockAttempt, LockpickPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { nearest } from './look';
+import { wear } from './models';
 import { box, dispose } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -154,6 +155,7 @@ const DRESS: Record<string, Dress> = {
         return b;
       });
       g.add(chest, lid, ...bands);
+      void wear(chest, 'oak_chest', { also: [lid, ...bands], sit: 'base' }); // the 3D chest (models.ts)
     },
   },
 };
@@ -212,6 +214,7 @@ export function build(ctx: ViewCtx): StationView {
   // The pick in the keyhole: it tilts with the tension.
   const pick = box(0.16, 0.008, 0.008, 0xc0c4ca);
   g.add(track, fill, snap, pick);
+  void wear(pick, 'lock_picks', { turn: [0, 0, Math.PI / 2] }); // the 3D picks ride the drawn one (models.ts)
   const held = { up: false, down: false };
   let jolt = 0;
 
