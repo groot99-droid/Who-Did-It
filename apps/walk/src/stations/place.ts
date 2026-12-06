@@ -340,13 +340,26 @@ export function aroundProp(
   return null;
 }
 
+/** Stations whose own area is not built yet, set meanwhile in a built file of the same kind of place, on its open
+ * ground, with their station model standing there: the forge as a farrier's forge in the stable yard by the feed
+ * trough (the smithy, `bp_smithy`, is not built), the kiln in the forest clearing by the woodpile, as the charcoal
+ * kilns of `bp_woods`. By scene id; tiles in that scene's grid. */
+export const WALK_PROPS: Record<string, (SceneProp & { model: string; size: number })[]> = {
+  overworld: [{ id: 'ov.walk_forge', kind: 'forge', x: 57, y: 13, model: 'smith_forge', size: 1.2 }],
+  forest: [{ id: 'fo.walk_kiln', kind: 'kiln', x: 27, y: 26, model: 'brick_kiln', size: 1.3 }],
+};
+export const walkProp = (id: string) =>
+  Object.values(WALK_PROPS)
+    .flat()
+    .find((q) => q.id === id);
+
 /** Every station of an open file, by the rule at the top. */
 export function placeStations(p: PlaceInput): Placed[] {
   const out: Placed[] = [];
   const s =
     Number((p.root.userData as Record<string, unknown>).wdi_tile_m) ||
     (p.frame === 'room' ? ROOM_TILE_M : TILE_M);
-  const props = p.scene?.props ?? [];
+  const props = [...(p.scene?.props ?? []), ...(WALK_PROPS[p.scene?.id ?? ''] ?? [])];
   const empties = findStationEmpties(p.root);
   for (const e of empties) {
     const prop = props.find((q) => q.id.replace('.', '') === e.name);
