@@ -1220,6 +1220,9 @@ def uv_box(ob, scale: float = 1.0) -> None:
 # ---------------------------------------------------------------- the shell
 
 
+STAIR_TREAD_K, STAIR_STRING_K = 1.9, 0.55    # a flight up's treads and strings against the joinery's wood factor
+
+
 def make_materials(fr: Frame) -> dict:
     """The shell's materials: the floor scan, the plaster detail (walls, ceiling, cornice, the window's paint), the
     joinery's grain, cloth, glass, metal, the flame, the snow."""
@@ -1239,6 +1242,14 @@ def make_materials(fr: Frame) -> dict:
     wood = detail_image("T_wood", mib.mr.texture_path("joinery", "diff", res="1k"), 512, gain=0.6, mean=0.85)
     f = tuple(min(1.0, v / 0.85) for v in hex_lin(cfg["wood_colour"]))
     out["wood"] = RMat("M_wood", wood, f, rough=0.45, spec=0.35, albedo=tuple(v * 0.85 for v in f))
+    if any((m_.get("flight") or {}).get("up") for m_ in fr.markers):
+        # a flight up's three tones (build_flight_up): worn treads lighter than the joinery, risers in the room's
+        # paint, the strings a darker stain (the review of 2026-12-05: the manor's flight, all in one wood, read as
+        # one solid stepped block; risers in a dark stain as well were tried and hardly showed in the night's
+        # light). Made only in a room with a flight up, so no other room's GLB changes.
+        for key, k_ in (("tread", STAIR_TREAD_K), ("string", STAIR_STRING_K)):
+            f_ = tuple(min(1.0, v * k_) for v in f)
+            out[key] = RMat(f"M_stair_{key}", wood, f_, rough=0.45, spec=0.35, albedo=tuple(v * 0.85 for v in f_))
     linen = detail_image("T_linen", mib.mr.texture_path("linen", "diff", res="1k"), 512, gain=1.4, mean=0.86)
     lc = cfg["look"]["linen"]
     out["linen"] = RMat("M_linen", linen, tuple(v / 0.86 for v in hex_lin(lc)), rough=0.9, kind="cloth",
@@ -1542,11 +1553,13 @@ CEIL_T = 0.2        # a flight up's hole: the ceiling's depth at its edges, in t
 def build_flight_up(fr: Frame, mt: dict, e: dict, fl: dict) -> dict:
     """A flight up into a hole in the ceiling (G12, second part; the loader's _flight_up): a tread and a riser a step
     from the base toward `dir`, under the ceiling, through the hole and on above it for `over` metres into the dark;
-    each open side closed down to the floor by a stepped string in the joinery's wood, and the flight's end under the
+    each open side closed down to the floor by a stepped string, and the flight's end under the
     hole's far edge by a plaster panel (the space under the stairs is shut); above the ceiling a shaft lined in the
     wall's plaster with the ceiling's depth (CEIL_T) in wood at the hole's edges, a floor over the ceiling past the
     hole and a cap at `top`. One object, `Stairs_<id>`, of kind `stairs`; the collision is the loader's one box over
-    the flight's run under the ceiling, floor to ceiling (collision())."""
+    the flight's run under the ceiling, floor to ceiling (collision()). Three tones (make_materials): the treads a
+    lighter worn wood, the risers the room's paint, the strings a darker stain, so each step reads; the shaft's wood
+    stays the joinery's."""
     x0, y0, x1, y1 = fl["well"]
     d, base, near, far = fl["dir"], fl["base"], fl["near"], fl["far"]
     steps, H, zt = fl["steps"], fr.H, fl["top"]
@@ -1557,6 +1570,7 @@ def build_flight_up(fr: Frame, mt: dict, e: dict, fl: dict) -> dict:
     a0, a1 = (y0, y1) if along_x else (x0, x1)
     lo_side, hi_side = ("S", "N") if along_x else ("W", "E")
     wood, plaster = mt["wood"], mt["wall"]
+    tread, riser, string = mt.get("tread", wood), mt.get("paint", wood), mt.get("string", wood)
 
     def W(u, c, z):                 # (u from the base, across, z) -> world
         return (base + sg * u, c, z) if along_x else (c, base + sg * u, z)
@@ -1577,9 +1591,9 @@ def build_flight_up(fr: Frame, mt: dict, e: dict, fl: dict) -> dict:
     b = Builder()
     prev = 0.0
     for i, (u0, u1, top) in enumerate(steps):
-        _quad(b, [W(u0, a0, top), W(u1, a0, top), W(u1, a1, top), W(u0, a1, top)], (0, 0, 1), wood, uv_t)
+        _quad(b, [W(u0, a0, top), W(u1, a0, top), W(u1, a1, top), W(u0, a1, top)], (0, 0, 1), tread, uv_t)
         if not (i == 0 and abs(base - base_wall) < e_):             # the first riser on a wall is the wall
-            _quad(b, [W(u0, a0, prev), W(u0, a1, prev), W(u0, a1, top), W(u0, a0, top)], back, wood, uv_r)
+            _quad(b, [W(u0, a0, prev), W(u0, a1, prev), W(u0, a1, top), W(u0, a0, top)], back, riser, uv_r)
         prev = top
         if u0 < far - e_:           # the strings: each open side shut from the floor to the tread, under the ceiling
             ua, zb_ = min(u1, far), min(top, H)
@@ -1587,7 +1601,7 @@ def build_flight_up(fr: Frame, mt: dict, e: dict, fl: dict) -> dict:
                 if side in fl["on_wall"]:
                     continue
                 out = (sgn * across[0], sgn * across[1], 0.0)
-                _quad(b, [W(u0, c, 0.0), W(ua, c, 0.0), W(ua, c, zb_), W(u0, c, zb_)], out, wood, uv_s)
+                _quad(b, [W(u0, c, 0.0), W(ua, c, 0.0), W(ua, c, zb_), W(u0, c, zb_)], out, string, uv_s)
     # the end of the run under the ceiling: from the floor to the tread that ends at the hole's far edge
     under_top = max([t for (u0, u1, t) in steps if u1 <= far + e_] or [0.0])
     _quad(b, [W(far, a0, 0.0), W(far, a1, 0.0), W(far, a1, under_top), W(far, a0, under_top)], nu, plaster, uv_r)
@@ -5703,7 +5717,18 @@ def save_raw(path: str, objs: list, groups: dict, samples: int = 0, seconds: flo
     log("saved the raw bake", path)
 
 
-def load_raw(path: str, objs: list) -> dict:
+RAW_REMAPPED: list = []     # --raw-remap: the meshes whose saved light was carried onto split vertices (load_raw)
+RAW_REMAP_WAS = {"M_stair_tread": "M_wood", "M_stair_string": "M_wood", "M_paint": "M_wood"}   # a flight up's
+#                 tones replaced the joinery's wood on its treads, strings and risers (build_flight_up, 2026-12-05)
+
+
+def load_raw(path: str, objs: list, remap: bool = False) -> dict:
+    """The saved light of every mesh (save_raw). A mesh whose vertices differ from the saved ones stops the run,
+    unless `remap` (--raw-remap) and its vertices are the saved ones split and nothing else: each stands within
+    0.1 mm of exactly one saved vertex and every saved vertex is used (a material seam added on a flight's treads,
+    risers and strings splits its welded vertices; the light at a point is the light the bake found there). The
+    bounce off the faces whose material changed stays the old one until the next bake: the manifest names those
+    meshes (source.rawRemapped) and a note says so."""
     z = np.load(path)
     out = {}
     RAW_META.update(samples=int(z["meta|samples"]) if "meta|samples" in z else None,
@@ -5717,12 +5742,73 @@ def load_raw(path: str, objs: list) -> dict:
         co = np.empty(len(me.vertices) * 3, np.float32)
         me.vertices.foreach_get("co", co)
         key = f"{o.name}|co"
+        idx = None
         if key not in z or z[key].shape != (len(me.vertices), 3) or \
                 float(np.abs(z[key] - co.reshape(-1, 3)).max()) > 1e-4:
-            raise SystemExit(f"--raw {path}: {o.name} does not match this build's geometry; bake again")
-        out[o.name] = {k.split("|", 1)[1]: z[k] for k in z.files if k.startswith(o.name + "|")
-                       and not k.endswith(("|co", "|mat"))}
+            if remap and key in z:
+                mats = [m.name if m else "" for m in me.materials]
+                now_mat = [mats[i] if i < len(mats) else "" for i in obj_mat_rows(o)]
+                saved_mat = z[f"{o.name}|mat"].tolist() if f"{o.name}|mat" in z else [""] * len(z[key])
+                idx = _raw_split_index(z[key], co.reshape(-1, 3), saved_mat, now_mat)
+            if idx is None:
+                raise SystemExit(f"--raw {path}: {o.name} does not match this build's geometry; bake again")
+            RAW_REMAPPED.append(dict(obj=o.name, saved=int(len(z[key])), now=int(len(me.vertices))))
+            log(f"--raw-remap: {o.name}: the saved light of {len(z[key])} vertices carried onto {len(me.vertices)}")
+        out[o.name] = {k.split("|", 1)[1]: (z[k] if idx is None else _raw_take(z[k], idx)) for k in z.files
+                       if k.startswith(o.name + "|") and not k.endswith(("|co", "|mat"))}
     return out
+
+
+def _raw_split_index(saved, now, saved_mat, now_mat):
+    """For each vertex of `now`, the saved vertices it takes its light from (within 0.1 mm: the light at a point is
+    the light the bake found there); else None. Where the saved mesh has more than one vertex at a point (an older
+    material seam, or a vertex split into its edge fans), a vertex takes those of its own material, else those of the
+    one material there that no vertex of `now` at that point has (the joinery's wood is a tread, a riser or a string
+    now), and the mean of them when there are several; a point where that leaves a doubt, or a saved point no
+    vertex takes, stops the remap."""
+    from mathutils.kdtree import KDTree
+    saved = np.asarray(saved, np.float64)
+    kd = KDTree(len(saved))
+    for i, p in enumerate(saved):
+        kd.insert(Vector(p), i)
+    kd.balance()
+    take = [None] * len(now)
+    at = {}
+    for i, p in enumerate(now):
+        hits = tuple(sorted(h[1] for h in kd.find_range(Vector(p), 1e-4)))
+        if not hits:
+            log(f"--raw-remap: no saved vertex within 0.1 mm of {tuple(round(float(v), 4) for v in p)}")
+            return None
+        at.setdefault(hits, []).append(i)
+    used = set()
+    for hits, here in at.items():
+        by = {}
+        for h in hits:
+            by.setdefault(saved_mat[h], []).append(h)
+        rest = [m_ for m_ in by if m_ not in {now_mat[i] for i in here}]
+        for i in here:
+            was = nm(RAW_REMAP_WAS.get(now_mat[i][len(nm("")):], "")) if now_mat[i].startswith(nm("")) else ""
+            if now_mat[i] in by:
+                take[i] = by[now_mat[i]]
+            elif was in by:
+                take[i] = by[was]
+            elif len(rest) == 1:
+                take[i] = by[rest[0]]
+            else:
+                log(f"--raw-remap: no one saved material for {now_mat[i]} at "
+                    f"{tuple(round(float(v), 4) for v in saved[hits[0]])} (saved {sorted(by)})")
+                return None
+            used.update(take[i])
+    if len(used) != len(saved):
+        log(f"--raw-remap: {len(saved) - len(used)} saved vertices taken by none")
+        return None
+    return take
+
+
+def _raw_take(arr, take):
+    """A saved per-vertex array carried onto the vertices of `take` (_raw_split_index): each the mean of its own."""
+    arr = np.asarray(arr)
+    return np.stack([arr[t].mean(axis=0) if len(t) > 1 else arr[t[0]] for t in take]).astype(arr.dtype)
 
 
 def quick_light(objs: list, lights: list) -> None:
@@ -6900,6 +6986,46 @@ def spawn_room(boxes: list, x: float, y: float, holes: list | None = None, porta
     return best[1], best[2], r0, best[0]
 
 
+SPAWN_ARRIVE_M = 1.9    # a room file's arrival (spawn_arrive) stands within this of a portal of its room
+
+
+def spawn_arrive(boxes: list, holes: list, portals: tuple, sid: str, view, tile_xy: tuple) -> tuple:
+    """A spawn's arrival as its room file gives it: the view `arrive_<spawnId>` ([eye x, y, z], [target x, y, z],
+    the field of view) puts the spawn at the eye's (x, y), facing the one of n, e, s, w the target lies along (the
+    contract's spawns face the four ways: cc_struct). The review of 2026-12-05 chose two by their frames in the walk
+    viewer (the apothecary's stair foot framed tight on the flight's string, the tavern back room's door arrival
+    with the dartboard cut by the frame's edge), where the rules (spawn_clear, spawn_room, spawn_facing) score open
+    floor and lamps and cannot see a picture cut at the frame's edge. It must stand within SPAWN_ARRIVE_M of a portal
+    of the room, SPAWN_CLEAR_M off every box the capsule meets, over none of the floor's openings, in the walk flood
+    from the spawn's tile and with SPAWN_VIEW_M clear ahead at eye height; else the build stops. Returns (x, y,
+    facing)."""
+    (ex, ey, _ez), (tx, ty, _tz) = view[0], view[1]
+    ex, ey, dx, dy = float(ex), float(ey), float(tx) - float(ex), float(ty) - float(ey)
+    where = f"views.arrive_{sid}"
+    if abs(dx) > 1e-6 and abs(dy) > 1e-6 or abs(dx) + abs(dy) < 1e-6:
+        raise SystemExit(f"meshy_room_build: {where}: the target must lie due n, e, s or w of the eye (a spawn faces "
+                         f"one of the four ways), not ({dx:+.2f}, {dy:+.2f})")
+    facing = ("e" if dx > 0 else "w") if abs(dx) > 1e-6 else ("n" if dy > 0 else "s")
+    stand = [b for n, b in boxes if n not in ("floor", "ceiling") and b[5] > STEP_H and b[2] < BODY_H]
+    near = min((math.hypot(ex - px, ey - py) for px, py in portals), default=99.0)
+    gap = min((box_gap(b, ex, ey) for b in stand), default=99.0)
+    hole = any(box_gap((h[0], h[1], 0.0, h[2], h[3], 0.0), ex, ey) < CAPSULE_R for h in holes or ())
+    ahead = clear_run(boxes, ex, ey, FACING_XY[facing])
+    tx_, ty_ = tile_xy
+    reach = math.hypot(ex - tx_, ey - ty_)
+    flood = walk_flood_near(stand, tx_, ty_, reach + 0.1, 0.025)
+    cell = (int(round((ex - tx_) / 0.025)), int(round((ey - ty_) / 0.025)))
+    bad = [m_ for m_, ok_ in ((f"{near:.2f} m from the nearest portal (at most {SPAWN_ARRIVE_M:g})",
+                               near <= SPAWN_ARRIVE_M + 1e-9),
+                              (f"{gap:.2f} m off the nearest box (at least {SPAWN_CLEAR_M:g})", gap >= SPAWN_CLEAR_M - 1e-6),
+                              ("over an opening in the floor", not hole),
+                              (f"{ahead:.2f} m clear ahead (at least {SPAWN_VIEW_M:g})", ahead >= SPAWN_VIEW_M),
+                              ("out of the walk flood from its tile", reach < 1e-6 or cell in flood)) if not ok_]
+    if bad:
+        raise SystemExit(f"meshy_room_build: {where} ({ex:.2f}, {ey:.2f}) facing {facing}: " + "; ".join(bad))
+    return ex, ey, facing
+
+
 def contract_nodes(fr: Frame, doors: list, boxes: list | None = None) -> dict:
     """Spawn_<sceneId>_<spawnId> at each spawn tile's centre on the floor (spawn_clear moves one that stands within
     SPAWN_CLEAR_M of a box off it: wdi_spawn_moved, the row's `moved`), looking along its facing (spawn_facing
@@ -6950,6 +7076,17 @@ def contract_nodes(fr: Frame, doors: list, boxes: list | None = None) -> dict:
             run_b = clear_run(boxes, x, y, FACING_XY[before])
             if before != facing and run_b >= SPAWN_VIEW_M:
                 facing, run = before, run_b
+        arrive = (CFG.get("views") or {}).get("arrive_" + s["id"]) if is_v2() else None
+        if arrive is not None:      # the room file's own arrival (spawn_arrive): after the rules above, over them
+            ax, ay, af = spawn_arrive(boxes or [], holes, portal_xy, s["id"], arrive, (x0_, y0_))
+            log(f"spawn {s['id']}: the room file's arrival ({ax:.2f}, {ay:.2f}) facing {af} "
+                f"(the rules had ({x:.2f}, {y:.2f}) facing {facing})")
+            if (ax, ay) != (x0_, y0_):
+                nudged = dict(nudged or {}, fromM=[round(x0_, 3), round(y0_, 3)], arrive=True)
+            else:
+                nudged = None
+            x, y, facing = ax, ay, af
+            run = clear_run(boxes, x, y, FACING_XY[facing]) if boxes else SPAWN_VIEW_M
         e = bpy.data.objects.new(f"Spawn_{room.id}_{s['id']}", None)
         e.empty_display_type = "SINGLE_ARROW"
         e.location = (x, y, 0.0)
@@ -7537,7 +7674,12 @@ def blender_main(a) -> None:
     bake_meta = dict(scriptMd5=src["scriptMd5"], roomMd5=src["roomMd5"], roomBakeMd5=src["roomBakeMd5"],
                      lookMd5=src["lookMd5"], lookBakeMd5=src["lookBakeMd5"], kitMd5=src["kitMd5"], layout=layout)
     if a.raw:
-        groups = load_raw(a.raw, targets)
+        groups = load_raw(a.raw, targets, remap=a.raw_remap)
+        if RAW_REMAPPED:
+            src["rawRemapped"] = list(RAW_REMAPPED)
+            NOTES.append(f"--raw-remap: the saved light was carried onto split vertices of "
+                         f"{', '.join(r_['obj'] for r_ in RAW_REMAPPED)} (a material seam, nothing moved); their "
+                         f"bounce is the old materials' until the next bake")
         log(f"the raw bake from {a.raw} (no bake)", json.dumps(RAW_META))
         # rawAgrees: does the saved bake come from this run's code and data? Each answer compares what the bake
         # recorded when it was saved (save_raw's meta) with this run's `source`:
@@ -7834,6 +7976,9 @@ def parse(argv: list[str]):
                    help="bake the candle, the moon (with the sky) and the fill one at a time (tuning the balance)")
     p.add_argument("--save-raw", help="save the raw bake (each group's light per vertex) to this .npz")
     p.add_argument("--raw", help="use a saved raw bake (.npz from --save-raw on the same build) instead of baking")
+    p.add_argument("--raw-remap", action="store_true",
+                   help="with --raw: a mesh whose vertices are the saved ones split (a material seam added, nothing "
+                        "moved) takes each saved vertex's light on its copies, instead of stopping (load_raw)")
     p.add_argument("--mix", help="weights for a group bake, e.g. fill=2,candle=1 (relative to the look's powers)")
     p.add_argument("--tint", help="colours for a group bake's groups, e.g. fill=#F0EEE8 (over the look's own colour)")
     p.add_argument("--layout", help="the room's arrangement (its file's `layouts`; default: the file's own)")
