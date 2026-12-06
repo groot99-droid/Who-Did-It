@@ -106,6 +106,7 @@ function barbell(g: Group) {
     bar.add(plate);
   }
   g.add(bar);
+  void wear(bar, 'iron_barbell'); // the 3D barbell rides the lifted bar (models.ts)
   return { move: (k: number) => bar.position.set(0, 0.68 + 0.45 * k, -0.3) };
 }
 

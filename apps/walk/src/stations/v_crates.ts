@@ -40,6 +40,7 @@ function block(g: Group) {
   const game = box(0.2, 0.1, 0.12, 0x7a4a34);
   game.position.set(0.3, 0.965, -0.06);
   g.add(cleaver, handle, game);
+  void wear(cleaver, 'cleaver', { also: [handle], scale: 1.5 }); // the 3D cleaver (models.ts)
 }
 
 /** The jail's sparring post: a padded post with two arms; each jab lands a strike mark up it. */

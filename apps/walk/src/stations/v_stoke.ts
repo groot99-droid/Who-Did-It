@@ -7,7 +7,7 @@ import { CylinderGeometry, Mesh, type Group, type MeshBasicMaterial } from 'thre
 import type { StokePublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { ink, nearest, surface } from './look';
-import { place as setModel, wear } from './models';
+import { model, place as setModel, wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -32,6 +32,10 @@ function anvil(g: Group) {
   const blade = box(0.3, 0.012, 0.05, 0x6a6a6a, true);
   blade.position.set(-0.6, 0.506, 0.05);
   g.add(foot, top, blade);
+  // The 3D anvil sits on the drawn foot; the blade goes up onto its face (models.ts, once loaded).
+  void wear(top, 'anvil', { sit: 'base', scale: 1.6 }).then((m) => {
+    if (m) blade.position.y = 0.625;
+  });
   return {
     heat: (k: number) =>
       (blade.material as MeshBasicMaterial).color.setRGB(0.4 + 0.6 * k, 0.4 + 0.15 * k, 0.4 - 0.3 * k),
@@ -46,6 +50,10 @@ function drum(g: Group) {
   chimney.position.set(0.15, 1.1, -1.05);
   const smoke = box(0.18, 0.3, 0.18, 0x9a9a9a, true);
   g.add(body, chimney, smoke);
+  // Once the 3D kiln stands in front (build, models.ts) the drawn drum is not needed; the smoke stays.
+  void model('brick_kiln').then((m) => {
+    if (m) body.visible = chimney.visible = false;
+  });
   return {
     heat(k: number) {
       smoke.scale.set(0.6 + k, 0.4 + 1.6 * k, 0.6 + k);
@@ -115,13 +123,20 @@ export function build(ctx: ViewCtx): StationView {
   g.add(body, mouth, fire, ...logs);
   // The 3D logs ride the drawn ones; the brick oven takes the body's place, mouth and fire drawn on it (models.ts).
   for (const l of logs) void wear(l, 'oak_billet');
-  if (ctx.dress === 'ovenStoke') {
-    // The model is deeper than the drawn body: its mouth and fire come out to its face.
-    void wear(body, 'small_brick_oven', { fit: 'height' }).then((m) => {
-      if (m) front = 0.2;
+  // The 3D oven, forge or kiln takes the body's place; it is deeper than the drawn body, so its mouth and fire come
+  // out to its face once loaded (models.ts).
+  const shell = (
+    {
+      ovenStoke: ['small_brick_oven', 0.2],
+      temper: ['smith_forge', 0.15],
+      fireKiln: ['brick_kiln', 0.2],
+    } as Record<string, [string, number]>
+  )[ctx.dress ?? ''];
+  if (shell)
+    void wear(body, shell[0], { fit: 'height' }).then((m) => {
+      if (m) front = shell[1];
     });
-    void setModel(g, 'charcoal_sack', [0.8, 0, -0.2], 0.45, -0.3);
-  }
+  if (ctx.dress === 'ovenStoke') void setModel(g, 'charcoal_sack', [0.8, 0, -0.2], 0.45, -0.3);
   const dial = gauge(g, GAUGE, 'y');
   dial.group.position.set(0.5, 0.35, 0.1);
   const lamp = box(0.06, 0.06, 0.02, 0x333333, true);
