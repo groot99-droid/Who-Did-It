@@ -587,7 +587,10 @@ against the set): `under_levels`, `under_adit`, `under_spar` and `room_manor_hal
   the black bar at the swallow spawn, the lost drape and killas' 34 m stub. The slot is back in its round-3b bend and
   killas' `stub_m` back to 4.0, so both rebuild as live (killas byte for byte); nothing to ship.
   `test_every_seam_arrival_sees_4m_of_passage_ahead` exempts that one seam. *tavern_bar*: its barrels go to lod 0.55
-  (rooms branch, +6.6k triangles over live instead of +34k) and need a rebake before they can ship.
+  (rooms branch, +6.6k triangles over live instead of +34k). Rebaked the same day on a rented 4090 (OPTIX, 384
+  samples, the round-4 flags; about $0.07) and published (Pages run 47706803466): the torn hoops at heading 90 from
+  `tavern_bar_front` and `tavern_bar_alley` are gone and the baked light matches live (SSIM 0.995 or more); 508,884
+  render and 6,960 collision triangles.
 - Seam steps that moved (luma, `|ln(LA/LB)|`): levels_adit 0.092 to 0.122 and white_levels 0.038 to 0.067, both from
   the new arrival views (a drive ahead where live had a wall) rather than the light; bottom_levels 0.243 to 0.255.
 - The index is a release asset too: upload `walk-index.json` with the GLBs, or Pages serves the new files under the
