@@ -28,6 +28,7 @@ import {
 import type { Action } from './actions';
 import type { StationView, ViewCtx } from './registry';
 import { PAL, RAMP, nearest, surface } from './look';
+import { place, wear } from './models';
 
 export const stand = 0.7;
 const DESK_Y = 0.78;
@@ -222,6 +223,9 @@ export function build(ctx: ViewCtx): StationView {
     return m;
   });
   g.add(desk, ...legs, board, ...wheels, key, ...lamps);
+  // The 3D key rides the drawn one; a sounder stands by (models.ts, once loaded). The drums keep their colours.
+  void wear(key, 'telegraph_key', { turn: [0, Math.PI / 2, 0] });
+  void place(g, 'telegraph_sounder', [-0.55, DESK_Y + 0.03, -0.18], 0.16);
 
   let held: { by: number; t: number } | null = null;
   let keyT = KEY_S;

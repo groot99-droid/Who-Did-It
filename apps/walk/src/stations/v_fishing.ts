@@ -33,6 +33,7 @@ import {
 } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
 import { RAMP, nearest, surface } from './look';
+import { place, wear } from './models';
 
 export const stand = 0.6;
 /** Where a cast of power 0 and of power 1 lands, metres out along -Z from the jetty's end. */
@@ -220,6 +221,10 @@ export function build(ctx: ViewCtx): StationView {
   const gauge = [slot, band, snap, needle];
   for (const m of gauge) m.visible = false;
   g.add(planks, water, shoal, ...ripples, rod, float, aim, line, ...gauge);
+  // The 3D rod and float ride the drawn ones; a mackerel lies on the boards (models.ts, once loaded).
+  void wear(rod, 'fishing_rod', { turn: [Math.PI / 2, 0, 0] });
+  void wear(float, 'cork_float');
+  void place(g, 'mackerel', [-0.35, 0.12, 0.9], 0.3, 0.8);
 
   let clock = 0;
   const setLine = (x: number, y: number, z: number) => {

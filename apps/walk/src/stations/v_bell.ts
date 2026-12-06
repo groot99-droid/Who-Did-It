@@ -21,6 +21,7 @@ import {
 import { MAX_LIST, bellJudge, type BellPublic, type BellVerdict } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
 import { nearest, surface } from './look';
+import { wear } from './models';
 
 export const stand = 1.5;
 /** The bell's pivot above the floor, and the widest it swings from the plumb line, in radians. */
@@ -149,6 +150,8 @@ export function build(ctx: ViewCtx): StationView {
     return m;
   });
   g.add(postL, postR, beam, pivot, rope, ...ends);
+  // The 3D bell swings with the drawn one and takes its ring glow (models.ts, once loaded).
+  void wear(bell, 'church_bell', { fit: 'height', scale: 1.45 });
 
   let ropeT = ROPE_S;
   let call: { word: string; t: number } | null = null;
