@@ -361,7 +361,7 @@ async function place(w: World, spawnId: string | null): Promise<void> {
   goTo(exact ?? pickSpawn(w.spawns, index ? spawnId : params.get('spawn')));
   const at = index ? swap.current?.area : null;
   const frame = at
-    ? ({ section: 'village', room: 'room' } as const)[at.kind as 'room']
+    ? ({ section: 'village', room: 'room', wild: 'room' } as const)[at.kind as 'room']
     : 'wdi_tile_m' in w.root.userData
       ? 'village'
       : null;
