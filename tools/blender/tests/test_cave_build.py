@@ -1093,15 +1093,65 @@ class RockColourTest(unittest.TestCase):
             r, g, b = (int(h[i:i + 2], 16) for i in (1, 3, 5))
             self.assertGreaterEqual(r, b, h)   # never bluer than red: no lilac under the sky's blue light
 
-    def test_the_vista_light_is_taken_to_a_neutral_grey_at_its_own_luminance(self):
-        blue = np.array([[0.10, 0.14, 0.40], [0.02, 0.03, 0.08]])
+    def test_the_vista_light_is_taken_to_the_villages_blue_ink_at_its_own_luminance(self):
+        blue = np.array([[0.10, 0.14, 0.40], [0.02, 0.03, 0.08], [0.30, 0.28, 0.25]])
         out = cb.neutral_rows(blue)
         w = np.array([0.2126, 0.7152, 0.0722])
         self.assertTrue(np.allclose(out @ w, blue @ w))
-        chroma = lambda x: x.max(1) - x.min(1)
-        self.assertTrue(np.all(chroma(out) <= (1.0 - cb.VISTA_NEUTRAL) * chroma(blue) + 0.1 * (blue @ w)))
-        grey = cb.neutral_rows(blue, 1.0)
-        self.assertTrue((grey[:, 0] > grey[:, 1]).all() and (grey[:, 1] > grey[:, 2]).all())
+        ink = cb.neutral_rows(blue, 1.0)
+        # the hue is the village's fog: blue over green over red, so it reads blue (round 3b: grey) and never lilac
+        self.assertTrue((ink[:, 2] > ink[:, 1]).all() and (ink[:, 1] > ink[:, 0]).all())
+        g = np.array(cb.VISTA_INK)
+        self.assertTrue(np.allclose(ink / ink.sum(1, keepdims=True), g / g.sum(), atol=1e-9))
+        # a warm row turns blue; the result keeps a little of the bake's own colour
+        self.assertGreater(out[2, 2], out[2, 0])
+        self.assertTrue(np.allclose(out, (1 - cb.VISTA_NEUTRAL) * blue + cb.VISTA_NEUTRAL * ink))
+        self.assertTrue(np.allclose(cb.guard_display(out.copy()), out))   # the lilac and teal guards leave it
+
+    def test_a_stubs_open_far_end_is_found(self):
+        end = ("s", 0, 0.0, 1.0, 8.0, 6.7, (-0.5, 0.0, 0.5, 1.0))
+        V, F = self._tube(8.0)
+        self.assertGreater(cb.stub_hole(V, F, end, cell=0.0), 0)       # the open far end, at x = 8
+        V2, F2 = self._tube(8.0, bend_at=5.0)
+        self.assertEqual(cb.stub_hole(V2, F2, end, cell=0.0), 0)       # closed by the bend's wall, 3 m short of it
+
+    def test_every_seam_arrival_sees_4m_of_passage_ahead(self):
+        # round 4: the seam passages run straight about 5 m from the plane before they turn (levels_adit's arrivals
+        # saw rock 1.3 and 1.9 m ahead in round 3b); the field along the arrival's facing at its eye
+        eye = {"walk": 1.6, "crawl": 0.55, "sidle": 1.6, "climb": 1.6}
+        net = json.load(open(os.path.join(UNDERMERE, "undermere.network.json"), encoding="utf-8"))
+        short = []
+        for key in net["sections"]:
+            sec, _w = core.load_section(os.path.join(UNDERMERE, f"{key}.json"))
+            for sm in sec.d["seams"]:
+                a = sm["arrival"]
+                y = math.radians(a.get("yaw_deg", 0.0))
+                o = np.array(a["at"], float) + [0.0, 0.0, eye[a["mode"]]]
+                ts = np.arange(0.0, 4.0, 0.05)
+                f = sec.field_points(o + ts[:, None] * np.array([-math.sin(y), math.cos(y), 0.0]))
+                if (f <= 0).any():
+                    short.append((key, sm["id"], round(float(ts[np.argmax(f <= 0)]), 2)))
+        self.assertEqual(short, [])
+
+    def test_every_stub_ends_in_rock(self):
+        # round 4: each stub runs on until the neighbour's passage has left the window's prism, so its far face is
+        # rock and the viewer never shows the clear colour through it (round 3b: navy rectangles at five stub ends)
+        net = json.load(open(os.path.join(UNDERMERE, "undermere.network.json"), encoding="utf-8"))
+        wrong = []
+        for key in net["sections"]:
+            sec, _w = core.load_section(os.path.join(UNDERMERE, f"{key}.json"))
+            for sm in sec.d["seams"]:
+                ax = 0 if sm["plane"]["axis"] == "x" else 1
+                sg = 1.0 if sm["plane"].get("toward", "+") == "+" else -1.0
+                u0, z0, u1, z1 = sm["window"]
+                far = float(sm["stub_m"]) + (0.125 if sg > 0 else 0.0)
+                uu, zz = np.meshgrid(np.arange(u0 - 0.25, u1 + 0.25 + 1e-9, 0.0625),
+                                     np.arange(z0 - 0.25, z1 + 0.25 + 1e-9, 0.0625))
+                P = np.zeros((uu.size, 3))
+                P[:, ax], P[:, 1 - ax], P[:, 2] = sm["plane"]["at"] + sg * far, uu.ravel(), zz.ravel()
+                if (sec.field_points(P) > 0).any():
+                    wrong.append((key, sm["id"], float(sm["stub_m"])))
+        self.assertEqual(wrong, [])
 
 if __name__ == "__main__":
     unittest.main()

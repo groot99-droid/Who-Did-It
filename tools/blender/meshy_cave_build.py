@@ -3616,6 +3616,13 @@ STUB_OPEN_SHARE = 0.6   # the share of the rays that must reach that far for the
 STUB_BEND_NEAR = 4.0    # metres past the plane: a bend wall this near takes the full fade
 STUB_BEND_FAR = 7.0     # metres past the plane: a bend wall this far or farther takes STUB_BEND_MAX
 STUB_BEND_MAX = 0.45    # the fade's most on a far bend wall (it keeps over half its light)
+STUB_HOLE_TOL = 0.2     # metres from a stub's far face where its open end's boundary edges lie
+# Round 4 (2026-12-05): the sweep of round 3b still read a navy rectangle at five stub ends (north_highlevel_b,
+# well_north_a, well_white_b, reach_spar_b, reach_bottom_b). A full fade on a straight stub did not hide it (round 4's
+# smoke, under_highlevel 180: the hole stays a flat navy plate under the lantern and the mist), nor on a bent one
+# with a partly open end (under_rising 180: a near-black plug). So round 4 ends every stub in rock in the sections
+# (stub_m set where the neighbour's passage has left the window's prism; tests/test_cave_build.py
+# test_every_stub_ends_in_rock), and stub_hole reports any far face still open.
 
 
 def stub_ends(sec_d: dict) -> list:
@@ -3676,23 +3683,25 @@ def _point_light(o) -> bool:
     return o.type == "MESH" and ATTR in o.data.color_attributes and o.data.color_attributes[ATTR].domain == "POINT"
 
 
-VISTA_NEUTRAL = 0.9              # the share of the way a vista piece's light is taken to a neutral warm grey
-VISTA_GREY = (1.04, 1.0, 0.93)   # that grey's hue (its luminance is the light's own)
+VISTA_NEUTRAL = 0.9                   # the share of the way a vista piece's light is taken to the village's blue ink
+VISTA_INK = (0.026, 0.034, 0.058)     # its hue: the village sections' fog_color (walk-index, Area_village_* extras)
 
 
 def neutral_rows(rgb: np.ndarray, share: float = VISTA_NEUTRAL) -> np.ndarray:
-    """Light rows taken `share` of the way to VISTA_GREY at their own luminance (no Blender)."""
+    """Light rows taken `share` of the way to VISTA_INK's hue at their own luminance (no Blender)."""
     rgb = np.asarray(rgb, np.float64)
-    g = np.array(VISTA_GREY)
+    g = np.array(VISTA_INK)
     lum = rgb @ np.array([0.2126, 0.7152, 0.0722])
-    grey = lum[:, None] * g[None, :] / float(g @ np.array([0.2126, 0.7152, 0.0722]))
-    return (1.0 - share) * rgb + share * grey
+    ink = lum[:, None] * g[None, :] / float(g @ np.array([0.2126, 0.7152, 0.0722]))
+    return (1.0 - share) * rgb + share * ink
 
 
 def neutral_vista(objs: list) -> int:
     """The world beyond a gate's grille (the `_vista_` pieces: snow or gravel, the cutting's and the ravine's walls)
-    lit by the bake's night sky came out a saturated blue, which the sweep of 2026-12-04 read as a lilac corridor:
-    their COLOR_0 is taken most of the way to a neutral warm grey at the same luminance. Returns the objects."""
+    lit by the bake's night sky came out a saturated blue, which the sweep of 2026-12-04 read as a lilac corridor;
+    round 3 took it to a warm grey, which round 3b's sweep read as a grey world where the village is blue (mouth_adit
+    90, the Rising's mouth 180 and 90). So its COLOR_0 is taken most of the way to the village's own blue ink (its
+    fog's hue: green over red, so the lilac guard keeps it) at the same luminance. Returns the objects."""
     n = 0
     for o in objs:
         if "_vista_" not in o.name or not _point_light(o):
@@ -3729,6 +3738,27 @@ def stub_open(V: np.ndarray, F: np.ndarray, end: tuple) -> tuple:
     return bool((free >= want).mean() >= STUB_OPEN_SHARE), free
 
 
+def stub_hole(V: np.ndarray, F: np.ndarray, end: tuple, cell: float = 0.125) -> int:
+    """The boundary edges of the shell (V, F) at a stub's far face (within STUB_HOLE_TOL of it, over the window plus
+    STUB_FADE_SIDE): how open its far end is (0 when it ends in rock)."""
+    _sid, ax, at, sign, stub, _L, (u0, z0, u1, z1) = end[:7]
+    F = np.asarray(F, np.int64)
+    E = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
+    key = E[:, 0] * (int(len(V)) + 1) + E[:, 1]
+    u, c = np.unique(key, return_counts=True)
+    b = u[c == 1]
+    if not len(b):
+        return 0
+    B = np.stack([b // (int(len(V)) + 1), b % (int(len(V)) + 1)], 1)
+    P = 0.5 * (V[B[:, 0]] + V[B[:, 1]])
+    s_far = float(stub) + (cell if sign > 0 else 0.0)
+    s = (P[:, ax] - at) * sign
+    m = STUB_FADE_SIDE
+    sel = ((np.abs(s - s_far) <= STUB_HOLE_TOL) & (P[:, 1 - ax] >= u0 - m) & (P[:, 1 - ax] <= u1 + m)
+           & (P[:, 2] >= z0 - m) & (P[:, 2] <= z1 + m))
+    return int(sel.sum())
+
+
 def bent_fade_max(hit: float) -> float:
     """The fade's most on a bent stub whose bend wall lies `hit` metres past the plane (the block above)."""
     t = float(np.clip((hit - STUB_BEND_NEAR) / (STUB_BEND_FAR - STUB_BEND_NEAR), 0.0, 1.0))
@@ -3736,8 +3766,9 @@ def bent_fade_max(hit: float) -> float:
 
 
 def fade_stubs(objs: list, ends: list, shell: list = ()) -> dict:
-    """The stubs' far ends faded into the ink (the block above): a bent stub (stub_open, over the shell's rock) by
-    at most bent_fade_max of its bend wall's distance, COLOR_0 times 1 - w and `_occl` at least w."""
+    """The stubs' far ends faded into the ink (the block above): a straight stub (stub_open) by STUB_FADE_MAX, a bent
+    one by at most bent_fade_max of its bend wall's distance, COLOR_0 times 1 - w and `_occl` at least w. Each stub's
+    report gives stub_hole's count of open edges at its far face (0 when it ends in rock)."""
     rep = {"vertices": 0, "objects": 0, "stubs": {}}
     if not ends:
         return rep
@@ -3755,9 +3786,10 @@ def fade_stubs(objs: list, ends: list, shell: list = ()) -> dict:
         keep = []
         for e in ends:
             ok, free = stub_open(V, F, e)
+            hole = stub_hole(V, F, e)
             top = STUB_FADE_MAX if ok else bent_fade_max(STUB_OPEN_FROM + float(np.median(free)))
-            rep["stubs"][e[0]] = {"straight": ok, "free_m": [round(float(x), 2) for x in free], "stub_m": e[4],
-                                  "fade_max": round(top, 3)}
+            rep["stubs"][e[0]] = {"straight": ok, "hole_edges": hole, "free_m": [round(float(x), 2) for x in free],
+                                  "stub_m": e[4], "fade_max": round(top, 3)}
             keep.append(tuple(e[:7]) + (top,))
         ends = keep
     if not ends:
@@ -4575,7 +4607,7 @@ def main(argv) -> int:
         log(f"wall cards lit and drawn as the wall: {cards_rep}")
     fade_rep = fade_stubs(bake_objs, stub_ends(sec.d), shell)
     log(f"stub ends faded into the ink: {fade_rep}")
-    log(f"vista pieces taken to a neutral grey: {neutral_vista(bake_objs)}")
+    log(f"vista pieces taken to the village's blue ink: {neutral_vista(bake_objs)}")
     lk = look_report(bake_objs, look, float(E))
     lk["rock_colour"] = tint_stats(bake_objs, sec.key)
     lk["rock_colour"]["wet_share_shell"] = SHELL_WET.get("share")
