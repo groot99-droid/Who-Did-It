@@ -1,11 +1,12 @@
 import type { ColyseusTestServer } from '@colyseus/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { scenes } from '@wdi/content';
+import { balance, scenes } from '@wdi/content';
 import {
   ErrorCode,
   ItemStack,
   Phase,
   S2C,
+  TICK_RATE,
   TaskEntry,
   type CratesPublic,
   type PlayerState,
@@ -30,6 +31,7 @@ import {
   flush,
   queued,
 } from './npcHelpers';
+import { playTicks } from './playHelpers';
 
 let colyseus: ColyseusTestServer;
 let release: () => Promise<void>;
@@ -44,6 +46,7 @@ const propAt = (sceneId: string, propId: string) => {
   if (!prop) throw new Error(`no prop ${propId}`);
   return prop;
 };
+const S = (s: number): number => Math.round(s * TICK_RATE);
 const PUMP = { scene: 'overworld', ...propAt('overworld', 'ov.pump') };
 const FENCE = { scene: 'overworld', ...propAt('overworld', 'ov.fence') };
 const LANTERN = { scene: 'overworld', ...propAt('overworld', 'ov.lantern_0') };
@@ -91,6 +94,10 @@ async function open(party: Party, h: Human, taskId: string) {
     { taskId: string; kind: string; public: unknown } | undefined;
 }
 async function answer(party: Party, h: Human, taskId: string, a: unknown): Promise<void> {
+  // A hand takes as long as its record says (A630): wait that long after the board the seat was last sent.
+  const start = h.log.filter((m) => m.type === S2C.minigameStart).at(-1)?.payload as
+    { kind: string; public: unknown } | undefined;
+  if (start) advance(party, playTicks(start.kind, start.public, a));
   await queued(party, h, 'minigame.result', { taskId, answer: a });
   advance(party, 3);
   await flush(party);
@@ -243,5 +250,48 @@ describe('the task bar', () => {
     seats[0]!.priv.tasks[1]!.done = true;
     recomputeTaskBar(party.room);
     expect(party.room.state.taskBar).toBe(50);
+  });
+});
+
+describe('anti-cheat (A630, GDD 3.35)', () => {
+  /** Sends the answer the moment the board is open, without the wait a hand would take. */
+  async function sendNow(party: Party, h: Human, taskId: string, a: unknown): Promise<void> {
+    await queued(party, h, 'minigame.result', { taskId, answer: a });
+    advance(party, 1);
+    await flush(party);
+  }
+
+  it('refuses the dealt board sent back at once, then takes it once the least time has passed', async () => {
+    const { party, h, me } = await world();
+    assign(me, 'fixPump');
+    give(me, 'wrench', 1);
+    stand(party, h, PUMP);
+    const start = await open(party, h, 'fixPump');
+    expect(start?.kind).toBe('slide');
+    const right = slideAnswer(start?.public);
+    await sendNow(party, h, 'fixPump', right);
+    expect(errors(h)).toContain(ErrorCode.cannot);
+    expect(me.priv.tasks[0]?.done).toBe(false);
+    advance(party, S(balance.minigames.anticheat.minS.slide));
+    await sendNow(party, h, 'fixPump', right);
+    expect(me.priv.tasks[0]?.done).toBe(true);
+  });
+
+  it('refuses a record that claims more time than the board has been open, past the grace', async () => {
+    const { party, h, me } = await world();
+    party.room.state.phase = Phase.night;
+    assign(me, 'lightLanterns');
+    give(me, 'oil', 1);
+    stand(party, h, LANTERN);
+    const start = await open(party, h, 'lightLanterns');
+    expect(start?.kind).toBe('pour');
+    const right = pourAnswer(start?.public);
+    const need = playTicks('pour', start?.public, right);
+    expect(need).toBeGreaterThan(S(balance.minigames.anticheat.graceS) + 10);
+    await sendNow(party, h, 'lightLanterns', right);
+    expect(me.priv.tasks[0]?.done).toBe(false);
+    advance(party, need);
+    await sendNow(party, h, 'lightLanterns', right);
+    expect(me.priv.tasks[0]?.done).toBe(true);
   });
 });

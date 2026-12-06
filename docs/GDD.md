@@ -2083,6 +2083,16 @@ cabinets): the opened chest gives its picker one draw from its stem's or its sce
 `stations.lootTier` (2), into the pockets, and leaves the Scratches clue; taking it is theft. Three more locked doors
 are placed: `cl.wine_door`, `wb.closet_door`, `mh.pantry_door`. A safe is never picked: it is cracked.
 
+**Anti-cheat (R13.1, A630).** A board's record says when each thing was done, in seconds since the board opened. The
+server holds every skill board's record to the clock: a record that claims more than the seconds the board has been
+open plus `minigames.anticheat.graceS` (2) is judged a wrong answer, so a client that reads its board still has to take
+as long as a hand would. A record with no times in it (crates, slide, rake) is a wrong answer when it comes sooner than
+its kind's `minigames.anticheat.minS` (crates 2 s, slide 2 s, rake 4 s). A served board (dice, cards, the well) keeps
+its secret on the server and turns it up move by move, so neither check applies to it. The fields a board must draw
+travel with it; the ones that are felt or come later (the lock's set points, the safe's gates, the wire's clear text,
+the fish's bites, the oven's heats, the slide's order, the pour's and the tap's later bands) are served move by move
+from R13.5, with each kind's 3D view.
+
 ### 3.36 Practice in the 3D walk
 
 **Becoming real (A628, A629).** 2.5D is no longer built, and round 13 (ROADMAP R13) makes this section's games the real

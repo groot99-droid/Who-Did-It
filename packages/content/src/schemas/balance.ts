@@ -661,6 +661,14 @@ export const BalanceFile = z.strictObject({
       temperBonusUses: Count,
       lootTier: z.number().int().min(1).max(3),
     }),
+    /**
+     * R13.1 (A630, GDD 3.35 "Anti-cheat"): a record may claim at most the seconds its board has been open plus
+     * `graceS`; a board whose record carries no time (crates, slide, rake) is not answered sooner than its `minS`.
+     */
+    anticheat: z.strictObject({
+      graceS: Seconds,
+      minS: z.strictObject({ crates: Seconds, slide: Seconds, rake: Seconds }),
+    }),
   }),
   /**
    * Round 8 (GDD 3.26, 7M): the shelf reader. A shelf of books shows `spinesMin` to `spinesMax` spines (owner, A200

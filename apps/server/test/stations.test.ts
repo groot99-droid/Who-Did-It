@@ -39,6 +39,7 @@ import {
   queued,
   standardParty,
 } from './npcHelpers';
+import { playTicks } from './playHelpers';
 
 /**
  * The station games (GDD 3.35, A620): every row of `minigames.json` `stations` opens its board at its prop and is
@@ -113,6 +114,16 @@ async function open(party: Party, h: Human, gameId: string): Promise<Start | nul
 
 async function answer(party: Party, h: Human, taskId: string, a: unknown, waitS = 0): Promise<void> {
   if (waitS > 0) advance(party, S(waitS));
+  else {
+    // A hand takes as long as its record says (A630): wait that long, less what the board has been open.
+    const start = of<Start>(h, S2C.minigameStart).at(-1);
+    const board = openStation(party.room, h.id);
+    if (start) {
+      const need = playTicks(start.kind, start.public, a, board?.puzzle.solution ?? start.public);
+      const openFor = board ? party.room.state.tick - board.startTick : 0;
+      if (need > openFor) advance(party, need - openFor);
+    }
+  }
   await queued(party, h, C2S.minigameResult, { taskId, answer: a });
   advance(party, 1);
   await flush(party);

@@ -40,6 +40,7 @@ import { isVerbPhase, reject, sceneIndex, tileCentre } from '../World';
 import { refusal, type Refusal } from '../refusal';
 import { clientOf } from '../seatIds';
 import { restoreTools } from '../interact/resolve';
+import { tooFast } from '../anticheat';
 
 /**
  * The station games (GDD 3.35, A620; docs/round8/stations.md 2): a mode of the logic table whose `minigame` is a row
@@ -443,7 +444,7 @@ export function handleStationResult(
     (answer as { assist?: unknown }).assist === true &&
     game.assistS > 0 &&
     elapsed >= Math.round(game.assistS * TICK_RATE);
-  const right = !assisted && checkMinigame(open.puzzle, answer);
+  const right = !assisted && !tooFast(room, open, answer) && checkMinigame(open.puzzle, answer);
   if (!right && !assisted) {
     if (game.oneRound) lose(room, sessionId, open, game, 'station.lost');
     else reject(room, sessionId, 'BAD_REQUEST');
