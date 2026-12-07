@@ -308,11 +308,20 @@ describe('anti-cheat (A630, GDD 3.35)', () => {
     party.room.state.phase = Phase.night;
     assign(me, 'lightLanterns');
     give(me, 'oil', 1);
-    stand(party, h, LANTERN);
-    const start = await open(party, h, 'lightLanterns');
-    expect(start?.kind).toBe('pour');
-    const right = pourAnswer(start?.public);
-    const need = playTicks('pour', start?.public, right);
+    // A pour's record lasts as long as its bands say, and a short one sent at once is rightly taken: walk off (which
+    // drops the board) and hold again until the board dealt takes longer than the grace.
+    let start: Awaited<ReturnType<typeof open>>;
+    let right: unknown;
+    let need = 0;
+    for (let tries = 0; tries < 40 && need <= S(balance.minigames.anticheat.graceS) + 10; tries++) {
+      stand(party, h, { scene: 'overworld', x: 5, y: 5 });
+      advance(party, 1);
+      stand(party, h, LANTERN);
+      start = await open(party, h, 'lightLanterns');
+      expect(start?.kind).toBe('pour');
+      right = pourAnswer(start?.public);
+      need = playTicks('pour', start?.public, right);
+    }
     expect(need).toBeGreaterThan(S(balance.minigames.anticheat.graceS) + 10);
     await sendNow(party, h, 'lightLanterns', right);
     expect(me.priv.tasks[0]?.done).toBe(false);
