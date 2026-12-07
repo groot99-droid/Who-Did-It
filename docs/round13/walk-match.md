@@ -36,6 +36,7 @@ has tests.
 | **e** | Others in the world: seats, NPCs and mobs from the scene's state, drawn as the character models (`char-models`) with their walk and idle clips at their server positions and yaws. Bodies and clues are drawn from the same state |
 | **f** | The match around the walk. The role card, the day and night, the meeting and the vote, and the game over, as DOM panels over the canvas. They read the same private and public views the 2.5D client read, so they can reveal no more |
 | **g** | The e2e: two walk browsers join one room and see each other move (R13.4's exit) |
+| **h** | Acting in the match: E on the nearest body, clue, bell or door, Q, R and F for the card's active abilities (a seat-aimed one opens a picker), X to strike, as the 2.5D client targets them (`net/act.ts`); the server's refusal as a toast. Split h1 (the rules) and h2 (the keys) |
 
 R13.5 (served boards in the walk) builds on c to f.
 
