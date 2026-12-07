@@ -21,3 +21,13 @@ export async function answerBoard(party: Party, h: Human, record?: PracticeRecor
   advance(party, 1);
   await flush(party);
 }
+
+/** Sends `record` to `h`'s open board at once, as fast as the message's rate allows (A630), without waiting it out. */
+export async function answerNow(party: Party, h: Human, record: PracticeRecord): Promise<void> {
+  const open = openBoardOf(party.room, h.id);
+  if (!open) throw new Error('no board open');
+  advance(party, Math.ceil(TICK_RATE / RATE_LIMITS[C2S.minigameResult]!));
+  await queued(party, h, C2S.minigameResult, { taskId: open.taskId, answer: record });
+  advance(party, 1);
+  await flush(party);
+}

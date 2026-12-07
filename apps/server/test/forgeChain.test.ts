@@ -16,6 +16,7 @@ import {
   flush,
   queued,
 } from './npcHelpers';
+import { answerBoard } from './boardHelpers';
 
 // Round 10 (S3; GDD 3.14, 3.22): the forge chain's data, the tier-2 wall and the tin armour.
 
@@ -98,7 +99,7 @@ describe('the tier-2 wall', () => {
     const seat = p.room.state.players.get(p.humans[0]!.id)!;
     addStack(seat, 'ironAxe', 1);
     await fell(p);
-    advance(p, Math.round(5 * TICK_RATE));
+    await answerBoard(p, p.humans[0]!); // R13.3 (A629): the board, not the clock
     expect(count(seat, 'logs')).toBeGreaterThanOrEqual(3);
     expect(count(seat, 'logs')).toBeLessThanOrEqual(4);
   });
