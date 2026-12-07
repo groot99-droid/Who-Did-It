@@ -15,6 +15,7 @@ import {
   type Party,
   queued,
 } from './npcHelpers';
+import { answerBoard } from './boardHelpers';
 
 // Round 10, x2 (A253; GDD 3.7 and 3.14): an axe's chop and a pickaxe's smash sound at the tool walls. The pulse
 // reaches a seat within the key's radius in the same scene, never the seat that made it, and the NPC board hears it
@@ -85,10 +86,11 @@ describe('chop and smash sound (x2)', () => {
       const mode = interactions.interactions[w.interaction]!.modes[0]!;
       await queued(p, worker, C2S.hold, { action: 'interact', targetId: w.prop, on: true });
       advance(p, 1);
-      advance(p, ticks(mode.holdS!) - 2);
+      // R13.3 (A629): the blow lands when the worker's board is solved, not when the hold's clock runs out.
+      advance(p, ticks(mode.holdS!) + 2);
       await flush(p);
       expect(pulses(near)).toEqual([]);
-      advance(p, 2);
+      await answerBoard(p, worker);
       await flush(p);
       const heard = pulses(near);
       expect(heard).toHaveLength(1);

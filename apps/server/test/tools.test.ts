@@ -14,6 +14,7 @@ import {
   flush,
   queued,
 } from './npcHelpers';
+import { answerBoard } from './boardHelpers';
 
 // Round 10 (A11; docs/round9/logic-table.md 5.1 and 10, GDD 3.14): the tool walls on piles. Bare hands get nothing
 // from a lumber pile, a boulder or a nailed crate and the refusal names the tool; the tool lands the drops, wears,
@@ -117,7 +118,7 @@ describe('the tool walls (A11)', () => {
       expect(refusals(p).at(-1)?.msg).toBe(interactions.interactions[w.interaction]!.fail.NEED_TOOL);
       addStack(seat, w.tool, 1);
       await hold(p, w.prop);
-      advance(p, ticks(w.holdS) + 2);
+      await answerBoard(p, p.humans[0]!); // R13.3 (A629): the board, not the clock
       const mode = interactions.interactions[w.interaction]!.modes[0]!;
       expect(wornOf(p.room, p.humans[0]!.id, w.tool)).toBe(mode.wear);
       const sure = (mode.drops ?? []).filter((d) => d.chance === undefined);
@@ -132,7 +133,7 @@ describe('the tool walls (A11)', () => {
     const p = await at(w);
     addStack(p.room.state.players.get(p.humans[0]!.id)!, 'pickaxe', 1);
     await hold(p, w.prop);
-    advance(p, ticks(w.holdS) + 2);
+    await answerBoard(p, p.humans[0]!); // R13.3 (A629): the board, not the clock
     const states = p.room.state.scenes.get(w.scene)!.propStates;
     expect(states.get(w.prop)!.state).toBe('rubble');
     expect(states.get(w.prop)!.untilTick - p.room.state.tick).toBeGreaterThan(ticks(1195));
@@ -144,7 +145,7 @@ describe('the tool walls (A11)', () => {
     const p = await at(w);
     addStack(p.room.state.players.get(p.humans[0]!.id)!, 'hammer', 1);
     await hold(p, w.prop);
-    advance(p, ticks(w.holdS) + 2);
+    await answerBoard(p, p.humans[0]!); // R13.3 (A629): the board, not the clock
     expect(p.room.state.scenes.get(w.scene)!.propStates.get(w.prop)?.state).toBe('broken');
     expect(wornOf(p.room, p.humans[0]!.id, 'hammer')).toBe(1);
   });
@@ -153,7 +154,7 @@ describe('the tool walls (A11)', () => {
     const p = await at({ scene: 'cave_gallery', at: [31, 19] });
     const seat = p.room.state.players.get(p.humans[0]!.id)!;
     await hold(p, 'cg.rubble_0');
-    advance(p, ticks(12) + 2);
+    await answerBoard(p, p.humans[0]!);
     expect(count(seat, 'stone')).toBe(1);
   });
 });

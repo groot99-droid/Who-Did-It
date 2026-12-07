@@ -25,7 +25,8 @@ import type { PartyRoom } from '../../rooms/PartyRoom';
 import { addStack, canAdd, count, take } from '../Inventory';
 import { runJailBoards, startJailGame, startLockpick } from '../Minigames';
 import { runStations, startStation } from '../stations/Stations';
-import { runBoards } from './boards';
+import { boardOpen, dealsBoard, openGatherBoard, runBoards, type Paid } from './boards';
+import { rowOfMode } from './gatherRows';
 import { emitNoise } from '../Noise';
 import { type PlayerSim, simOf } from '../RoomSim';
 import type { MatchSeeds } from '../seeds';
@@ -234,30 +235,67 @@ export function handleInteract(room: PartyRoom, sessionId: string, targetId: str
   // Pressing again on the same target keeps the original start; another target restarts.
   if (p.hold?.action === 'interact' && p.hold.targetId === targetId) return;
   p.hold = { action: 'interact', targetId, startTick: room.state.tick };
-  RUNNING.set(p, { interactionId: interactionId as string, modeIdx: modeIdx as number });
+  const run = { interactionId: interactionId as string, modeIdx: modeIdx as number };
+  RUNNING.set(p, run);
+  // R13.3 (A629, GDD 3.36): a human seat plays the gathering board in place of the wait; an NPC seat keeps the hold.
+  const it = interactions.interactions[run.interactionId];
+  const row = it && mode && t ? rowOfMode(it, mode, toolHeld(player, mode, t) ?? null) : null;
+  if (row && dealsBoard(room, sessionId))
+    openGatherBoard(room, sessionId, 'interact', targetId, row, () => settle(room, sessionId, p, run));
+}
+
+/** Why the running hold `run` cannot finish now, or the target and mode it finishes on. */
+function ready(room: PartyRoom, sessionId: string, p: PlayerSim, run: Running) {
+  const player = room.state.players.get(sessionId);
+  const hold = p.hold;
+  if (!player || !hold) return null;
+  const { problem, t, modeIdx } = problemOf(room, player, p, hold.targetId, run.interactionId);
+  return { player, problem, t, same: modeIdx === run.modeIdx };
+}
+
+/** A solved board's work (R13.3): checked again as the hold would be, then done; null when it cannot be. */
+function settle(room: PartyRoom, sessionId: string, p: PlayerSim, run: Running): Paid {
+  const r = ready(room, sessionId, p, run);
+  if (!r || !r.t || !r.same || r.problem) {
+    if (r?.problem) refuse(room, sessionId, r.problem, run.interactionId);
+    return null;
+  }
+  return finish(room, sessionId, r.player, r.t, run);
 }
 
 /**
  * One tick of an interact hold (`runHolds`): moving, a phase change, a prop another seat changed, a lost tool or a
- * full pack cancel it with nothing done; at the end of `holdS` the drops land, the tool wears, the prop changes state
- * and the noise sounds. A `sharpen` hold (the grindstone, round 10, x9) instead forgets every use worn off the seat's
- * tools, so each is whole again; a tool that broke is gone for good.
+ * full pack cancel it with nothing done. An NPC seat's hold, or a hold with no gathering board, finishes at the end
+ * of `holdS`; a human seat's gathering hold waits for its board instead (R13.3, `boards.ts`).
  */
 export function tickInteract(room: PartyRoom, sessionId: string, p: PlayerSim): void {
   const hold = p.hold;
   const run = RUNNING.get(p);
-  const player = room.state.players.get(sessionId);
-  if (!hold || !run || !player) return void (p.hold = null);
-  const { problem, t, modeIdx } = problemOf(room, player, p, hold.targetId, run.interactionId);
-  if (problem || !t || modeIdx !== run.modeIdx || p.vx !== 0 || p.vy !== 0) return void (p.hold = null);
-  const it = interactions.interactions[run.interactionId] as Interaction;
-  const mode = it.modes[modeIdx] as Mode;
+  const r = run ? ready(room, sessionId, p, run) : null;
+  if (!hold || !run || !r || r.problem || !r.t || !r.same || p.vx !== 0 || p.vy !== 0)
+    return void (p.hold = null);
+  if (boardOpen(room, sessionId, 'interact', hold.targetId)) return;
+  const mode = interactions.interactions[run.interactionId]?.modes[run.modeIdx] as Mode;
   if (room.state.tick - hold.startTick < Math.round((mode.holdS ?? 0) * TICK_RATE)) return;
   p.hold = null;
+  finish(room, sessionId, r.player, r.t, run);
+}
+
+/**
+ * The work of an interact hold: the drops land, the inputs go, the tool wears, the prop changes state and the noise
+ * sounds. A `sharpen` hold (the grindstone, round 10, x9) instead forgets every use worn off the seat's tools, so each
+ * is whole again; a tool that broke is gone for good. Returns what went into the pockets.
+ */
+function finish(room: PartyRoom, sessionId: string, player: PlayerState, t: Target, run: Running): Paid {
+  const it = interactions.interactions[run.interactionId] as Interaction;
+  const mode = it.modes[run.modeIdx] as Mode;
+  const paid: NonNullable<Paid> = [];
   const rng = room.seeds.get('loot');
   for (const d of mode.drops ?? []) {
     if (d.chance !== undefined && rng() >= d.chance) continue;
-    addStack(player, d.item, d.qty[0] + Math.floor(rng() * (d.qty[1] - d.qty[0] + 1)));
+    const qty = d.qty[0] + Math.floor(rng() * (d.qty[1] - d.qty[0] + 1));
+    addStack(player, d.item, qty);
+    if (qty > 0) paid.push({ item: d.item, qty });
   }
   for (const c of mode.consumes ?? []) take(player, c.item, c.qty);
   const tool = toolHeld(player, mode, t);
@@ -273,6 +311,7 @@ export function tickInteract(room: PartyRoom, sessionId: string, p: PlayerSim): 
   }
   if (mode.noise !== null)
     emitNoise(room, t.sceneId, t.x, t.y, balance.noise[mode.noise], mode.noise, sessionId);
+  return paid;
 }
 
 /** Wears `n` uses off the seat's `tool`; the tool breaks (one is taken) when its `uses` run out. */
