@@ -15,9 +15,11 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { LANTERN, WALK } from '../src/config';
-import { disposeWorld, resourcesOf } from '../src/dispose';
 import {
+  LANTERN,
+  WALK,
+  disposeWorld,
+  resourcesOf,
   FLICKER_HZ,
   LANTERN_STORE_KEY,
   Lantern,
@@ -32,9 +34,9 @@ import {
   setMist,
   patchLantern,
   takesLantern,
-} from '../src/lantern';
+  buildWorld,
+} from '@wdi/walk3d';
 import { AreaSwap } from '../src/session';
-import { buildWorld } from '../src/world';
 import './helpers/node-gltf';
 import { memoryIo } from './helpers/node-gltf';
 

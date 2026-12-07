@@ -109,6 +109,9 @@ importers:
 
   apps/walk:
     dependencies:
+      '@wdi/walk3d':
+        specifier: workspace:*
+        version: link:../../packages/walk3d
       three:
         specifier: 0.186.1
         version: 0.186.1
@@ -166,6 +169,28 @@ importers:
       typescript:
         specifier: ~5.9.3
         version: 5.9.3
+
+  packages/walk3d:
+    dependencies:
+      three:
+        specifier: 0.186.1
+        version: 0.186.1
+      three-mesh-bvh:
+        specifier: 0.9.16
+        version: 0.9.16(three@0.186.1)
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      '@types/three':
+        specifier: 0.186.0
+        version: 0.186.0
+      typescript:
+        specifier: ~5.9.2
+        version: 5.9.3
+      vitest:
+        specifier: ^5.0.0
+        version: 5.0.3(@types/node@22.20.5)(vite@8.3.4(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15))
 
   tools/auto:
     dependencies:

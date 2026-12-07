@@ -1,8 +1,12 @@
 import type { Object3D } from 'three';
-import type { IndexArea } from './areas';
-import { disposeWorld, type DisposeReport } from './dispose';
-import type { Progress } from './load';
-import { buildWorld, type World } from './world';
+import {
+  type IndexArea,
+  disposeWorld,
+  type DisposeReport,
+  type Progress,
+  buildWorld,
+  type World,
+} from '@wdi/walk3d';
 
 /** How an area file is read: fetched as bytes, then parsed (load.ts in the page; a test reads from memory). */
 export interface AreaIo {

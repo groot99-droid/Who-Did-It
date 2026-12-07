@@ -1,4 +1,4 @@
-import { LOOK } from './config';
+import { LOOK } from '@wdi/walk3d';
 
 /** One frame of input: movement in the player's frame (forward and strafe, -1 to 1) and a look delta in radians. */
 export interface InputFrame {

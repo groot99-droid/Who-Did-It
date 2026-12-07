@@ -3,10 +3,20 @@ import { fileURLToPath } from 'node:url';
 import { Group, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CLIMB, CRAWL, SIDLE, TRAVERSE, WALK } from '../src/config';
-import { Controller, wishFromInput, type Wish } from '../src/physics/controller';
-import { ViewTurn, wrapAngle } from '../src/traverse';
-import { buildWorld, type World } from '../src/world';
+import {
+  CLIMB,
+  CRAWL,
+  SIDLE,
+  TRAVERSE,
+  WALK,
+  Controller,
+  wishFromInput,
+  type Wish,
+  ViewTurn,
+  wrapAngle,
+  buildWorld,
+  type World,
+} from '@wdi/walk3d';
 
 // The traversal zones on test/fixtures/walk-traverse.gltf (scripts/make-fixture.mjs): rooms A, B and C in a row along
 // +X, joined by a crawl tunnel 1.0 m high (x -2..4), a sidle fissure 0.45 m wide (x 10..15) and a climb face 4 m high

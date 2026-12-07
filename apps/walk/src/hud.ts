@@ -1,4 +1,4 @@
-import { formatBytes, type Progress } from './load';
+import { formatBytes, type Progress } from '@wdi/walk3d';
 
 const DESKTOP_HINT = 'Click to look around · WASD or arrows to walk · Shift to run · Esc frees the mouse';
 const TOUCH_HINT = 'Left thumb walks (push far to run) · drag on the right to look';

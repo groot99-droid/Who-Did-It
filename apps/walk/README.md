@@ -3,9 +3,14 @@
 The first step of V2 (DECISIONS A610): a single-player, first-person walk through the 3D HollowMere GLB in the
 browser. No server, no multiplayer, no rules. Served at `/Who-Did-It/walk/`.
 
+Since round 12 (FP2 of `docs/round12/3d-mode.md`) the viewer's code is the package `@wdi/walk3d` (`packages/walk3d`:
+loading, areas, look, lightmap, lantern, capsule physics, dispose), which the client's 3D mode will share. This app
+keeps the page: `src/main.ts`, the HUD, the input, the in-page area swap (`src/session.ts`) and the build's default
+world (`src/config.ts`, the only place `VITE_WALK_GLB` and `VITE_WALK_INDEX` are read).
+
 ```sh
 pnpm --filter @wdi/walk dev        # http://localhost:8090/Who-Did-It/walk/
-pnpm --filter @wdi/walk test       # controller maths, spawns, the fixture world
+pnpm --filter @wdi/walk test       # spawns, the fixture worlds, crossings (the controller maths: @wdi/walk3d test)
 pnpm --filter @wdi/walk test:e2e   # Playwright at 390x844 and 1280x720 against the fixtures (index worlds too)
 pnpm --filter @wdi/walk fixture    # rebuild test/fixtures/walk-fixture.gltf, walk-rooms.gltf and walk-traverse.gltf
 ```
@@ -37,7 +42,7 @@ Undermere are built that way into `tools/blender/build/caves/` (git-ignored); th
   a loading line ("Opening The Undermere, The Ice Rift · Downloading 60%") shows above the ink. By default the area
   is swapped inside the page (`src/session.ts`, `AreaSwap`): the next file's bytes are fetched, then the area that was
   left is freed completely (geometry, materials, textures and their ImageBitmaps, the collider and its BVH;
-  `src/dispose.ts`), then the next one is parsed and built, its shaders compiled and its textures uploaded, and the
+  `packages/walk3d/src/dispose.ts`), then the next one is parsed and built, its shaders compiled and its textures uploaded, and the
   ink lifts. Two areas' textures are never held at once. With `?cross=reload` the page instead loads itself again
   with `?area=` and `?spawn=` of the arrival (`location.replace`: no history entry per crossing), keeping `index`,
   `debug`, `exposure` and `cross`. Either way the arrival's `wdi_mode` starts the walker in its mode (a seam into
@@ -137,13 +142,13 @@ Y up, metres; Blender's (x, y, z) arrive as (x, z, -y).
 
 Desktop: click for pointer lock and mouse look, WASD or the arrows, Shift runs. Touch: a stick under the left thumb
 (pushed to the edge it runs), drag on the right half to look. Gamepad: left stick walks, right stick looks, a trigger
-or the left-stick click runs. Near a door, E or Enter (the pad's A, or the door button on touch) goes through. The numbers are in `src/config.ts`.
+or the left-stick click runs. Near a door, E or Enter (the pad's A, or the door button on touch) goes through. The numbers are in `packages/walk3d/src/config.ts`.
 In a cave's traversal zones the same controls crawl, sidle and climb (below); no mode has a button of its own.
 In the caves L (the pad's Y, or the lantern button under the spawn picker) turns the lantern off and on.
 
 ## The lantern
 
-In the caves the walker carries a lantern (`src/lantern.ts`, numbers in `LANTERN` in `src/config.ts`): a warm
+In the caves the walker carries a lantern (`packages/walk3d/src/lantern.ts`, numbers in `LANTERN` in `packages/walk3d/src/config.ts`): a warm
 `#FFB457` point light 0.3 m ahead of the eye and 0.15 m under it (1.45 m above the feet while walking; crawling it
 stays under the eye). It is carried in an area of kind `cave` (the index's `kind`, or the area's `wdi_kind`), or
 where the GLB's scene or the area has `wdi_lantern: true`; `wdi_lantern: false` turns it off there. It is off in the
@@ -191,7 +196,7 @@ with the lantern on.
   lamps' one orange; the lamp pools themselves are as baked. The scan is read once beyond `stochastic.far` metres.
   The teal guard now takes in hue 204 and under.
 - **Lightmap pages.** A cave file's shell light is a texture on the second UV set (docs/walk-areas.md, "A cave's
-  lightmap"). `src/lightmap.ts` (a `GLTFLoader` plugin, registered in `makeLoader`) reads each material's
+  lightmap"). `packages/walk3d/src/lightmap.ts` (a `GLTFLoader` plugin, registered in `makeLoader`) reads each material's
   `wdi_lightmap` extras after the file is parsed, takes the page from the material's `emissiveTexture` (GLTFLoader
   reads no emissive for an unlit material) and sets it as the material's `lightMap` (sRGB, the file's UV channel,
   `lightMapIntensity` S x pi, because three's basic shader divides the light map by pi) with `vertexColors` off: the
@@ -221,21 +226,21 @@ with the lantern on.
 
 ## Collision
 
-A capsule floats one step height above the feet (`src/physics/controller.ts`): walls and anything taller than a step
+A capsule floats one step height above the feet (`packages/walk3d/src/physics/controller.ts`): walls and anything taller than a step
 stop it (three-mesh-bvh shapecast); five rays under its footprint find the ground, so anything lower is stepped onto
 and slopes and stairs are followed down. Off the ground, gravity applies; below the world's lowest point the player
 returns to the spawn. Traversal zones change the body (below).
 
 ## Traversal zones
 
-A cave makes crawling, walking sideways and climbing part of the way through (`src/traverse.ts`). A zone is an empty
+A cave makes crawling, walking sideways and climbing part of the way through (`packages/walk3d/src/traverse.ts`). A zone is an empty
 `Trav_<id>` under an `Area_` node with the extras `wdi_traverse` (`crawl`, `sidle` or `climb`) and `size`
 (`[sx, sy, sz]`, metres): the zone's whole box in the node's own frame as three.js reads it, +X along the passage, +Y
 up and, on a climb, +Z out of the wall towards the walker. The node's world position and rotation place the box; its
 scale is ignored. A `Trav_` node without both extras is skipped, and a file without zones walks exactly as before. Each
 mode starts by itself and shows its word ("Crawling", "Sideways", "Climbing") above the door prompt; every input
 device works in every mode, and portals and the fade work inside zones. The numbers are `TRAVERSE`, `CRAWL`, `SIDLE`
-and `CLIMB` in `src/config.ts`.
+and `CLIMB` in `packages/walk3d/src/config.ts`.
 
 - **Crawl.** With the feet in a crawl box, counted 0.3 m longer at both ends of its X axis (the walking body stops
   that far from a low mouth), the body is 0.9 m tall (solid from 0.35 to 0.9 m above the feet, a sphere of radius

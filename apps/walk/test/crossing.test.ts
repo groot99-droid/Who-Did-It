@@ -16,12 +16,16 @@ import {
   areaUrl,
   areaById,
   type WalkIndex,
-} from '../src/areas';
-import { disposeTree, memoryOf, resourcesOf, texturesOf } from '../src/dispose';
-import { Controller, wishFromInput } from '../src/physics/controller';
-import { PortalTrigger } from '../src/portals';
+  disposeTree,
+  memoryOf,
+  resourcesOf,
+  texturesOf,
+  Controller,
+  wishFromInput,
+  PortalTrigger,
+  type World,
+} from '@wdi/walk3d';
 import { AreaSwap, SwapError, type OpenArea } from '../src/session';
-import type { World } from '../src/world';
 import { bitmaps, folderFiles, memoryIo } from './helpers/node-gltf';
 import { TINY_INDEX_URL, tinyWorld } from './helpers/tiny-areas';
 

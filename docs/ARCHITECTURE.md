@@ -20,7 +20,7 @@
 | Type stubs | `@types/node ^22`, `@types/express ^5` | Added 2026-10-10 |
 | Python | 3.12+ for `tools/blender` tests (`python3 -m unittest`); the `bpy 5.2.0` wheel only for rendering | CI runs the tests without Blender |
 | Blender / Tiled / Audacity | 5.2 LTS / 1.11 / 4.0.1 | Tiled only from M6 |
-| Three.js (V2 walk) | `three 0.186.1`, `three-mesh-bvh 0.9.16`, `@types/three 0.186.0` (exact pins) | `apps/walk` only, the single-player first-person walk-through (W3D, 2026-11-13, DECISIONS A610); the Draco and Basis decoders ship inside `three` |
+| Three.js (V2 walk) | `three 0.186.1`, `three-mesh-bvh 0.9.16`, `@types/three 0.186.0` (exact pins) | `apps/walk`, the single-player first-person walk-through (W3D, 2026-11-13, DECISIONS A610), and since round 12 FP2 the package `@wdi/walk3d` (`packages/walk3d`) that holds its viewer code for the walk and the 3D mode (A622); the Draco and Basis decoders ship inside `three` |
 | Three.js (`apps/client`, the sprite world) | `three 0.186.1`, `@types/three 0.186.0` (exact pins, the same as `apps/walk`) | The 2.5D sprite world (A615, DECISIONS A618): 11R adds the dependency in R1. The renderer lives in `apps/client/src/world3/` and is reached only through a dynamic `import()` behind `?render=sprite`, so Vite emits it as its own chunk and a default load never fetches it. Measured on 2026-11-19 (Vite 8.3, tree-shaken, minified): `WebGLRenderer`, `OrthographicCamera`, `Scene`, `Group`, `Mesh`, `PlaneGeometry`, `BoxGeometry`, `Sprite`/`SpriteMaterial`, `MeshLambertMaterial`/`MeshStandardMaterial`, directional, point, ambient and hemisphere lights, PCF soft shadow maps and the texture loaders come to 542 kB minified, **134 kB gzip**. Budget: the `three` chunk stays at or under **160 kB gzip** (measured plus headroom for R2 to R6), counted inside the first-load cap of `ASSETS.md` 6.8 when the flag is on and outside it when it is off. Phaser stays the default renderer until C1: with the flag on both load, since the boot, the lobby and every view not yet ported by R5 still run on Phaser; C1 removes Phaser and its chunk. The DOM overlay HUD is unchanged |
 
 ### 5.2 Monorepo
@@ -34,6 +34,7 @@ Who-Did-It/
 ├─ apps/walk/        # V2 first step (A610): Vite + Three.js single-player walk-through of the 3D HollowMere GLB; base '/Who-Did-It/walk/'
 ├─ apps/server/      # Colyseus; src/{index,rooms/PartyRoom,rooms/handlers,sim/{Step,Commands,Collision,Visibility,Portals},services}
 ├─ packages/shared/  # @wdi/shared: schema/, protocol/, rules/, constants.ts, metrics.ts, version.ts
+├─ packages/walk3d/  # @wdi/walk3d (A622, FP2): the first-person view's loader, areas, look, lightmap, lantern, capsule physics, dispose
 ├─ packages/content/ # @wdi/content: data/{roles,traits,items,abilities,clues,tasks,balance,metrics}.json, scenes/*.json, zod validators
 ├─ tools/            # grid/export.ts (ASCII grid -> tilemap + nav), sprites/{placeholder,pack,pixel,gen-anims}.ts, blender/{build_rig.py,batch_render.py,palettize.py,meshy_*.py}, bots/{swarm,soak,story}.ts, auto/run.ts (headless all-NPC matches); tiled/export.ts (M6) is not built
 ├─ assets/source/MANIFEST.md   # masters live outside the repo

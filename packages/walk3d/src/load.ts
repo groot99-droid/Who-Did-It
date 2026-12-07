@@ -3,11 +3,10 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { DEFAULT_GLB_URL } from './config';
 import { LightmapPlugin } from './lightmap';
 
-/** Where the world comes from: `?glb=<url>`, else the default constant, else nothing (the page waits for a drop). */
-export function glbFromQuery(search: string, fallback: string | null = DEFAULT_GLB_URL): string | null {
+/** Where the world comes from: `?glb=<url>`, else `fallback` (the app's default), else nothing (the page waits for a drop). */
+export function glbFromQuery(search: string, fallback: string | null): string | null {
   const asked = new URLSearchParams(search).get('glb');
   return asked && asked.trim() ? asked.trim() : fallback;
 }

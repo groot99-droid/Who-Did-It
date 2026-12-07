@@ -16,9 +16,10 @@ import {
   startOf,
   worldFromQuery,
   type WalkIndex,
-} from '../src/areas';
-import { findPortals } from '../src/portals';
-import { findSpawns, pickSpawn } from '../src/spawn';
+  findPortals,
+  findSpawns,
+  pickSpawn,
+} from '@wdi/walk3d';
 import './helpers/node-gltf';
 import { tinyWorld } from './helpers/tiny-areas';
 

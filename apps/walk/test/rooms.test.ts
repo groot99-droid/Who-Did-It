@@ -3,9 +3,15 @@ import { fileURLToPath } from 'node:url';
 import { FogExp2, Group, Light, Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
-import { Controller } from '../src/physics/controller';
-import { PortalTrigger, resolvePortal, type Portal } from '../src/portals';
-import { areaLook, buildWorld, nearestArea } from '../src/world';
+import {
+  Controller,
+  PortalTrigger,
+  resolvePortal,
+  type Portal,
+  areaLook,
+  buildWorld,
+  nearestArea,
+} from '@wdi/walk3d';
 
 // The rooms contract on test/fixtures/walk-rooms.gltf (scripts/make-fixture.mjs): Area_village and
 // Area_room_widow_bedroom 3,000 m apart, a portal pair between them.

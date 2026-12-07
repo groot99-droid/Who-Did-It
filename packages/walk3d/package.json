@@ -1,0 +1,24 @@
+{
+  "name": "@wdi/walk3d",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The first-person 3D view shared by the walk-through (apps/walk) and the client's 3D mode: GLB and index loading, areas, look, lightmap, lantern, capsule physics, dispose.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "three": "0.186.1",
+    "three-mesh-bvh": "0.9.16"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/three": "0.186.0",
+    "typescript": "~5.9.2",
+    "vitest": "^5.0.0"
+  }
+}

@@ -86,8 +86,9 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "Nothing the suite covers changed; the job reports green without running it." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-          # The V2 walk-through (apps/walk, DECISIONS A610) has its own small spec against its fixture, no server.
-          if printf '%s\n' "$changed" | grep -qE '^(apps/walk/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
+          # The V2 walk-through (apps/walk, DECISIONS A610) has its own small spec against its fixture, no server. Its
+          # viewer code is the package @wdi/walk3d (packages/walk3d, round 12 FP2).
+          if printf '%s\n' "$changed" | grep -qE '^(apps/walk/|packages/walk3d/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
             echo "walk=true" >> "$GITHUB_OUTPUT"
           else
             echo "walk=false" >> "$GITHUB_OUTPUT"

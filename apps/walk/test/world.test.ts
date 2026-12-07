@@ -3,9 +3,15 @@ import { fileURLToPath } from 'node:url';
 import { Fog, Group, Mesh, Object3D, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
-import { Controller } from '../src/physics/controller';
-import { findSpawns, pickSpawn, yawFromDirection } from '../src/spawn';
-import { buildWorld, collisionRoots, fogFromExtras } from '../src/world';
+import {
+  Controller,
+  findSpawns,
+  pickSpawn,
+  yawFromDirection,
+  buildWorld,
+  collisionRoots,
+  fogFromExtras,
+} from '@wdi/walk3d';
 
 // three's FileLoader reports progress with ProgressEvent, which Node lacks; the fixture's buffer is a data URI.
 if (!('ProgressEvent' in globalThis)) {

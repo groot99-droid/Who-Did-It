@@ -23,12 +23,13 @@ import {
   type IndexArea,
   type Route,
   type WalkIndex,
-} from './areas';
-import { CROSSING, DEFAULT_GLB_URL, DEFAULT_INDEX_URL, LOOK, RENDER } from './config';
-import { disposeWorld, memoryOf, resourcesOf, type DisposeReport } from './dispose';
-import { Hud } from './hud';
-import { Input } from './input';
-import {
+  CROSSING,
+  LOOK,
+  RENDER,
+  disposeWorld,
+  memoryOf,
+  resourcesOf,
+  type DisposeReport,
   Lantern,
   lanternAnywhere,
   lanternUniforms,
@@ -36,16 +37,38 @@ import {
   patchLantern,
   sessionStore,
   setMist,
-} from './lantern';
-import { countLightmapped } from './lightmap';
-import { fetchBytes, loadFile, loadUrl, makeLoader, parseBytes, type Progress } from './load';
-import { DEFAULT_EXPOSURE, defaultFog, defaultLights, exposureFromScene, makeSky } from './look';
-import { Controller, wishFromInput } from './physics/controller';
-import { PortalTrigger, resolvePortal, type Portal } from './portals';
+  countLightmapped,
+  fetchBytes,
+  loadFile,
+  loadUrl,
+  makeLoader,
+  parseBytes,
+  type Progress,
+  DEFAULT_EXPOSURE,
+  defaultFog,
+  defaultLights,
+  exposureFromScene,
+  makeSky,
+  Controller,
+  wishFromInput,
+  PortalTrigger,
+  resolvePortal,
+  type Portal,
+  pickSpawn,
+  plainWords,
+  type Spawn,
+  MODE_HINT,
+  ViewTurn,
+  areaLook,
+  buildWorld,
+  nearestArea,
+  showNearestArea,
+  type World,
+} from '@wdi/walk3d';
+import { DEFAULT_GLB_URL, DEFAULT_INDEX_URL } from './config';
+import { Hud } from './hud';
+import { Input } from './input';
 import { AreaSwap, SwapError } from './session';
-import { pickSpawn, plainWords, type Spawn } from './spawn';
-import { MODE_HINT, ViewTurn } from './traverse';
-import { areaLook, buildWorld, nearestArea, showNearestArea, type World } from './world';
 
 const STICK_RADIUS = 60;
 const params = new URLSearchParams(location.search);

@@ -1,10 +1,17 @@
 import { Mesh, MeshBasicMaterial, SRGBColorSpace } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
-import { disposeWorld, resourcesOf } from '../src/dispose';
-import { countLightmapped, hasLightmap, hookLightmaps, LightmapPlugin, lightmapInfo } from '../src/lightmap';
-import { patchLantern } from '../src/lantern';
-import { buildWorld } from '../src/world';
+import {
+  disposeWorld,
+  resourcesOf,
+  countLightmapped,
+  hasLightmap,
+  hookLightmaps,
+  LightmapPlugin,
+  lightmapInfo,
+  patchLantern,
+  buildWorld,
+} from '@wdi/walk3d';
 import './helpers/node-gltf';
 
 // A cave's lightmap (docs/walk-areas.md, "A cave's lightmap"): one triangle drawn with an unlit material that has the

@@ -56,14 +56,14 @@ if (!opts.dir)
 const walkScenesPath = opts.walkScenes ? resolve(opts.walkScenes) : join(here, 'walk_scenes.json');
 if (opts.walkScenes && !existsSync(walkScenesPath)) stop(`--walk-scenes: no such file: ${opts.walkScenes}`);
 
-const defaultSrc = resolve(here, '../../../apps/walk/src');
+const defaultSrc = resolve(here, '../../../packages/walk3d/src'); // the viewer's code since round 12 FP2
 const src = opts.src ? resolve(opts.src) : existsSync(join(defaultSrc, 'spawn.ts')) ? defaultSrc : null;
 if (!src || !existsSync(join(src, 'spawn.ts')) || !existsSync(join(src, 'portals.ts'))) {
   stop(
     [
       "check_areas.mjs runs the walk viewer's own code and cannot find it.",
-      'It needs the folder apps/walk/src of the viewer (its files spawn.ts and portals.ts). The viewer lives on branch claude/v2-walk.',
-      `  looked in: ${src ?? '(no --src was given, and apps/walk/src is not in this checkout)'}`,
+      "It needs the folder of the viewer's code, packages/walk3d/src (apps/walk/src before round 12 FP2), with its files spawn.ts and portals.ts.",
+      `  looked in: ${src ?? '(no --src was given, and packages/walk3d/src is not in this checkout)'}`,
       'Give it a checkout of that branch, for example:',
       '  git worktree add ../walk-viewer origin/claude/v2-walk',
       '  node tools/blender/walk_areas/check_areas.mjs <folder> --src ../walk-viewer/apps/walk/src',
