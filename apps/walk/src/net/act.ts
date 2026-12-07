@@ -38,7 +38,9 @@ export type Target =
   | { kind: 'body'; id: string; x: number; y: number }
   | { kind: 'clue'; id: string; x: number; y: number }
   | { kind: 'bell'; x: number; y: number }
-  | { kind: 'door'; id: string; x: number; y: number; boarded: boolean };
+  | { kind: 'door'; id: string; x: number; y: number; boarded: boolean }
+  /** R13.4k: a figure to inspect, by its avatar handle, when nothing else is in reach (World.ts `updateTarget`). */
+  | { kind: 'seat'; id: string; x: number; y: number };
 
 export interface TargetWorld {
   bodies: Array<{ id: string; x: number; y: number; hidden: boolean }>;
@@ -90,6 +92,8 @@ export function promptWords(t: Target | null): string | null {
       return 'E · Ring the bell';
     case 'door':
       return t.boarded ? 'E · The door is boarded' : 'E · Go through';
+    case 'seat':
+      return 'E · Inspect';
   }
 }
 

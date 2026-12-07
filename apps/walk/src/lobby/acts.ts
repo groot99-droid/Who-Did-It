@@ -20,6 +20,7 @@ import {
   type Target,
   type TargetWorld,
 } from '../net/act';
+import { INSPECT_REACH_PX, inspectLine, inspectLines, noticedLine, type InspectResult } from '../net/inspect';
 import { voteTargets } from '../net/match';
 import { interactionFails, refusalText, type RefusalIn } from '../net/refusals';
 
@@ -114,6 +115,29 @@ export function mountActs(parent: HTMLElement, room: Room, selfId: string): Matc
   picker.hidden = true;
   parent.append(prompt, toast, picker);
 
+  // R13.4k: the inspect card (UI.md 14.33), up until closed, replaced or six seconds pass.
+  const card = el('section', 'wdi-match__vote wdi-match__inspect');
+  card.dataset.testid = 'inspect';
+  card.setAttribute('role', 'dialog');
+  card.hidden = true;
+  parent.append(card);
+  let cardTimer = 0;
+  const showCard = (r: InspectResult) => {
+    const lines = inspectLines(r);
+    const close = el('button', 'wdi-lobby__btn', 'Close');
+    close.addEventListener('click', () => (card.hidden = true));
+    const ul = (items: string[]) => {
+      const u = el('ul', '');
+      for (const i of items) u.append(el('li', '', i));
+      return u;
+    };
+    card.replaceChildren(el('h3', '', lines.title), ul(lines.signs), ul(lines.facts), close);
+    card.setAttribute('aria-label', lines.title);
+    card.hidden = false;
+    window.clearTimeout(cardTimer);
+    cardTimer = window.setTimeout(() => (card.hidden = true), 6000);
+  };
+
   let toastTimer = 0;
   const say = (words: string) => {
     toast.textContent = words;
@@ -126,6 +150,14 @@ export function mountActs(parent: HTMLElement, room: Room, selfId: string): Matc
     abilities = card.abilities;
   });
   // The server names a reason, never a sentence; the line is the one the 2.5D client showed (`net/refusals.ts`).
+  const offInspect = [
+    room.onMessage('inspect.result', (r: InspectResult) => showCard(r)),
+    room.onMessage('inspect.noticed', (m: { lookId: string }) => say(noticedLine(m.lookId))),
+    room.onMessage('inspect.hunch', (m: { copyId: string }) => {
+      const line = inspectLine(m.copyId);
+      if (line) say(line);
+    }),
+  ];
   const offError = room.onMessage('error', (e: RefusalIn) => {
     const line = refusalText(e, { dev: import.meta.env.DEV, fails: interactionFails });
     if (line) say(line);
@@ -173,6 +205,11 @@ export function mountActs(parent: HTMLElement, room: Room, selfId: string): Matc
           portals: fx.portals,
           boarded,
         });
+        // Nothing else in reach: the nearest living figure, to inspect.
+        if (target === null && !h.ghost) {
+          const near = nearestHandle(h.avatars, h.handle, h.me, INSPECT_REACH_PX);
+          if (near !== null) target = { kind: 'seat', id: near, x: h.me.x, y: h.me.y };
+        }
       }
       const words = acts.blocked ? null : promptWords(target);
       prompt.hidden = words === null;
@@ -181,6 +218,9 @@ export function mountActs(parent: HTMLElement, room: Room, selfId: string): Matc
     destroy() {
       offRole();
       offError();
+      for (const off of offInspect) off();
+      window.clearTimeout(cardTimer);
+      card.remove();
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       prompt.remove();
@@ -201,6 +241,9 @@ export function mountActs(parent: HTMLElement, room: Room, selfId: string): Matc
         break;
       case 'door':
         room.send('act.enterPortal', { portalId: t.id });
+        break;
+      case 'seat':
+        room.send('act.inspect', { targetId: t.id });
         break;
       case 'clue':
         holding = t.id;
@@ -258,7 +301,7 @@ export function mountActs(parent: HTMLElement, room: Room, selfId: string): Matc
     if (e.code === 'KeyE' || e.code === 'Enter') use();
     else if (slot >= 0) fire(slot);
     else if (e.code === 'KeyX') strike();
-    else if (e.code === 'Escape') picker.hidden = true;
+    else if (e.code === 'Escape') picker.hidden = card.hidden = true;
   }
   function up(e: KeyboardEvent): void {
     if (e.code === 'KeyE' || e.code === 'Enter') release();
