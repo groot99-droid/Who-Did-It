@@ -2103,7 +2103,8 @@ from R13.5, with each kind's 3D view.
 
 **Becoming real (A628, A629).** 2.5D is no longer built, and round 13 (ROADMAP R13) makes this section's games the real
 mechanics: the walk joins matches, the server deals and pays every board, and gathering and crafting become these skill games
-in place of the holds. Until each step lands, what follows stands, and each step rewrites the part it changes.
+in place of the holds. Until each step lands, what follows stands, and each step rewrites the part it changes. R13.3 has
+landed: in a match, gathering and station crafting are served boards (**Served in the match**, below).
 
 Round 11 (A623, A624). The 3D walk (`apps/walk`) is single-player and has no server, so everything played there is
 **practice**: nothing is paid, staked, counted against a day's limit, written to the task bar or sent, and every result
@@ -2156,3 +2157,21 @@ rule the view runs; their numbers are `balance.json` `minigames.gather`, which t
   node's yield of true plants. A look-alike spoils one already gathered; too few true plants left lose the patch.
 - **Dig** (tin ore, a spade): hold to dig and let go with the spade in the ore band; too deep breaks the vein and starts
   a new hole, and too many broken veins lose the board.
+
+**Served in the match (R13.3, A629).** In a match the server deals and judges these boards in place of the timed holds
+of 3.14, the logic table and 3.30, for human seats; NPC seats keep the timed hold (A629(2)).
+
+- **Which work deals a board.** A gather on a resource node (dig, chop, break, forage), a logic-table row whose chosen
+  mode is chopping, breaking, prying, sawing or sharpening, and a recipe made at a station with a board (the station
+  classes above). A node of logs, a coin pile, a hand recipe and every other row keep their hold. The tool gates of
+  3.14 and 3.30 stand: the match asks for the tool, the log and the inputs that practice waives. The row is the mode the
+  server chose: the held tool's tier, the hold it would have waited, and the node's yield.
+- **The hold marks the work.** Starting the work still takes the hold, and the seat is dealt the board on a stream of its
+  own (never the loot stream). Anything that ends the hold (moving, letting go, a knockout, a crossing, a lost tool or
+  input, another seat taking the node first) closes the board unpaid.
+- **Solved.** A right record runs the work's checks again and pays exactly what the hold paid: the drops, the yield, the
+  recipe, the wear, the prop's new state and the noise.
+- **Unsolved.** A board lost to `minigames.anticheat.maxRetries` wrong answers, to a record that claims more time than
+  the board has been open (plus `minigames.anticheat.graceS`), to a cancel, or still open `minigames.gather.maxS` after
+  it was dealt, pays nothing, takes no input, wears no tool and leaves the node and the prop as they were. Its hold ends,
+  so a new hold deals a new board.
