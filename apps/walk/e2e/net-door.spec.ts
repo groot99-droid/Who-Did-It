@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 
 // R13.4 piece j (docs/round13/walk-match.md): a seat walks to the nearest open door and goes through it. The route
-// is found on the scene's grid as the server's collision sees it, the keys walk it, and the server moves the seat.
+// is found on the scene's nav bitmap, the one the server's collision reads (`<scene>.nav.json`, gates included), the keys walk it, and the server moves the seat.
 const FIXTURE = readFileSync(fileURLToPath(new URL('../test/fixtures/walk-fixture.gltf', import.meta.url)));
 const FIXTURE_URL = 'http://localhost:4174/fixture/walk-fixture.gltf';
 const TILE = 64;
@@ -13,8 +13,11 @@ interface Pose {
   x: number;
   y: number;
 }
+interface NavJson {
+  solid: string[];
+  gates: Array<{ minProfile: string; x: number; y: number; w: number; h: number }>;
+}
 interface SceneJson {
-  grid: string[];
   portals: Array<{ id: string; x: number; y: number; kind: string; minProfile: string }>;
 }
 
@@ -26,23 +29,27 @@ test.afterEach(async ({ browser }) => {
 const seatPose = (page: Page): Promise<Pose | null> =>
   page.evaluate(() => (window as unknown as { __walk: { seatPose: Pose | null } }).__walk.seatPose);
 
-const sceneJson = (id: string): SceneJson =>
+const readJson = <T>(file: string): T =>
   JSON.parse(
     readFileSync(
-      fileURLToPath(new URL(`../../../packages/content/data/scenes/${id}.json`, import.meta.url)),
+      fileURLToPath(new URL(`../../../packages/content/data/scenes/${file}`, import.meta.url)),
       'utf8',
     ),
-  ) as SceneJson;
+  ) as T;
 
-/** The tiles from `from` to the nearest tile beside an open door, by the grid's walkable tiles (`NAV_SOLID_CHARS`). */
+const sceneJson = (id: string): SceneJson => readJson<SceneJson>(`${id}.json`);
+const navJson = (id: string): NavJson => readJson<NavJson>(`${id}.nav.json`);
+
+/** The tiles from `from` to the nearest tile beside an open door, on the server's nav bitmap at the small profile. */
 function routeToDoor(
   scene: SceneJson,
+  nav: NavJson,
   from: [number, number],
 ): { path: Array<[number, number]>; door: string } {
-  const solid = (x: number, y: number) => {
-    const c = scene.grid[y]?.[x];
-    return c === undefined || '#DHB'.includes(c);
-  };
+  // A gate that needs a larger party than four stands closed (`NavGrid`).
+  const gated = (x: number, y: number) =>
+    nav.gates.some((g) => g.minProfile !== 'small' && x >= g.x && x < g.x + g.w && y >= g.y && y < g.y + g.h);
+  const solid = (x: number, y: number) => nav.solid[y]?.[x] !== '0' || gated(x, y);
   // A party of four is the small profile: a door that needs more stays boarded.
   const doors = scene.portals.filter((p) => p.kind === 'door' && p.minProfile === 'small');
   const doorBeside = (x: number, y: number) => doors.find((d) => Math.abs(d.x - x) + Math.abs(d.y - y) === 1);
@@ -69,7 +76,7 @@ function routeToDoor(
       queue.push(n);
     }
   }
-  throw new Error('no open door can be reached');
+  throw new Error(`no open door can be reached from ${from.join(',')} (visited ${prev.size})`);
 }
 
 /** Holds the key toward a point (at yaw 0: W north, D east) until the seat stands within `near` pixels of it. */
@@ -114,7 +121,7 @@ test('a seat walks through a door', async ({ browser }, info) => {
   await expect.poll(() => seatPose(page), { timeout: 30_000 }).not.toBeNull();
 
   const from = (await seatPose(page))!;
-  const { path, door } = routeToDoor(sceneJson(from.sceneId), [
+  const { path, door } = routeToDoor(sceneJson(from.sceneId), navJson(from.sceneId), [
     Math.floor(from.x / TILE),
     Math.floor(from.y / TILE),
   ]);
