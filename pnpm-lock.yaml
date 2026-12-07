@@ -109,6 +109,9 @@ importers:
 
   apps/walk:
     dependencies:
+      '@colyseus/sdk':
+        specifier: ^0.18.5
+        version: 0.18.5(@colyseus/core@0.18.18)(typescript@5.9.3)(zod@4.6.5)
       '@wdi/content':
         specifier: workspace:*
         version: link:../../packages/content
