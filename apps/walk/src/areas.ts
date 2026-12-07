@@ -11,6 +11,8 @@ export interface IndexSpawn {
   group: string;
   /** False keeps an arrival-only spawn (a seam's) out of the picker. */
   picker: boolean;
+  /** Where it stands in its file (glTF axes), when the index says; R13.4d finds a seat's village section by it. */
+  position?: [number, number, number];
 }
 
 export interface IndexPortal {
@@ -97,6 +99,9 @@ export function parseIndex(raw: unknown): IndexResult {
         name,
         group: text(s.group),
         picker: s.picker !== false,
+        ...(Array.isArray(s.position) && s.position.length === 3 && s.position.every(Number.isFinite)
+          ? { position: s.position as [number, number, number] }
+          : {}),
       });
     }
     const portals: IndexPortal[] = [];

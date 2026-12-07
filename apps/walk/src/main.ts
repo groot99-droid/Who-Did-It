@@ -496,6 +496,10 @@ renderer.setAnimationLoop(() => {
   if (controller && world && (areaClock += dt) > 0.5) {
     areaClock = 0;
     updateArea();
+    // R13.4d: in a match, the area that holds your seat is the one open; a scene change or a section edge opens it.
+    const want = match && index && !travelling ? match.wantArea(index) : null;
+    const arrival = want && want.id !== swap.current?.area.id ? want.spawns[0]?.id : undefined;
+    if (want && arrival) void cross(want, arrival);
   }
   // R13.4c: in a match the server's position of your seat is the truth; the keys go to it under the look.
   const seat =
