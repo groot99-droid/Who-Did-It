@@ -234,6 +234,8 @@ function portalRoute(portal: Portal): Route | FileRoute {
  * target is not built yet (the walker stays). */
 function travel(portal: Portal): void {
   if (!world) return;
+  // R13.4 (A629): in a match the server moves the seat through a door; only a seam is the walk's own crossing.
+  if (play?.door(portal.id) === 'held') return;
   const route = portalRoute(portal);
   if (route.kind === 'file') {
     const found = route.found;

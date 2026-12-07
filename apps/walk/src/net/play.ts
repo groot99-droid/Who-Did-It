@@ -2,6 +2,7 @@ import { Phase, type RoleRevealPayload } from '@wdi/shared';
 import { Lobby } from '../lobby/lobby';
 import { lobbyView } from '../lobby/view';
 import { createParty, JoinError, joinParty, savedName, saveName, serverUrl, type Match } from './client';
+import { doorAction, Doors } from './doors';
 import { Figures } from './figures';
 import { sceneAreas, type SceneArea } from './sceneAreas';
 import { NetSelf, type WalkHost, type Wish } from './self';
@@ -25,6 +26,7 @@ export class Play {
   self: NetSelf | null = null;
   /** The other seats, drawn under a group the walk adds to its scene. */
   readonly figures = new Figures();
+  private doors: Doors | null = null;
 
   constructor(parent: HTMLElement, search: string, env: string | undefined) {
     this.url = serverUrl(search, env);
@@ -70,6 +72,8 @@ export class Play {
 
   private wire(): void {
     if (!this.match || !this.host || this.self) return;
+    const host = this.host;
+    this.doors = new Doors(this.match, (text) => host.say(text));
     this.self = new NetSelf(
       this.match,
       () => this.selfId,
@@ -91,6 +95,20 @@ export class Play {
       now,
       (x, z) => this.host?.ground(x, z) ?? null,
     );
+  }
+
+  /**
+   * A portal the walker reached: 'local' when the walk takes it itself (no match, or a seam within the seat's scene),
+   * 'held' when the server decides (the door was asked, or it is no door of the game).
+   */
+  door(viewerId: string): 'local' | 'held' {
+    if (!this.match || !this.host) return 'local';
+    const area = this.areas.find((a) => a.id === this.host!.areaId());
+    const action = doorAction(area, viewerId);
+    if (action.kind === 'seam') return 'local';
+    if (action.kind === 'server') this.doors?.ask(action.portalId);
+    else this.host.say('That way is not open in the game.');
+    return 'held';
   }
 
   /** What the e2e reads under `?debug`. */
@@ -121,6 +139,7 @@ export class Play {
       const m = await connect();
       this.match = m;
       this.self = null;
+      this.doors = null;
       this.figures.clear();
       this.wire();
       this.card = null;
@@ -133,6 +152,7 @@ export class Play {
         if (this.match === m) {
           this.match = null;
           this.self = null;
+          this.doors = null;
           this.figures.clear();
         }
         this.error = 'The party has closed.';

@@ -13,6 +13,8 @@ export interface SceneArea {
   region: [number, number, number, number] | null;
   /** Viewer portal id (`wbdoor`) to the game's (`wb.door`). */
   portalIds: Map<string, string>;
+  /** The viewer ids of the portals that are seams: walk-only crossings between two areas of one server scene. */
+  seams: Set<string>;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -33,9 +35,11 @@ export function sceneAreas(raw: unknown): SceneArea[] {
   for (const [id, a] of Object.entries(raw.areas)) {
     if (!isObject(a) || typeof a.scene !== 'string') continue;
     const portalIds = new Map<string, string>();
+    const seams = new Set<string>();
     for (const p of Array.isArray(a.portals) ? a.portals : []) {
       if (isObject(p) && typeof p.id === 'string' && typeof p.portal_id === 'string')
         portalIds.set(p.id, p.portal_id);
+      if (isObject(p) && typeof p.id === 'string' && typeof p.seam === 'string') seams.add(p.id);
     }
     out.push({
       id,
@@ -43,6 +47,7 @@ export function sceneAreas(raw: unknown): SceneArea[] {
       kind: typeof a.kind === 'string' ? a.kind : '',
       region: regionOf(a.walk_region_xy),
       portalIds,
+      seams,
     });
   }
   return out.sort((a, b) => (a.id < b.id ? -1 : 1));
