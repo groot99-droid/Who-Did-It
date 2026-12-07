@@ -34,6 +34,14 @@ describe('R13.4: the server-to-walk frame', () => {
     expect(areaFrame(4, 4, { wdi_tile_m: 'x' }).tileM).toBe(1.5);
   });
 
+  it('lays a room without a tile size at 1 m', () => {
+    // Measured 2026-12-07: `bakery_mixing_room`, tile (8, 1) of the 18 x 11 bakery, is at x -0.5 in `walk-room_bakery`.
+    const f = areaFrame(18, 11, {}, 'room');
+    expect(f.tileM).toBe(1);
+    expect(gameToWalk(centre(8), centre(1), f).x).toBeCloseTo(-0.5, 6);
+    expect(areaFrame(18, 11, { wdi_tile_m: 1.5 }, 'room').tileM).toBe(1.5);
+  });
+
   it('round-trips a position', () => {
     const f = areaFrame(64, 48, {});
     const p = gameToWalk(1234.5, 987.25, f);

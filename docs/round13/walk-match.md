@@ -14,12 +14,12 @@ The builders lay each area on its game scene's tile grid, centred on the map (`a
 x = (px / 64 - w/2) * s        z = (py / 64 - h/2) * s        walk yaw = -server yaw
 ```
 
-`w` by `h` is the scene's size from `@wdi/content`, and `s` is the file's `wdi_tile_m` (1.5 m when absent).
+`w` by `h` is the scene's size from `@wdi/content`, and `s` is the file's `wdi_tile_m`. A file without one is a room at 1 m (`meshy_room_build.py`) or another area at 1.5 m.
 `apps/walk/src/net/frame.ts` holds it. Checked against the `walk-areas` release's index: 79 spawns in 24 scenes
 match the scene spawn of the same id.
 - **Wild areas:** exact.
 - **Village:** within 0.9 to 2.3 m, where the 3D spawns stand back from their doors. `overworld_barn` is 4.7 m off.
-- **Rooms:** each room is built at its own tile size, which its file's `wdi_tile_m` gives.
+- **Rooms:** built at 1 m a tile, and their files carry no `wdi_tile_m`. At 1 m every room spawn is within 0.7 m of the game's, except the `apoth_shop` stairs at 1.66 m (measured by the walk/cave session).
 
 ## 2. The pieces
 
