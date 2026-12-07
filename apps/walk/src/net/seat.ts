@@ -80,6 +80,11 @@ export class MatchSeat {
     return this.figures.count;
   }
 
+  /** Your seat's scene and position in pixels at the last frame (the debug hook reads it). */
+  get pose(): Pose | null {
+    return this.last;
+  }
+
   /** Where the others stand (the debug hook reads it). */
   get figurePositions(): Array<[string, number, number, number]> {
     return this.figures?.positions() ?? [];

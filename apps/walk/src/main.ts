@@ -483,7 +483,10 @@ let match: MatchSeat | null = null;
 /** R13.4e: how many others are drawn (the debug hook reads it). */
 let matchFigures = 0;
 /** R13.4f: the lobby and the match panels, once loaded. */
-let matchPanels: { frame(): void } | null = null;
+let matchPanels: {
+  frame(): void;
+  readonly acts: { readonly hasTarget: boolean; blocked: boolean } | null;
+} | null = null;
 /** The game scene of the open file: its index area's, else the village's. */
 const openScene = (): string => (index ? (swap.current?.area.scene ?? 'overworld') : 'overworld');
 
@@ -552,9 +555,11 @@ renderer.setAnimationLoop(() => {
       hud.setDoor(near && !stations.busy ? doorLabel(near) : null, input.touchSeen);
     }
   }
+  // R13.4h: in a match E goes to the match's target first; a station's open game keeps its keys.
+  if (matchPanels?.acts) matchPanels.acts.blocked = stations.busy;
   matchPanels?.frame();
   camera.rotation.set(pitch, yaw, 0, 'YXZ');
-  stations.frame(dt, frame.use && !travelling, controller?.position ?? null);
+  stations.frame(dt, frame.use && !travelling && !matchPanels?.acts?.hasTarget, controller?.position ?? null);
   sky.position.copy(camera.position);
   // The lantern follows the eye; L (the pad's Y, the button) turns it off and on where it is carried.
   if (frame.lantern && lantern.wanted) lantern.toggle();
@@ -621,6 +626,7 @@ if (debugOn) {
       station: stations.debug,
       figures: matchFigures,
       figureAt: match?.figurePositions ?? [],
+      seatPose: match?.pose ?? null,
       // With an index: the open area, the crossings, the notice on screen and the memory around the last crossing.
       areaId: swap.current?.area.id ?? null,
       travelling,
