@@ -12,6 +12,7 @@ import {
 } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import {
+  areaById,
   areaUrl,
   crossingAddress,
   parseIndex,
@@ -40,11 +41,13 @@ import {
 import { countLightmapped } from './lightmap';
 import { fetchBytes, loadFile, loadUrl, makeLoader, parseBytes, type Progress } from './load';
 import { DEFAULT_EXPOSURE, defaultFog, defaultLights, exposureFromScene, makeSky } from './look';
+import { speedsFor } from './net/coords';
 import { Play } from './net/play';
 import { Controller, wishFromInput } from './physics/controller';
 import { PortalTrigger, resolvePortal, type Portal } from './portals';
 import { AreaSwap, SwapError } from './session';
 import { pickSpawn, plainWords, type Spawn } from './spawn';
+import { TILE_M } from './stations/place';
 import { Stations } from './stations/runner';
 import { MODE_HINT, ViewTurn } from './traverse';
 import { areaLook, buildWorld, nearestArea, showNearestArea, type World } from './world';
@@ -359,7 +362,8 @@ async function place(w: World, spawnId: string | null): Promise<void> {
     ? patchLantern(w.root)
     : 0;
   lightmapped = countLightmapped(w.root);
-  controller = new Controller(w.collider, {}, w.zones);
+  // In a match the walker keeps the server's pace (R13.4), so the seat and the view agree.
+  controller = new Controller(w.collider, play ? speedsFor(tileMOf(w)) : {}, w.zones);
   trigger = new PortalTrigger(w.portals);
   area = undefined;
   const exact = spawnId ? (w.spawns.find((s) => s.id === spawnId) ?? null) : null;
@@ -413,6 +417,7 @@ async function enterIndex(url: string): Promise<void> {
   const parsed = parseIndex(raw);
   if (!parsed.ok) throw new Error(`Could not use ${url}: ${parsed.reason}`);
   index = parsed.index;
+  play?.useIndex(raw);
   const start = startOf(index, { spawn: params.get('spawn'), area: params.get('area') });
   await openArea(start.area, start.spawn, (p) => hud.progress(p));
   if (arrived) await hud.uncover(CROSSING.fadeMs);
@@ -480,6 +485,36 @@ const clock = new Clock();
 let fps = 0;
 const eye = new Vector3();
 
+/** The open world's metres to a tile (its root's `wdi_tile_m`), or the builders' default. */
+function tileMOf(w: World): number {
+  return Number((w.root.userData as Record<string, unknown>).wdi_tile_m) || TILE_M;
+}
+
+// R13.4 (A629): what a match borrows from the walk: the open area, the crossing, and the walker.
+play?.attach({
+  areaId: () => swap.current?.area.id ?? null,
+  openArea: async (id) => {
+    const next = index ? areaById(index, id) : null;
+    if (next) await cross(next, '');
+  },
+  tileM: () => (world ? tileMOf(world) : null),
+  position: () => (controller ? { x: controller.position.x, z: controller.position.z } : null),
+  place: (x, z, faceYaw) => {
+    if (!world || !controller) return;
+    const from = controller.position.y + 2;
+    const ground = world.collider.groundBelow(x, from, z, from - world.collider.bounds.min.y + 1);
+    controller.place(
+      new Vector3(x, ground ?? controller.position.y, z),
+      faceYaw === null ? {} : { yaw: faceYaw },
+    );
+    if (faceYaw !== null) yaw = faceYaw;
+  },
+  nudge: (dx, dz) => {
+    controller?.position.add(new Vector3(dx, 0, dz));
+  },
+  say: (text) => hud.say(text),
+});
+
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   fps = fps === 0 ? 1 / Math.max(dt, 1e-3) : fps * 0.95 + 0.05 / Math.max(dt, 1e-3);
@@ -501,6 +536,7 @@ renderer.setAnimationLoop(() => {
       travelling || stations.busy || play?.busy
         ? { x: 0, z: 0, run: false }
         : wishFromInput(frame.forward, frame.strafe, yaw, frame.run);
+    play?.update(dt, wish);
     const fell = controller.update(dt, wish);
     if (fell) goTo(spawn);
     eye.copy(controller.position).y += controller.eyeHeight;

@@ -2,6 +2,8 @@ import { Phase, type RoleRevealPayload } from '@wdi/shared';
 import { Lobby } from '../lobby/lobby';
 import { lobbyView } from '../lobby/view';
 import { createParty, JoinError, joinParty, savedName, saveName, serverUrl, type Match } from './client';
+import { sceneAreas, type SceneArea } from './sceneAreas';
+import { NetSelf, type WalkHost, type Wish } from './self';
 import { selfSeatId } from './selfSeat';
 
 /**
@@ -16,6 +18,10 @@ export class Play {
   private joining = false;
   private error = '';
   private readonly url: string;
+  private host: WalkHost | null = null;
+  private areas: SceneArea[] = [];
+  /** The walker as a seat, once a party is joined and the walk has lent its host. */
+  self: NetSelf | null = null;
 
   constructor(parent: HTMLElement, search: string, env: string | undefined) {
     this.url = serverUrl(search, env);
@@ -43,9 +49,35 @@ export class Play {
     return this.match ? selfSeatId({ sessionId: this.match.sessionId, state: this.match.state }) : '';
   }
 
-  /** Whether a panel covers the view: the walk stands still under it. */
+  /** Whether the walk must stand still: a panel covers it, or the seat is crossing or in an unbuilt scene. */
   get busy(): boolean {
-    return this.lobby.open;
+    return this.lobby.open || (this.self?.held ?? false);
+  }
+
+  /** The walk's index (the raw JSON), for the areas that draw each server scene. */
+  useIndex(raw: unknown): void {
+    this.areas = sceneAreas(raw);
+  }
+
+  /** What the walk lends the match: its area, its walker. Called once, after the walk is set up. */
+  attach(host: WalkHost): void {
+    this.host = host;
+    this.wire();
+  }
+
+  private wire(): void {
+    if (!this.match || !this.host || this.self) return;
+    this.self = new NetSelf(
+      this.match,
+      () => this.selfId,
+      this.host,
+      () => this.areas,
+    );
+  }
+
+  /** Each frame, with the walk's wish: the seat's arrivals and drift, and `input.move`. */
+  update(dt: number, wish: Wish): void {
+    this.self?.update(dt, wish, this.phase, performance.now());
   }
 
   private async enter(name: string, connect: () => Promise<Match>): Promise<void> {
@@ -57,6 +89,8 @@ export class Play {
     try {
       const m = await connect();
       this.match = m;
+      this.self = null;
+      this.wire();
       this.card = null;
       this.cardDone = false;
       m.on('roleReveal', (card) => {
@@ -64,7 +98,10 @@ export class Play {
         this.cardDone = false;
       });
       m.on('left', () => {
-        if (this.match === m) this.match = null;
+        if (this.match === m) {
+          this.match = null;
+          this.self = null;
+        }
         this.error = 'The party has closed.';
       });
     } catch (e) {
