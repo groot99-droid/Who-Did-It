@@ -482,6 +482,8 @@ const STILL_KEYS = { forward: 0, strafe: 0, run: false };
 let match: MatchSeat | null = null;
 /** R13.4e: how many others are drawn (the debug hook reads it). */
 let matchFigures = 0;
+/** R13.4f: the lobby and the match panels, once loaded. */
+let matchPanels: { frame(): void } | null = null;
 /** The game scene of the open file: its index area's, else the village's. */
 const openScene = (): string => (index ? (swap.current?.area.scene ?? 'overworld') : 'overworld');
 
@@ -550,6 +552,7 @@ renderer.setAnimationLoop(() => {
       hud.setDoor(near && !stations.busy ? doorLabel(near) : null, input.touchSeen);
     }
   }
+  matchPanels?.frame();
   camera.rotation.set(pitch, yaw, 0, 'YXZ');
   stations.frame(dt, frame.use && !travelling, controller?.position ?? null);
   sky.position.copy(camera.position);
@@ -647,6 +650,7 @@ const matchRoute = parseRoute(location.hash);
 if (matchRoute.kind !== 'none')
   void import('./lobby/lobby').then((m) => {
     const lobby = m.mountLobby(document.body, matchRoute);
+    matchPanels = lobby;
     // The seat is made at the first roster, before Start, so it hears the match's first `sceneEnter`.
     lobby.connection.on('roster', () => {
       if (!match && lobby.connection.room) match = new m.MatchSeat(lobby.connection.room);
