@@ -29,13 +29,14 @@ export class MatchSeat {
     yaw: number,
     openScene: string,
     extras: Record<string, unknown>,
+    kind: string | null,
   ): { x: number; z: number } | null {
     const pose = this.driver.pose(now);
     if (pose === null) return null;
     this.driver.input(now, keys, yaw);
     if (pose.sceneId !== openScene) return null;
     const size = this.size(pose.sceneId);
-    return size && gameToWalk(pose.x, pose.y, areaFrame(size.w, size.h, extras));
+    return size && gameToWalk(pose.x, pose.y, areaFrame(size.w, size.h, extras, kind));
   }
 
   dispose(): void {

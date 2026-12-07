@@ -506,6 +506,7 @@ renderer.setAnimationLoop(() => {
           yaw,
           openScene(),
           world.root.userData,
+          openKind(),
         )
       : null;
   if (controller && seat) {
