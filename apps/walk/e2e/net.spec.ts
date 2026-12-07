@@ -18,6 +18,12 @@ interface NetState {
 const state = (page: Page): Promise<NetState> =>
   page.evaluate(() => (window as unknown as { __walk: NetState }).__walk);
 
+// The contexts a test opens on the worker's browser outlive it unless closed: a walk left open keeps drawing and
+// keeps its seat in a match, and slows every spec after it.
+test.afterEach(async ({ browser }) => {
+  for (const c of browser.contexts()) await c.close();
+});
+
 async function open(browser: Browser, hash: string): Promise<Page> {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   await page.route('**/fixture/walk-fixture.gltf', (route) =>
