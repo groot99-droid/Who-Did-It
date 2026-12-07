@@ -1,18 +1,8 @@
 import { Phase } from '@wdi/shared';
-import { TILE_M } from '../stations/place';
+import { loadScene, TILE_M } from '../stations/place';
 import { pxToWorld, wishToMove, yawFromServer, type Frame } from './coords';
 import type { Match } from './client';
 import { areaOfScene, type SceneArea } from './sceneAreas';
-
-/** Each server scene's size in tiles, by id (the file's name), from content's scene files (as `stations/place.ts`). */
-const SIZES = import.meta.glob<{ w: number; h: number }>(
-  ['../../../../packages/content/data/scenes/*.json', '!../../../../packages/content/data/scenes/*.nav.json'],
-  { eager: true, import: 'size' },
-);
-export function sceneSize(sceneId: string): { w: number; h: number } | null {
-  const key = Object.keys(SIZES).find((k) => k.endsWith(`/${sceneId}.json`));
-  return key ? (SIZES[key] ?? null) : null;
-}
 
 /**
  * R13.4 (A629): the walker as a seat of the match. The server is the authority on where a seat stands (no client
@@ -122,6 +112,8 @@ export class NetSelf {
   /** A scene with no 3D area: the seat stands there, the walk cannot draw it. */
   unbuilt: string | null = null;
   private readonly sender = new MoveSender();
+  /** Each server scene's size in tiles, read from its scene file on the first arrival there. */
+  private readonly sizes = new Map<string, { w: number; h: number } | null>();
 
   constructor(
     private readonly match: Match,
@@ -152,7 +144,7 @@ export class NetSelf {
 
   /** The frame of a server scene in the open world: its size in tiles and the world's metres to a tile. */
   frame(sceneId: string): Frame {
-    const size = sceneSize(sceneId);
+    const size = this.sizes.get(sceneId);
     return { w: size?.w ?? 64, h: size?.h ?? 48, tileM: this.host.tileM() ?? TILE_M };
   }
 
@@ -169,6 +161,18 @@ export class NetSelf {
 
   private arrive(a: { sceneId: string; facing: string }, p: Presence): void {
     this.arrival = null;
+    if (!this.sizes.has(a.sceneId)) {
+      // The scene's frame first (its file is fetched on demand, as the stations do); then the arrival again.
+      this.crossing = true;
+      void loadScene(a.sceneId)
+        .then((s) => this.sizes.set(a.sceneId, s?.size ?? null))
+        .catch(() => this.sizes.set(a.sceneId, null))
+        .finally(() => {
+          this.crossing = false;
+          this.arrival ??= a;
+        });
+      return;
+    }
     this.sceneId = a.sceneId;
     const at = pxToWorld(p.x, p.y, this.frame(a.sceneId));
     const area = areaOfScene(this.areas(), a.sceneId, at.x, at.z);
