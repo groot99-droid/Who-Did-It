@@ -3,6 +3,7 @@
 // `#/join/CODE`, so the plain walk never fetches the network code.
 import './lobby.css';
 import { Connection, JoinFailed } from '../net/connection';
+import { mountActs, type MatchActs } from './acts';
 import { mountPanels } from './panels';
 import { canStart, cleanName, statusLine, type MatchRoute, type Roster } from '../net/route';
 
@@ -27,6 +28,8 @@ function storedName(): string {
 
 export interface LobbyHandle {
   readonly connection: Connection;
+  /** R13.4h: your keys in the match, once the room is joined. */
+  readonly acts: MatchActs | null;
   /** Call once a frame: the match panels follow the room. */
   frame(): void;
   destroy(): void;
@@ -71,8 +74,10 @@ export function mountLobby(parent: HTMLElement, route: MatchRoute, net = new Con
   parent.append(panel);
 
   let started = false;
+  let acts: MatchActs | null = null;
   const disposers = [
     net.on('roster', (r: Roster) => {
+      if (!acts && net.room) acts = mountActs(parent, net.room, r.selfId);
       form.hidden = true;
       room.hidden = false;
       codeLine.textContent = `Party ${r.code}`;
@@ -139,9 +144,16 @@ export function mountLobby(parent: HTMLElement, route: MatchRoute, net = new Con
   const panels = mountPanels(parent, net);
   return {
     connection: net,
-    frame: () => panels.frame(),
+    get acts() {
+      return acts;
+    },
+    frame() {
+      panels.frame();
+      acts?.frame();
+    },
     destroy() {
       panels.destroy();
+      acts?.destroy();
       for (const d of disposers) d();
       panel.remove();
     },
