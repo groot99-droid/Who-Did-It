@@ -47,6 +47,7 @@ import { pickSpawn, plainWords, type Spawn } from './spawn';
 import { Stations } from './stations/runner';
 import { MODE_HINT, ViewTurn } from './traverse';
 import { areaLook, buildWorld, nearestArea, showNearestArea, type World } from './world';
+import type { MatchSeat } from './net/seat';
 import { parseRoute } from './net/route';
 
 const STICK_RADIUS = 60;
@@ -475,6 +476,12 @@ function doorLabel(near: Portal): string {
 const clock = new Clock();
 let fps = 0;
 const eye = new Vector3();
+const seatAt = new Vector3();
+const STILL_KEYS = { forward: 0, strafe: 0, run: false };
+/** R13.4c: your seat in a match, once the lobby has connected; null in the plain walk. */
+let match: MatchSeat | null = null;
+/** The game scene of the open file: its index area's, else the village's. */
+const openScene = (): string => (index ? (swap.current?.area.scene ?? 'overworld') : 'overworld');
 
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
@@ -490,7 +497,23 @@ renderer.setAnimationLoop(() => {
     areaClock = 0;
     updateArea();
   }
-  if (controller) {
+  // R13.4c: in a match the server's position of your seat is the truth; the keys go to it under the look.
+  const seat =
+    controller && world && match
+      ? match.seat(
+          performance.now(),
+          travelling || stations.busy ? STILL_KEYS : frame,
+          yaw,
+          openScene(),
+          world.root.userData,
+          openKind(),
+        )
+      : null;
+  if (controller && seat) {
+    controller.place(seatAt.set(seat.x, controller.position.y, seat.z));
+    eye.copy(controller.position).y += controller.eyeHeight;
+    camera.position.copy(eye);
+  } else if (controller) {
     // Standing still through a portal's fade.
     const wish =
       travelling || stations.busy
@@ -601,4 +624,10 @@ if (debugOn) {
 // the network code are their own chunk, so the plain walk never fetches them.
 const matchRoute = parseRoute(location.hash);
 if (matchRoute.kind !== 'none')
-  void import('./lobby/lobby').then((m) => m.mountLobby(document.body, matchRoute));
+  void import('./lobby/lobby').then((m) => {
+    const lobby = m.mountLobby(document.body, matchRoute);
+    // The seat is made at the first roster, before Start, so it hears the match's first `sceneEnter`.
+    lobby.connection.on('roster', () => {
+      if (!match && lobby.connection.room) match = new m.MatchSeat(lobby.connection.room);
+    });
+  });

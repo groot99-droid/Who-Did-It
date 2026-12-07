@@ -59,3 +59,7 @@
 .wdi-lobby__seats .is-npc {
   opacity: 0.6;
 }
+.wdi-lobby.is-started {
+  pointer-events: none;
+  padding: 8px 14px;
+}
