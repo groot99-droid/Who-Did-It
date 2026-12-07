@@ -18,3 +18,5 @@ export * from './inventory';
 export * from './craftGrid';
 // Round 10, C5 (GDD 3.8): Paint The Town Red's target.
 export * from './paintTown';
+// R13.2 (A629): the crafting boards' station table. The gathering rules are `@wdi/shared/rules/gather`.
+export * from './craft';

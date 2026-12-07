@@ -1,43 +1,30 @@
 // Crafting in the walk, as practice (DECISIONS A624, GDD 3.36). A recipe made at its station plays one of the chore
-// boards, with its inputs given: the station's class picks the board and its dress, and the recipe's hold sets the
-// level. The table below is the one place the mapping lives; the GDD names the rule, not these rows. A hand recipe
-// (made in the crafting grid, at no place) is left out.
+// boards, with its inputs given. The station table and the level rule live in `@wdi/shared` `rules/craft.ts` since R13.2
+// (A629); this file reads the content rows and builds the walk's games from them. A hand recipe (made in the crafting
+// grid, at no place) is left out.
 import interactionsJson from '@wdi/content/data/interactions.json';
 import recipesJson from '@wdi/content/data/recipes.json';
-import { checkMinigame, generateMinigame } from '@wdi/shared/rules';
-import type { MinigameKind } from '@wdi/shared/protocol';
+import {
+  CRAFT_BOARDS,
+  checkMinigame,
+  craftLevel as levelOf,
+  generateMinigame,
+  type CraftRecipe,
+} from '@wdi/shared/rules';
 import { BASES, itemName, type Game } from '../stations/games';
 
-/** A `recipes.json` row, the fields the walk reads. `craftS` is the hold at the station, in seconds. */
-export interface RecipeRow {
-  id: string;
-  out: string;
-  qty: number;
-  in: { item: string; qty: number }[];
-  station: string | null;
-  craftS: number;
-}
+export { CRAFT_BOARDS };
+
+/** A `recipes.json` row, the fields the walk reads (`@wdi/shared` `CraftRecipe`). */
+export type RecipeRow = CraftRecipe;
 export const RECIPES = (recipesJson as unknown as { recipes: Record<string, RecipeRow> }).recipes;
 
 type Match = { ids?: string[]; kinds?: string[]; stems?: string[] };
 const CLASSES = (interactionsJson as unknown as { classes: Record<string, { name: string; match: Match }> })
   .classes;
 
-/** Each station class's board and dress (the dress ids are the board views' `DRESS` rows). Approved A626. */
-export const CRAFT_BOARDS: Record<string, { view: MinigameKind; dress: string }> = {
-  basin: { view: 'pour', dress: 'craftBasin' },
-  doughMixer: { view: 'pour', dress: 'craftDoughMixer' },
-  oven: { view: 'stoke', dress: 'craftOven' },
-  brickOven: { view: 'stoke', dress: 'craftBrickOven' },
-  kiln: { view: 'stoke', dress: 'craftKiln' },
-  forge: { view: 'stoke', dress: 'craftForge' },
-  proofingCabinet: { view: 'slide', dress: 'craftProofingCabinet' },
-  coldShelves: { view: 'crates', dress: 'craftColdShelves' },
-  anvil: { view: 'tap', dress: 'craftAnvil' },
-};
-
-/** The level a recipe deals: one for every two seconds of its hold, rounded up, from 1 to 3. */
-export const craftLevel = (r: RecipeRow): number => Math.max(1, Math.min(3, Math.ceil(r.craftS / 2)));
+/** The level a recipe deals (`@wdi/shared` `craftLevel`, from its hold). */
+export const craftLevel = (r: RecipeRow): number => levelOf(r.craftS);
 
 /** The station's name in words ("brick oven"). */
 const stationWords = (cls: string): string => (CLASSES[cls]?.name ?? cls).toLowerCase();
