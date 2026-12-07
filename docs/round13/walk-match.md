@@ -40,6 +40,7 @@ has tests.
 | **i** | The server's refusals as lines: the 2.5D client's copy (`net/refusals.ts`), carried over before R13.7 removes it |
 | **j** | The e2e of a door: a seat walks the grid's route to the nearest open door and goes through it (`e2e/net-door.spec.ts`) |
 | **k** | Inspecting a figure: E on the nearest living figure when nothing else is in reach, the card of what the eye reads, and the toasts when you are inspected or get a hunch (the 2.5D copy, carried over) |
+| **l** | Your own death: a ghost's panel with every seat's role, the shade's without them, and the line's panel (how and where you fell) until you are back. With `?debug` the room is on `window.__walkRoom` for the server's own debug messages |
 
 R13.5 (served boards in the walk) builds on c to f.
 
