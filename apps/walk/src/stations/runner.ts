@@ -58,6 +58,22 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   return n;
 };
 
+/** Whether a placed thing is where a dev hook's game is played: the game itself, the chore at the same prop (the
+ * letter at the dartboard), a recipe it offers, or the prop a chore's board is played at (its target). */
+function homeOf(q: Placed, h: Placed): boolean {
+  const id = h.game?.id;
+  if (!id) return false;
+  const targets = Object.values(TASKS)
+    .filter((t) => boardOfTask(t.id)?.id === id)
+    .flatMap((t) => (t.targets ?? []).map((x) => x.prop));
+  return (
+    q.game?.id === id ||
+    q.alt?.game?.id === id ||
+    !!(q as { crafts?: { id: string }[] }).crafts?.some((c) => c.id === id) ||
+    targets.includes(q.propId)
+  );
+}
+
 export class Stations {
   private placed: Placed[] = [];
   private flow: Flow = IDLE;
@@ -209,11 +225,9 @@ export class Stations {
               frame,
               spawn,
               stand: this.stand,
-            }).find((q) => {
-              const id = hooked[0]!.game?.id;
-              return q.game?.id === id || q.crafts?.some((c) => c.id === id);
-            });
-      // A recipe is played at the station that offers it: the station's place, the recipe's game.
+            }).find((q) => homeOf(q, hooked[0]!));
+      // Played at its home's place, as the hook's own game (a recipe at the station that offers it, a chore's board at
+      // its target).
       this.placed = home
         ? [
             { ...hooked[0]!, at: home.at, yaw: home.yaw, propId: home.propId, source: home.source },

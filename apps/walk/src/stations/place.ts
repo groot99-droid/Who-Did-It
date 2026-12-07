@@ -341,12 +341,19 @@ export function aroundProp(
 }
 
 /** Stations whose own area is not built yet, set meanwhile in a built file of the same kind of place, on its open
- * ground, with their station model standing there: the forge as a farrier's forge in the stable yard by the feed
- * trough (the smithy, `bp_smithy`, is not built), the kiln in the forest clearing by the woodpile, as the charcoal
- * kilns of `bp_woods`. By scene id; tiles in that scene's grid. */
+ * ground, with their station models standing there. In the stable yard by the feed trough, a farrier's forge with its
+ * anvil and grindstone (the smithy, `bp_smithy`, is not built); in the forest clearing by the woodpile, the charcoal
+ * kiln of `bp_woods` and the head saw of the mill (`bp_mill`). By scene id; tiles in that scene's grid. */
 export const WALK_PROPS: Record<string, (SceneProp & { model: string; size: number })[]> = {
-  overworld: [{ id: 'ov.walk_forge', kind: 'forge', x: 57, y: 13, model: 'smith_forge', size: 1.2 }],
-  forest: [{ id: 'fo.walk_kiln', kind: 'kiln', x: 27, y: 26, model: 'brick_kiln', size: 1.3 }],
+  overworld: [
+    { id: 'ov.walk_forge', kind: 'forge', x: 57, y: 13, model: 'smith_forge', size: 1.2 },
+    { id: 'ov.anvil', kind: 'anvil', x: 55, y: 13, model: 'anvil', size: 0.8 },
+    { id: 'ov.grindstone', kind: 'dressing', x: 56, y: 14, model: 'grindstone', size: 0.8 },
+  ],
+  forest: [
+    { id: 'fo.walk_kiln', kind: 'kiln', x: 27, y: 26, model: 'brick_kiln', size: 1.3 },
+    { id: 'fo.head_saw', kind: 'decor', x: 24, y: 25, model: 'sawhorse_log', size: 1.2 },
+  ],
 };
 export const walkProp = (id: string) =>
   Object.values(WALK_PROPS)
