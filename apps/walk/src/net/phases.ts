@@ -1,4 +1,4 @@
-import { roles } from '@wdi/content';
+import rolesJson from '@wdi/content/data/roles.json';
 import { Phase, TICK_RATE, Winner, type S2CPayloads } from '@wdi/shared';
 
 /**
@@ -42,7 +42,7 @@ export function lightOf(phase: number): number {
 
 /** A role id's name (`roles.json`). */
 export const roleName = (id: string): string =>
-  (roles.roles as Record<string, { name?: string } | undefined>)[id]?.name ?? id;
+  (rolesJson.roles as Record<string, { name?: string } | undefined>)[id]?.name ?? id;
 
 const REASONS: Record<string, string> = {
   body: 'A body was found.',
