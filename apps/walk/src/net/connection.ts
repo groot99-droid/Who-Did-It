@@ -61,6 +61,7 @@ export class Connection {
   private readonly players = new Map<string, PlayerState>();
   private leaderId = '';
   private npcSeats = 0;
+  private readonly handlers = new Set<{ type: string; fn: (p: unknown) => void; off: () => void }>();
   private readonly listeners: { [K in keyof ConnectionEvents]: Set<ConnectionEvents[K]> } = {
     roster: new Set(),
     role: new Set(),
@@ -85,6 +86,17 @@ export class Connection {
   join(code: string, name: string): Promise<string> {
     const options = { name, build: BUILD_VERSION, deviceId: deviceId() };
     return this.enter(() => this.client.joinById(code.toUpperCase(), options));
+  }
+
+  /** A server message of the room, for the match panels: heard from the room joined now or later. */
+  message<T>(type: string, fn: (payload: T) => void): () => void {
+    const entry = { type, fn: fn as (p: unknown) => void, off: () => {} };
+    this.handlers.add(entry);
+    if (this.room) entry.off = this.room.onMessage(type, entry.fn);
+    return () => {
+      entry.off();
+      this.handlers.delete(entry);
+    };
   }
 
   send<K extends C2SType>(type: K, payload: C2SPayloads[K]): void {
@@ -112,7 +124,8 @@ export class Connection {
     this.players.clear();
     room.onMessage('roleReveal', (card: RoleRevealPayload) => this.emit('role', card));
     room.onMessage('phaseChange', (p: { phase: number; endsTick: number }) => this.emit('phase', p));
-    room.onMessage('*', () => {}); // the messages later pieces read; unhandled ones must not warn
+    for (const h of this.handlers) h.off = room.onMessage(h.type, h.fn);
+    room.onMessage('*', () => {}); // the messages no panel reads; unhandled ones must not warn
     room.onLeave((code) => {
       if (this.room === room) this.room = null;
       this.emit('left', code === CloseCode.CONSENTED);

@@ -3,6 +3,7 @@
 // `#/join/CODE`, so the plain walk never fetches the network code.
 import './lobby.css';
 import { Connection, JoinFailed } from '../net/connection';
+import { mountPanels } from './panels';
 import { canStart, cleanName, statusLine, type MatchRoute, type Roster } from '../net/route';
 
 export { MatchSeat } from '../net/seat';
@@ -26,6 +27,8 @@ function storedName(): string {
 
 export interface LobbyHandle {
   readonly connection: Connection;
+  /** Call once a frame: the match panels follow the room. */
+  frame(): void;
   destroy(): void;
 }
 
@@ -89,6 +92,7 @@ export function mountLobby(parent: HTMLElement, route: MatchRoute, net = new Con
     net.on('role', (card) => {
       started = true;
       role.textContent = `Your role: ${card.roleId}`;
+      panel.hidden = true; // the role card (panels.ts) takes over
       panel.classList.add('is-started');
       // Out of the way of the walk: only the role line stays, and clicks pass to the view.
       for (const e of [title, codeLine, seats, status, npcAdd, npcRemove, start]) e.hidden = true;
@@ -132,9 +136,12 @@ export function mountLobby(parent: HTMLElement, route: MatchRoute, net = new Con
   // Keys typed here are the lobby's, not the walk's.
   panel.addEventListener('keydown', (ev) => ev.stopPropagation());
 
+  const panels = mountPanels(parent, net);
   return {
     connection: net,
+    frame: () => panels.frame(),
     destroy() {
+      panels.destroy();
       for (const d of disposers) d();
       panel.remove();
     },
