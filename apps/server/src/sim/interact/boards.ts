@@ -8,26 +8,14 @@ import {
   type MinigameKind,
   type MinigamePuzzle,
 } from '@wdi/shared';
-import {
-  GATHER_RULES,
-  breakRule,
-  chop,
-  dig,
-  forage,
-  pry,
-  replay,
-  saw,
-  sharpen,
-  type GatherKind,
-  type Machine,
-} from '@wdi/shared/rules/gather';
+import { GATHER_RULES, type GatherKind } from '@wdi/shared/rules/gather';
 import type { PartyRoom } from '../../rooms/PartyRoom';
 import { spentByWrong, tooFast } from '../anticheat';
 import { isNpcSeat } from '../Npc';
 import { type PlayerSim, simOf } from '../RoomSim';
 import { clientOf } from '../seatIds';
 import { reject } from '../World';
-import type { GatherDeal } from './gatherRows';
+import { gatherSpanS, type GatherDeal } from './gatherRows';
 
 /**
  * R13.3 (A629, GDD 3.36): the server deals and judges the gathering and crafting boards in place of the timed holds.
@@ -148,28 +136,6 @@ function lose(room: PartyRoom, seat: string, open: OpenBoard, line: string): voi
   const p = simOf(room).players.get(seat);
   if (p && holdsIt(p, open)) p.hold = null;
   end(room, seat, open, false, line);
-}
-
-/** Each gathering game's machine, to replay a record and read the tick it finished on. */
-const MACHINES: Record<GatherKind, (s: never) => Machine> = {
-  chop: (s) => new chop.ChopMachine(s),
-  break: (s) => new breakRule.BreakMachine(s),
-  pry: (s) => new pry.PryMachine(s),
-  saw: (s) => new saw.SawMachine(s),
-  sharpen: (s) => new sharpen.SharpenMachine(s),
-  forage: (s) => new forage.ForageMachine(s),
-  dig: (s) => new dig.DigMachine(s),
-};
-
-/**
- * The seconds a gathering record takes to play: the tick its machine finished on, not its last press, since a board
- * such as the grindstone's runs on between presses.
- */
-export function gatherSpanS(kind: GatherKind, solution: unknown, record: unknown): number {
-  const s = solution as { dt: number; maxS: number };
-  const m = MACHINES[kind](solution as never);
-  replay(m, record, Math.round(s.maxS / s.dt));
-  return m.tick * s.dt;
 }
 
 /** A record may claim no more than the board has been open plus `minigames.anticheat.graceS` (A630). */

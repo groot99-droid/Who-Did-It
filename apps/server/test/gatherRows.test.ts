@@ -2,9 +2,8 @@ import { balance, interactions, items, resources } from '@wdi/content';
 import { mulberry32 } from '@wdi/shared';
 import { GATHER_RULES } from '@wdi/shared/rules/gather';
 import { describe, expect, it } from 'vitest';
-import { gatherSpanS } from '../src/sim/interact/boards';
-import { kindOfMode, rowOfMode, rowOfResource } from '../src/sim/interact/gatherRows';
-import { emptyRecord, winRecord } from './boardHelpers';
+import { gatherSpanS, kindOfMode, rowOfMode, rowOfResource } from '../src/sim/interact/gatherRows';
+import { emptyRecord, winRecord } from './gatherPlay';
 
 /**
  * R13.3 (A629, GDD 3.36): the board a hold deals is read from what the server runs, the mode chosen by the tools the

@@ -1,5 +1,17 @@
 import { items, type Interaction, type Mode, type Resource } from '@wdi/content';
-import type { GatherKind, GatherRow } from '@wdi/shared/rules/gather';
+import {
+  breakRule,
+  chop,
+  dig,
+  forage,
+  pry,
+  replay,
+  saw,
+  sharpen,
+  type GatherKind,
+  type GatherRow,
+  type Machine,
+} from '@wdi/shared/rules/gather';
 
 /**
  * R13.3 (A629, GDD 3.36): which gathering game a hold deals, and from what row. The mapping is the walk's practice
@@ -69,4 +81,26 @@ export function rowOfResource(r: Resource, holdS: number, tier: number): GatherD
             : null;
   if (!kind) return null;
   return { kind, holdS, variant: kind === 'break' ? 'pickaxe' : (tag ?? 'hands'), tier, yield: r.yield };
+}
+
+/** Each gathering game's machine, to replay a record and read the tick it finished on. */
+const MACHINES: Record<GatherKind, (s: never) => Machine> = {
+  chop: (s) => new chop.ChopMachine(s),
+  break: (s) => new breakRule.BreakMachine(s),
+  pry: (s) => new pry.PryMachine(s),
+  saw: (s) => new saw.SawMachine(s),
+  sharpen: (s) => new sharpen.SharpenMachine(s),
+  forage: (s) => new forage.ForageMachine(s),
+  dig: (s) => new dig.DigMachine(s),
+};
+
+/**
+ * The seconds a gathering record takes to play: the tick its machine finished on, not its last press, since a board
+ * such as the grindstone's runs on between presses.
+ */
+export function gatherSpanS(kind: GatherKind, solution: unknown, record: unknown): number {
+  const s = solution as { dt: number; maxS: number };
+  const m = MACHINES[kind](solution as never);
+  replay(m, record, Math.round(s.maxS / s.dt));
+  return m.tick * s.dt;
 }
