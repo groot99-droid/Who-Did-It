@@ -7,7 +7,9 @@ import {
   type Material,
   type Object3D,
 } from 'three';
-import { looks, palette, traits } from '@wdi/content';
+import looksJson from '@wdi/content/data/looks.json';
+import paletteJson from '@wdi/content/data/palette.json';
+import traitsJson from '@wdi/content/data/traits.json';
 import { pxToWorld, yawFromServer, type Frame } from './coords';
 
 /**
@@ -67,14 +69,15 @@ export class Track {
 
 /** The base and second colours of a look (a seat with no look yet, or a villager, wears bone and fog). */
 export function lookColours(lookId: string): { body: string; head: string } {
-  const c = palette.colors as Record<string, string>;
-  const p = (looks.looks as Record<string, { palette: { base: string; second: string } } | undefined>)[lookId]
-    ?.palette;
+  const c = paletteJson.colors as Record<string, string>;
+  const p = (looksJson.looks as Record<string, { palette: { base: string; second: string } } | undefined>)[
+    lookId
+  ]?.palette;
   return { body: c[p?.base ?? 'bone'] ?? '#D9D2C2', head: c[p?.second ?? 'fog'] ?? '#6F7A8C' };
 }
 
 /** The drawn scale of a height trait index. */
-export const heightScale = (i: number): number => traits.axes.height.values[i]?.spriteScale ?? 1;
+export const heightScale = (i: number): number => traitsJson.axes.height.values[i]?.spriteScale ?? 1;
 
 /** An avatar as the view holds it. */
 export interface AvatarRow {
