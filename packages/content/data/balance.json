@@ -556,6 +556,75 @@
       "lootTier": 2
     },
     "anticheat": { "graceS": 2, "minS": { "crates": 2, "slide": 2, "rake": 4 }, "maxRetries": 3 },
+    "gather": {
+      "tickS": 0.02,
+      "maxS": 300,
+      "minActions": 2,
+      "chop": {
+        "cutsPerS": 1,
+        "riseS": 1,
+        "riseFasterPerLevelS": 0.06,
+        "band": 0.24,
+        "bandNarrowPerLevel": 0.025,
+        "tierWiden": 0.25,
+        "sticksAt": 3
+      },
+      "break": {
+        "hitsPerS": 0.5,
+        "handHitsMult": 2,
+        "swingS": 0.3,
+        "radius": 0.3,
+        "radiusNarrowPerLevel": 0.03,
+        "handRadiusMult": 0.75,
+        "wanderPerS": 0.15,
+        "wanderPerLevel": 0.04,
+        "aimPerS": 1.6,
+        "missesAt": 5
+      },
+      "pry": {
+        "nailsPerS": 0.5,
+        "nailsPerLevel": 0.5,
+        "ratePerS": 0.4,
+        "accelPerS": 0.6,
+        "fallPerS": 0.5,
+        "band": 0.16,
+        "bandNarrowPerLevel": 0.02,
+        "slipsAt": 3
+      },
+      "saw": {
+        "strokesPerS": 1.5,
+        "strokeS": 0.55,
+        "strokeFasterPerLevelS": 0.03,
+        "band": 0.35,
+        "bandNarrowPerLevel": 0.04,
+        "handBandMult": 0.7,
+        "jamsAt": 4
+      },
+      "sharpen": {
+        "band": 0.3,
+        "bandNarrowPerLevel": 0.035,
+        "wobble": 0.7,
+        "wobblePerLevel": 0.15,
+        "pushPerS": 2.4,
+        "limitMult": 3
+      },
+      "forage": {
+        "patchMin": 6,
+        "patchMax": 9,
+        "lookAlikes": 1,
+        "lookAlikesPerLevel": 0.75,
+        "tell": 0.5,
+        "tellNarrowPerLevel": 0.08
+      },
+      "dig": {
+        "digsPerS": 0.5,
+        "ratePerS": 0.35,
+        "rateJitter": 0.3,
+        "band": 0.14,
+        "bandNarrowPerLevel": 0.018,
+        "breaksAt": 2
+      }
+    },
     "gddRef": "3.16"
   },
   "reader": { "spinesMin": 3, "spinesMax": 5, "pageMaxChars": 600, "gddRef": "3.26" },
@@ -760,75 +829,5 @@
     "seeTiles": 1,
     "npc": { "setChancePer10s": 0.2, "buyChance": 0.3, "ropeChance": 0.7 },
     "gddRef": "3.5"
-  },
-  "walkPractice": {
-    "tickS": 0.02,
-    "maxS": 300,
-    "minActions": 2,
-    "chop": {
-      "cutsPerS": 1,
-      "riseS": 1,
-      "riseFasterPerLevelS": 0.06,
-      "band": 0.24,
-      "bandNarrowPerLevel": 0.025,
-      "tierWiden": 0.25,
-      "sticksAt": 3
-    },
-    "break": {
-      "hitsPerS": 0.5,
-      "handHitsMult": 2,
-      "swingS": 0.3,
-      "radius": 0.3,
-      "radiusNarrowPerLevel": 0.03,
-      "handRadiusMult": 0.75,
-      "wanderPerS": 0.15,
-      "wanderPerLevel": 0.04,
-      "aimPerS": 1.6,
-      "missesAt": 5
-    },
-    "pry": {
-      "nailsPerS": 0.5,
-      "nailsPerLevel": 0.5,
-      "ratePerS": 0.4,
-      "accelPerS": 0.6,
-      "fallPerS": 0.5,
-      "band": 0.16,
-      "bandNarrowPerLevel": 0.02,
-      "slipsAt": 3
-    },
-    "saw": {
-      "strokesPerS": 1.5,
-      "strokeS": 0.55,
-      "strokeFasterPerLevelS": 0.03,
-      "band": 0.35,
-      "bandNarrowPerLevel": 0.04,
-      "handBandMult": 0.7,
-      "jamsAt": 4
-    },
-    "sharpen": {
-      "band": 0.3,
-      "bandNarrowPerLevel": 0.035,
-      "wobble": 0.7,
-      "wobblePerLevel": 0.15,
-      "pushPerS": 2.4,
-      "limitMult": 3
-    },
-    "forage": {
-      "patchMin": 6,
-      "patchMax": 9,
-      "lookAlikes": 1,
-      "lookAlikesPerLevel": 0.75,
-      "tell": 0.5,
-      "tellNarrowPerLevel": 0.08
-    },
-    "dig": {
-      "digsPerS": 0.5,
-      "ratePerS": 0.35,
-      "rateJitter": 0.3,
-      "band": 0.14,
-      "bandNarrowPerLevel": 0.018,
-      "breaksAt": 2
-    },
-    "gddRef": "3.36"
   }
 }
