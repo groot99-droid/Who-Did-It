@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ColyseusTestServer } from '@colyseus/testing';
-import { items, recipes, scenes } from '@wdi/content';
+import { balance, items, recipes, scenes } from '@wdi/content';
 import { C2S, ErrorCode, TICK_RATE } from '@wdi/shared';
 import { mapScenesOf } from '../src/sim/MapSites';
 import { addStack, count } from '../src/sim/Inventory';
@@ -17,6 +17,8 @@ import {
   queued,
   queuedMove,
 } from './npcHelpers';
+import { answerCraft } from './boardHelpers';
+import { openBoardOf } from '../src/sim/interact/boards';
 
 let colyseus: ColyseusTestServer;
 let release: () => Promise<void>;
@@ -79,7 +81,11 @@ describe('craft', () => {
     const { human, seat, sceneId } = standBy(p, 'basin');
     give(seat, { timber: 2, stone: 1 });
     await craft(p, 'spade');
+    // R13.3 (A629): a human seat at a station plays its crafting board; the hold's clock alone makes nothing.
     advance(p, cast('spade'));
+    expect(count(seat, 'spade')).toBe(0);
+    expect(openBoardOf(p.room, human.id)?.kind).toBe('pour');
+    await answerCraft(p, human);
     expect(count(seat, 'spade')).toBe(1);
 
     const away = simOf(p.room).players.get(human.id)!;
@@ -126,11 +132,48 @@ describe('craft', () => {
 
   it('leaves no mark of the crafter: any role may craft a lantern', async () => {
     const p = await party();
-    const { seat } = standBy(p, 'oven');
+    const { human, seat } = standBy(p, 'oven');
     give(seat, { tinOre: 1, resin: 1 });
     await craft(p, 'lantern');
-    advance(p, cast('lantern'));
+    await answerCraft(p, human);
     expect(count(seat, 'lantern')).toBe(1);
     expect(seat.priv.inventory.slots.some((s) => s.defId === 'lantern' && s.qty === 1)).toBe(true);
+  });
+});
+
+describe('the crafting board (R13.3, A629)', () => {
+  it('pays the recipe and takes the inputs when solved', async () => {
+    const p = await party();
+    const { human, seat } = standBy(p, 'basin');
+    give(seat, { timber: 2, stone: 1 });
+    await craft(p, 'spade');
+    await answerCraft(p, human);
+    expect(count(seat, 'spade')).toBe(1);
+    expect(count(seat, 'timber') + count(seat, 'stone')).toBe(0);
+    expect(openBoardOf(p.room, human.id)).toBeUndefined();
+  });
+
+  it('pays nothing and keeps the inputs when lost to wrong answers', async () => {
+    const p = await party();
+    const { human, seat } = standBy(p, 'basin');
+    give(seat, { timber: 2, stone: 1 });
+    await craft(p, 'spade');
+    for (let i = 0; i < balance.minigames.anticheat.maxRetries; i++)
+      await answerCraft(p, human, { holdsS: [] });
+    expect(openBoardOf(p.room, human.id)).toBeUndefined();
+    expect(count(seat, 'spade')).toBe(0);
+    expect(count(seat, 'timber')).toBe(2);
+    expect(count(seat, 'stone')).toBe(1);
+    expect(simOf(p.room).players.get(human.id)!.hold).toBeNull();
+  });
+
+  it('deals no board for a hand recipe: the torch keeps its timed hold', async () => {
+    const p = await party();
+    const { human, seat } = standBy(p, null);
+    give(seat, { timber: 1, resin: 1 });
+    await craft(p, 'torch');
+    expect(openBoardOf(p.room, human.id)).toBeUndefined();
+    advance(p, cast('torch'));
+    expect(count(seat, 'torch')).toBe(1);
   });
 });
