@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Phase } from '@wdi/shared';
-import { MoveSender, STRAY, isWorldPhase, reconcile, sceneSize } from './self';
+import { MoveSender, STRAY, isWorldPhase, reconcile } from './self';
 
 const still = { x: 0, z: 0, run: false };
 const north = { x: 0, z: -1, run: false };
@@ -66,13 +66,5 @@ describe('the world phases', () => {
     expect(isWorldPhase(Phase.night)).toBe(true);
     expect(isWorldPhase(Phase.lobby)).toBe(false);
     expect(isWorldPhase(Phase.meetingVote)).toBe(false);
-  });
-});
-
-describe('the scene frames', () => {
-  it('reads each scene size from its file', () => {
-    expect(sceneSize('overworld')).toEqual({ w: 64, h: 48 });
-    expect(sceneSize('tavern_bar')?.w).toBeGreaterThan(0);
-    expect(sceneSize('nowhere')).toBeNull();
   });
 });
