@@ -39,6 +39,7 @@ has tests.
 | **h** | Acting in the match: E on the nearest body, clue, bell or door, Q, R and F for the card's active abilities (a seat-aimed one opens a picker), X to strike, as the 2.5D client targets them (`net/act.ts`); the server's refusal as a toast. Split h1 (the rules) and h2 (the keys) |
 | **i** | The server's refusals as lines: the 2.5D client's copy (`net/refusals.ts`), carried over before R13.7 removes it |
 | **j** | The e2e of a door: a seat walks the grid's route to the nearest open door and goes through it (`e2e/net-door.spec.ts`) |
+| **k** | Inspecting a figure: E on the nearest living figure when nothing else is in reach, the card of what the eye reads, and the toasts when you are inspected or get a hunch (the 2.5D copy, carried over) |
 
 R13.5 (served boards in the walk) builds on c to f.
 
