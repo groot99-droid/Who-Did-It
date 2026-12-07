@@ -480,6 +480,8 @@ const seatAt = new Vector3();
 const STILL_KEYS = { forward: 0, strafe: 0, run: false };
 /** R13.4c: your seat in a match, once the lobby has connected; null in the plain walk. */
 let match: MatchSeat | null = null;
+/** R13.4e: how many others are drawn (the debug hook reads it). */
+let matchFigures = 0;
 /** The game scene of the open file: its index area's, else the village's. */
 const openScene = (): string => (index ? (swap.current?.area.scene ?? 'overworld') : 'overworld');
 
@@ -513,6 +515,19 @@ renderer.setAnimationLoop(() => {
           openKind(),
         )
       : null;
+  if (match && world) {
+    // The floor under a figure, looked for from a little above your own feet: a ray from high up would land on roofs.
+    const collider = world.collider;
+    const from = (controller?.position.y ?? 0) + 3;
+    matchFigures = match.others(
+      performance.now(),
+      scene,
+      openScene(),
+      world.root.userData,
+      openKind(),
+      (x, z) => collider.groundBelow(x, from, z, 10),
+    );
+  }
   if (controller && seat) {
     controller.place(seatAt.set(seat.x, controller.position.y, seat.z));
     eye.copy(controller.position).y += controller.eyeHeight;
@@ -601,6 +616,8 @@ if (debugOn) {
       exposure: renderer.toneMappingExposure,
       trip,
       station: stations.debug,
+      figures: matchFigures,
+      figureAt: match?.figurePositions ?? [],
       // With an index: the open area, the crossings, the notice on screen and the memory around the last crossing.
       areaId: swap.current?.area.id ?? null,
       travelling,
