@@ -73,6 +73,8 @@ const STREAMS = {
   stations: 1, // GDD 3.35 (A620)
   wager: 1, // GDD 3.35
   well: 1, // GDD 3.35 (A200)
+  gather: 1, // R13.3 (A629)
+  craft: 1, // R13.3 (A629)
 } satisfies Record<StreamName, 1>;
 export const AUTO_STREAMS = Object.keys(STREAMS) as StreamName[];
 
