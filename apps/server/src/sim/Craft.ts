@@ -1,7 +1,16 @@
 import { balance, items, propStem, recipes, scenes } from '@wdi/content';
-import { boxOf, matchGrid, type PlayerState, TICK_RATE, TILE_PX } from '@wdi/shared';
+import {
+  boxOf,
+  craftBoardOf,
+  craftLevel,
+  matchGrid,
+  type PlayerState,
+  TICK_RATE,
+  TILE_PX,
+} from '@wdi/shared';
 import type { PartyRoom } from '../rooms/PartyRoom';
 import { canExchange, count, exchange } from './Inventory';
+import { boardOpen, dealsBoard, openCraftBoard, type Paid } from './interact/boards';
 import { refusal, type Refusal, sendRefusal } from './refusal';
 import { type PlayerSim, simOf } from './RoomSim';
 import { isVerbPhase, reject, sceneKey, tileCentre } from './World';
@@ -51,11 +60,48 @@ export function handleCraft(room: PartyRoom, sessionId: string, recipeId: string
   }
   if (p.hold?.action === 'craft' && p.hold.targetId === recipeId) return;
   p.hold = { action: 'craft', targetId: recipeId, startTick: room.state.tick };
+  // R13.3 (A629, GDD 3.36): a human seat plays the station's board (`CRAFT_BOARDS`) in place of the wait.
+  const board = boardOf(recipeId);
+  if (board && dealsBoard(room, sessionId))
+    openCraftBoard(room, sessionId, recipeId, board.view, board.level, () =>
+      settleCraft(room, sessionId, p, recipeId),
+    );
+}
+
+/** A station recipe's board and level, or null for a hand recipe or a station with no board. */
+function boardOf(recipeId: string) {
+  const recipe = recipes.recipes[recipeId];
+  const board = recipe ? craftBoardOf(recipe) : null;
+  return recipe && board ? { view: board.view, level: craftLevel(recipe.craftS) } : null;
+}
+
+/** A solved crafting board's work (R13.3): checked again as the hold would be, then the inputs go and the tool comes. */
+function settleCraft(room: PartyRoom, sessionId: string, p: PlayerSim, recipeId: string): Paid {
+  const player = room.state.players.get(sessionId);
+  if (!player) return null;
+  const problem = craftProblem(room, player, p, recipeId);
+  if (problem) {
+    reject(room, sessionId, problem);
+    return null;
+  }
+  return make(player, recipeId);
+}
+
+/** The inputs go and the product arrives, as one change. */
+function make(player: PlayerState, recipeId: string): Paid {
+  const recipe = recipes.recipes[recipeId]!;
+  exchange(
+    player,
+    recipe.in.map((i) => ({ item: i.item, qty: i.qty })),
+    [{ item: recipe.out, qty: recipe.qty }],
+  ); // `craftProblem` just proved it fits
+  return [{ item: recipe.out, qty: recipe.qty }];
 }
 
 /**
  * One tick of a craft hold (called by `runHolds`): moving, leaving the station, a phase change or inputs gone
- * cancel it and take nothing; at the end of the cast the inputs go and the tool arrives.
+ * cancel it and take nothing; at the end of the cast the inputs go and the tool arrives. A human seat's hold on a
+ * recipe with a board waits for the board instead, and ends if it has none open (R13.3, `interact/boards.ts`).
  */
 export function tickCraft(room: PartyRoom, sessionId: string, p: PlayerSim): void {
   const hold = p.hold;
@@ -65,14 +111,12 @@ export function tickCraft(room: PartyRoom, sessionId: string, p: PlayerSim): voi
     p.hold = null;
     return;
   }
+  if (boardOpen(room, sessionId, 'craft', hold.targetId)) return;
+  if (dealsBoard(room, sessionId) && boardOf(hold.targetId)) return void (p.hold = null);
   const recipe = recipes.recipes[hold.targetId];
   if (!recipe || room.state.tick - hold.startTick < Math.round(recipe.craftS * TICK_RATE)) return;
   p.hold = null;
-  exchange(
-    player,
-    recipe.in.map((i) => ({ item: i.item, qty: i.qty })),
-    [{ item: recipe.out, qty: recipe.qty }],
-  ); // `craftProblem` just proved it fits
+  make(player, hold.targetId);
 }
 
 /** Whether the seat stands within reach of a workbench (a `dressing` or `decor` prop of the stem `workbench`). */
