@@ -1,4 +1,4 @@
-import { balance } from '@wdi/content';
+import balanceJson from '@wdi/content/data/balance.json';
 import { DIRECTIONS, TILE_PX } from '@wdi/shared';
 
 /**
@@ -49,6 +49,6 @@ export const wishToMove = (wish: { x: number; z: number }): { dx: number; dy: nu
 
 /** The server's speeds (`balance.json` `movement`, GDD 3.7) in walk metres a second, so the two agree. */
 export const speedsFor = (tileM: number): { walkSpeed: number; runSpeed: number } => ({
-  walkSpeed: balance.movement.walkTilesPerS * tileM,
-  runSpeed: balance.movement.runTilesPerS * tileM,
+  walkSpeed: balanceJson.movement.walkTilesPerS * tileM,
+  runSpeed: balanceJson.movement.runTilesPerS * tileM,
 });

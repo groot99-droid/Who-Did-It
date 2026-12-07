@@ -1,9 +1,18 @@
-import { scenes } from '@wdi/content';
 import { Phase } from '@wdi/shared';
 import { TILE_M } from '../stations/place';
 import { pxToWorld, wishToMove, yawFromServer, type Frame } from './coords';
 import type { Match } from './client';
 import { areaOfScene, type SceneArea } from './sceneAreas';
+
+/** Each server scene's size in tiles, by id (the file's name), from content's scene files (as `stations/place.ts`). */
+const SIZES = import.meta.glob<{ w: number; h: number }>(
+  ['../../../../packages/content/data/scenes/*.json', '!../../../../packages/content/data/scenes/*.nav.json'],
+  { eager: true, import: 'size' },
+);
+export function sceneSize(sceneId: string): { w: number; h: number } | null {
+  const key = Object.keys(SIZES).find((k) => k.endsWith(`/${sceneId}.json`));
+  return key ? (SIZES[key] ?? null) : null;
+}
 
 /**
  * R13.4 (A629): the walker as a seat of the match. The server is the authority on where a seat stands (no client
@@ -143,7 +152,7 @@ export class NetSelf {
 
   /** The frame of a server scene in the open world: its size in tiles and the world's metres to a tile. */
   frame(sceneId: string): Frame {
-    const size = (scenes as Record<string, { size?: { w: number; h: number } } | undefined>)[sceneId]?.size;
+    const size = sceneSize(sceneId);
     return { w: size?.w ?? 64, h: size?.h ?? 48, tileM: this.host.tileM() ?? TILE_M };
   }
 
