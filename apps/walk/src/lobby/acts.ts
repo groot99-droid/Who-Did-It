@@ -21,6 +21,7 @@ import {
   type TargetWorld,
 } from '../net/act';
 import { voteTargets } from '../net/match';
+import { interactionFails, refusalText, type RefusalIn } from '../net/refusals';
 
 interface Collection<T> {
   forEach(cb: (item: T, key: string) => void): void;
@@ -124,7 +125,11 @@ export function mountActs(parent: HTMLElement, room: Room, selfId: string): Matc
   const offRole = room.onMessage('roleReveal', (card: { abilities: RoleRevealAbility[] }) => {
     abilities = card.abilities;
   });
-  const offError = room.onMessage('error', (e: { msg?: string }) => e.msg && say(e.msg));
+  // The server names a reason, never a sentence; the line is the one the 2.5D client showed (`net/refusals.ts`).
+  const offError = room.onMessage('error', (e: RefusalIn) => {
+    const line = refusalText(e, { dev: import.meta.env.DEV, fails: interactionFails });
+    if (line) say(line);
+  });
 
   /** Portals and the bell of each scene file, in pixels, loaded on first need. */
   const fixtures = new Map<string, { portals: TargetWorld['portals']; bell: Point | null } | null>();
