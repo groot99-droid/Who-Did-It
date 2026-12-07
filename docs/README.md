@@ -25,6 +25,7 @@
 | [round11/](round11/README.md) | The round-11 plan, the full Blender makeover: the render pipeline, materials and budgets, the owner's answers and the approved plan. Design only; not built yet. The revised plan for the sprite world of A615, [`round11-plan-v2.md`](round11/round11-plan-v2.md), replaced it on 2026-11-19 (A616). |
 | [minigames/](minigames/README.md) | The builder's contract for the station games of GDD 3.35 (A620): the four files a kind's builder owns, the rule and widget signatures, the numbers and copy available, how to run a kind. |
 | [round12/sprite-world.md](round12/sprite-world.md) | The merged 2.5D look (A615): a sprite world with depth, steps S0 to S6. |
+| [round12/3d-mode.md](round12/3d-mode.md) | The 3D mode (A622): a match played in first person on the same server, steps FP0 to FP10. |
 | [story/](story/README.md) | Story mode: the part-1 contract, the arc, the script, the rite, the test plan, the orchestrator's handoff and the status log. Part 2 merged into the base with #538. |
 | [accounts/](accounts/plan.md) | The player-accounts plan (a plan, not code). |
 | [map-revamp/](map-revamp/interiors-plan.md) | The map revamp's interiors plan for the 3D HollowMere (DECISIONS A611 to A614). |
