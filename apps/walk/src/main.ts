@@ -40,6 +40,7 @@ import {
 import { countLightmapped } from './lightmap';
 import { fetchBytes, loadFile, loadUrl, makeLoader, parseBytes, type Progress } from './load';
 import { DEFAULT_EXPOSURE, defaultFog, defaultLights, exposureFromScene, makeSky } from './look';
+import { Play } from './net/play';
 import { Controller, wishFromInput } from './physics/controller';
 import { PortalTrigger, resolvePortal, type Portal } from './portals';
 import { AreaSwap, SwapError } from './session';
@@ -76,6 +77,10 @@ const input = new Input(canvas, STICK_RADIUS);
 input.onStick = (origin, offset) => hud.setStick(origin, offset, STICK_RADIUS);
 /** The station games (src/stations, DECISIONS A623); while one is played the walker stands still. */
 const stations = new Stations(scene, camera, hud.root, params, input.actions, () => input.touchSeen);
+// R13.4 (A629): `?play` joins a match on the server; without it the walk is practice, as before.
+const play = params.has('play')
+  ? new Play(document.body, location.search, import.meta.env.VITE_SERVER_URL)
+  : null;
 const loader = makeLoader(renderer);
 /** The lantern carried in the caves (src/lantern.ts); `lanternPatched` counts the open world's materials that take it. */
 const lantern = new Lantern(lanternUniforms, sessionStore());
@@ -479,6 +484,7 @@ renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   fps = fps === 0 ? 1 / Math.max(dt, 1e-3) : fps * 0.95 + 0.05 / Math.max(dt, 1e-3);
   const frame = input.poll(dt);
+  play?.frame();
   if (!stations.busy) {
     yaw -= frame.yaw;
     pitch = Math.max(-LOOK.maxPitch, Math.min(LOOK.maxPitch, pitch - frame.pitch));
@@ -492,7 +498,7 @@ renderer.setAnimationLoop(() => {
   if (controller) {
     // Standing still through a portal's fade.
     const wish =
-      travelling || stations.busy
+      travelling || stations.busy || play?.busy
         ? { x: 0, z: 0, run: false }
         : wishFromInput(frame.forward, frame.strafe, yaw, frame.run);
     const fell = controller.update(dt, wish);
