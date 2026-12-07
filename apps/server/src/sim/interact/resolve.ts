@@ -275,7 +275,11 @@ export function tickInteract(room: PartyRoom, sessionId: string, p: PlayerSim): 
   if (!hold || !run || !r || r.problem || !r.t || !r.same || p.vx !== 0 || p.vy !== 0)
     return void (p.hold = null);
   if (boardOpen(room, sessionId, 'interact', hold.targetId)) return;
-  const mode = interactions.interactions[run.interactionId]?.modes[run.modeIdx] as Mode;
+  const it = interactions.interactions[run.interactionId] as Interaction;
+  const mode = it.modes[run.modeIdx] as Mode;
+  // A human seat's gathering hold finishes only through its board: one with none (lost, never dealt) ends here.
+  if (dealsBoard(room, sessionId) && rowOfMode(it, mode, toolHeld(r.player, mode, r.t) ?? null))
+    return void (p.hold = null);
   if (room.state.tick - hold.startTick < Math.round((mode.holdS ?? 0) * TICK_RATE)) return;
   p.hold = null;
   finish(room, sessionId, r.player, r.t, run);

@@ -3,6 +3,8 @@ import type { ColyseusTestServer } from '@colyseus/testing';
 import { interactions, items, resources } from '@wdi/content';
 import { C2S, REFUSAL_REASONS, TICK_RATE, TILE_PX, type RefusalFrame } from '@wdi/shared';
 import { addStack, count } from '../src/sim/Inventory';
+import { handleHold } from '../src/sim/Hold';
+import { openBoardOf } from '../src/sim/interact/boards';
 import { wornOf } from '../src/sim/interact/resolve';
 import {
   advance,
@@ -95,8 +97,8 @@ async function at(w: { scene: Wall['scene']; at: [number, number] }): Promise<Pa
   return p;
 }
 
-async function hold(p: Party, targetId: string): Promise<void> {
-  await queued(p, p.humans[0]!, C2S.hold, { action: 'interact', targetId, on: true });
+async function hold(p: Party, targetId: string, action = 'interact'): Promise<void> {
+  await queued(p, p.humans[0]!, C2S.hold, { action, targetId, on: true });
   advance(p, 1);
   await flush(p);
 }
@@ -160,12 +162,15 @@ describe('the tool walls (A11)', () => {
 });
 
 describe('nodes keep bare hands (R8)', () => {
-  /** Seconds a gather hold on the first active timber node takes, with or without the axe. */
+  /**
+   * Seconds an NPC seat's gather hold on the first active timber node takes, with or without the axe (a human seat
+   * plays the board instead, R13.3, below).
+   */
   async function gatherSeconds(withAxe: boolean): Promise<number> {
     const p = await standardParty(colyseus, 'S1');
     pauseClock(p.room);
     advance(p, 2);
-    const human = p.humans[0]!;
+    const npc = [...p.room.state.players.keys()].find((id) => id !== p.humans[0]!.id)!;
     let found: { scene: string; node: { id: string; x: number; y: number } } | undefined;
     p.room.state.scenes.forEach((scene, id) => {
       scene.nodes.forEach((n) => {
@@ -175,16 +180,16 @@ describe('nodes keep bare hands (R8)', () => {
     if (!found) throw new Error('no active timber node');
     placeSeat(
       p,
-      human.id,
+      npc,
       found.scene as never,
       Math.floor(found.node.x / TILE_PX),
       Math.floor(found.node.y / TILE_PX),
     );
-    const seat = p.room.state.players.get(human.id)!;
+    const seat = p.room.state.players.get(npc)!;
     seat.priv.inventory.slots.clear();
     if (withAxe) addStack(seat, 'axe', 1);
     advance(p, 1);
-    await queued(p, human, C2S.hold, { action: 'gather', targetId: found.node.id, on: true });
+    handleHold(p.room, npc, { action: 'gather', targetId: found.node.id, on: true });
     for (let t = 1; t <= ticks(4); t++) {
       advance(p, 1);
       if (count(seat, 'timber') > 0) return t / TICK_RATE;
@@ -196,6 +201,35 @@ describe('nodes keep bare hands (R8)', () => {
     const r = resources.resources.timber!;
     expect(await gatherSeconds(false)).toBeCloseTo(r.gatherS, 0);
     expect(await gatherSeconds(true)).toBeCloseTo(r.fastTool!.gatherS, 0);
+  });
+
+  it('a human seat plays the chop board bare-handed too; the axe deals no longer a board', async () => {
+    const cuts: number[] = [];
+    for (const withAxe of [false, true]) {
+      const p = await standardParty(colyseus, 'S1');
+      pauseClock(p.room);
+      advance(p, 2);
+      const human = p.humans[0]!;
+      let found: { scene: string; node: { id: string; x: number; y: number } } | undefined;
+      p.room.state.scenes.forEach((scene, id) => {
+        scene.nodes.forEach((n) => {
+          if (!found && n.resource === 'timber' && n.active) found = { scene: id, node: n };
+        });
+      });
+      const { scene, node } = found!;
+      placeSeat(p, human.id, scene as never, Math.floor(node.x / TILE_PX), Math.floor(node.y / TILE_PX));
+      const seat = p.room.state.players.get(human.id)!;
+      seat.priv.inventory.slots.clear();
+      if (withAxe) addStack(seat, 'axe', 1);
+      advance(p, 1);
+      await hold(p, node.id, 'gather');
+      const board = openBoardOf(p.room, human.id)!;
+      expect(board.kind).toBe('chop');
+      cuts.push((board.gather!.solution as { cuts: number }).cuts);
+      await answerBoard(p, human);
+      expect(count(seat, 'timber')).toBe(resources.resources.timber!.yield);
+    }
+    expect(cuts[1]).toBeLessThanOrEqual(cuts[0]!);
   });
 });
 
