@@ -88,6 +88,8 @@ const loader = makeLoader(renderer);
 /** The lantern carried in the caves (src/lantern.ts); `lanternPatched` counts the open world's materials that take it. */
 const lantern = new Lantern(lanternUniforms, sessionStore());
 let lanternPatched = 0;
+/** The open area's own exposure; in a match the hour dims it outdoors (R13.4, `play.light`). */
+let areaExposure = DEFAULT_EXPOSURE;
 /** The open world's materials that are shown with a lightmap page (src/lightmap.ts). */
 let lightmapped = 0;
 
@@ -212,8 +214,9 @@ function updateArea(force = false): void {
   for (const light of fallbackLights) light.visible = !indoor;
   lantern.wanted =
     lanternPatched > 0 && lanternWanted({ kind: openKind(), sceneExtras: world.root.userData, area: next });
-  renderer.toneMappingExposure =
+  areaExposure =
     askedExposure > 0 ? askedExposure : (look.exposure ?? exposureFromScene(world.root) ?? DEFAULT_EXPOSURE);
+  renderer.toneMappingExposure = areaExposure;
 }
 
 /** The index's kind of the open area file (`cave`, `room` ...), or null in single-file mode. */
@@ -545,6 +548,7 @@ renderer.setAnimationLoop(() => {
         ? { x: 0, z: 0, run: false }
         : wishFromInput(frame.forward, frame.strafe, yaw, frame.run);
     play?.update(dt, wish);
+    if (play) renderer.toneMappingExposure = areaExposure * (indoor ? 1 : play.light);
     const fell = controller.update(dt, wish);
     if (fell) goTo(spawn);
     eye.copy(controller.position).y += controller.eyeHeight;

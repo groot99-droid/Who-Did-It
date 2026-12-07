@@ -34,8 +34,18 @@ export interface LobbyActions {
   ready(): void;
 }
 
+/** A button of a panel. */
+export interface PanelButton {
+  label: string;
+  onClick(): void;
+  quiet?: boolean;
+  disabled?: boolean;
+}
+
 export class Lobby {
   readonly root: HTMLElement;
+  /** The phase line at the top of the view, empty outside play. */
+  readonly clock: HTMLElement;
   private shown = '';
 
   constructor(
@@ -46,7 +56,14 @@ export class Lobby {
     this.root = el('div', { class: 'net-panel', 'data-net': 'lobby' });
     // Keys typed here are the panel's: the walk's input listens on the window.
     for (const t of ['keydown', 'keyup'] as const) this.root.addEventListener(t, (e) => e.stopPropagation());
-    parent.append(this.root);
+    this.clock = el('div', { class: 'net-clock', 'data-net': 'clock' });
+    this.clock.hidden = true;
+    parent.append(this.root, this.clock);
+  }
+
+  setClock(line: string): void {
+    this.clock.hidden = line === '';
+    if (this.clock.textContent !== line) this.clock.textContent = line;
   }
 
   /** Whether the panel covers the view (the walk's wish is zero while it does). */
@@ -150,6 +167,29 @@ export class Lobby {
           this.hide();
         }),
       ),
+    );
+  }
+
+  /** A panel of lines and buttons: the meeting, the verdict, the end. `key` changes when its content does. */
+  showPanel(key: string, net: string, title: string, lines: string[], buttons: PanelButton[] = []): void {
+    const row = buttons.length
+      ? [
+          el(
+            'div',
+            { class: 'row' },
+            ...buttons.map((b) => {
+              const e = button(b.label, b.onClick, b.quiet ? 'quiet' : '');
+              e.disabled = b.disabled ?? false;
+              return e;
+            }),
+          ),
+        ]
+      : [];
+    this.show(
+      `panel:${key}`,
+      el('h1', { 'data-net': net }, title),
+      ...lines.map((l) => el('p', {}, l)),
+      ...row,
     );
   }
 

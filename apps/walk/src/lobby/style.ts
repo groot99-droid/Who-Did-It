@@ -51,6 +51,19 @@ const CSS = `
 .net-panel li { display: flex; justify-content: space-between; padding: 0.3rem 0; border-bottom: 1px solid rgb(255 255 255 / 0.08); }
 .net-panel li .mark { color: var(--muted); font-size: 0.85rem; }
 .net-panel .error { color: var(--danger); }
+.net-clock {
+  position: fixed;
+  top: max(0.75rem, env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 600 0.95rem/1.2 inherit;
+  pointer-events: none;
+  z-index: 15;
+}
 `;
 
 export function addLobbyStyle(doc: Document = document): void {

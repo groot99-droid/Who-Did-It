@@ -1,10 +1,11 @@
-import { Phase, type RoleRevealPayload } from '@wdi/shared';
-import { Lobby } from '../lobby/lobby';
+import { Phase, type RoleRevealPayload, type S2CPayloads } from '@wdi/shared';
+import { Lobby, type PanelButton } from '../lobby/lobby';
 import { lobbyView } from '../lobby/view';
 import { createParty, JoinError, joinParty, savedName, saveName, serverUrl, type Match } from './client';
 import { doorAction, Doors } from './doors';
 import { Figures } from './figures';
 import { sceneAreas, type SceneArea } from './sceneAreas';
+import { clockLine, endLines, lightOf, meetingLine, resultLines, voteSeats } from './phases';
 import { NetSelf, type WalkHost, type Wish } from './self';
 import { selfSeatId } from './selfSeat';
 
@@ -27,6 +28,12 @@ export class Play {
   /** The other seats, drawn under a group the walk adds to its scene. */
   readonly figures = new Figures();
   private doors: Doors | null = null;
+  /** The match's turns as the server announced them (R13.4f). */
+  private endsTick = 0;
+  private meeting: S2CPayloads['meetingStart'] | null = null;
+  private result: S2CPayloads['voteResult'] | null = null;
+  private end: S2CPayloads['gameOver'] | null = null;
+  private voteNote = '';
 
   constructor(parent: HTMLElement, search: string, env: string | undefined) {
     this.url = serverUrl(search, env);
@@ -111,6 +118,44 @@ export class Play {
     return 'held';
   }
 
+  /** The outdoor light by the hour, a share of the area's exposure (1 outside a match). */
+  get light(): number {
+    return this.match ? lightOf(this.phase) : 1;
+  }
+
+  private readonly nameOf = (id: string): string =>
+    (
+      this.match?.state as { players?: { get(id: string): { name?: string } | undefined } } | undefined
+    )?.players?.get(id)?.name ?? 'Someone';
+
+  /** The meeting: why it was called, then each living seat to vote for (and Skip) once the vote opens. */
+  private showMeeting(voting: boolean): void {
+    const m = this.match!;
+    const seats = voteSeats(m.state, this.selfId);
+    const me = seats.find((s) => s.self);
+    const canVote = voting && me !== undefined && !me.voted;
+    const vote = (targetId: string) => () => {
+      this.voteNote = '';
+      m.send('meeting.vote', { targetId });
+    };
+    const lines = [
+      this.meeting ? meetingLine(this.meeting, this.nameOf) : 'A meeting.',
+      voting ? (me?.voted ? 'Your vote is in.' : 'Vote, or skip.') : 'Talk it over. The vote opens soon.',
+      ...(this.voteNote ? [this.voteNote] : []),
+    ];
+    const buttons: PanelButton[] = seats
+      .filter((s) => !s.self)
+      .map((s) => ({ label: s.name + (s.voted ? ' ✓' : ''), onClick: vote(s.id), disabled: !canVote }));
+    buttons.push({ label: 'Skip', onClick: vote('skip'), disabled: !canVote, quiet: true });
+    this.lobby.showPanel(
+      JSON.stringify([voting, seats, this.voteNote, this.meeting?.reason]),
+      'meeting',
+      voting ? 'Vote' : 'Meeting',
+      lines,
+      buttons,
+    );
+  }
+
   /** What the e2e reads under `?debug`. */
   debug(): {
     code: string;
@@ -144,6 +189,25 @@ export class Play {
       this.wire();
       this.card = null;
       this.cardDone = false;
+      this.endsTick = 0;
+      this.meeting = this.result = this.end = null;
+      m.on('phaseChange', (p) => (this.endsTick = p.endsTick));
+      m.on('meetingStart', (p) => {
+        this.meeting = p;
+        this.result = null;
+        this.voteNote = '';
+      });
+      m.on('voteResult', (r) => (this.result = r));
+      m.on('gameOver', (g) => (this.end = g));
+      m.on('killed', (k) =>
+        this.host?.say(
+          k.roles && Object.keys(k.roles).length ? 'You died. You walk on as a ghost.' : 'You died.',
+        ),
+      );
+      m.on('error', (f) => {
+        const ph = this.phase;
+        if (ph === Phase.meetingDiscussion || ph === Phase.meetingVote) this.voteNote = f.msg;
+      });
       m.on('roleReveal', (card) => {
         this.card = card;
         this.cardDone = false;
@@ -172,13 +236,27 @@ export class Play {
       return;
     }
     const phase = this.phase;
+    this.lobby.setClock(clockLine(phase, this.endsTick, (m.state as { tick?: number }).tick ?? 0));
     if (phase === Phase.lobby) {
+      this.meeting = this.result = this.end = null;
       this.card = null;
       this.cardDone = false;
       this.lobby.showRoom(m.code, lobbyView(m.state, this.selfId));
     } else if (phase === Phase.roleReveal) {
       if (this.card && !this.cardDone) this.lobby.showCard(this.card);
       else this.lobby.showNote('Waiting', 'The day begins when every seat is ready.');
+    } else if (phase === Phase.meetingDiscussion || phase === Phase.meetingVote) {
+      this.showMeeting(phase === Phase.meetingVote);
+    } else if (phase === Phase.reveal && this.result) {
+      this.lobby.showPanel(
+        JSON.stringify(this.result),
+        'verdict',
+        'The verdict',
+        resultLines(this.result, this.nameOf),
+      );
+    } else if (phase === Phase.gameOver && this.end) {
+      const { title, lines } = endLines(this.end, this.nameOf);
+      this.lobby.showPanel(`end:${title}`, 'end', title, [...lines, 'The party returns to the lobby soon.']);
     } else {
       this.lobby.hide();
     }
