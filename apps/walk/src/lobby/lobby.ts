@@ -5,6 +5,8 @@ import './lobby.css';
 import { Connection, JoinFailed } from '../net/connection';
 import { canStart, cleanName, statusLine, type MatchRoute, type Roster } from '../net/route';
 
+export { MatchSeat } from '../net/seat';
+
 const NAME_KEY = 'wdi:walk:name';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = ''): HTMLElementTagNameMap[K] {
@@ -86,6 +88,8 @@ export function mountLobby(parent: HTMLElement, route: MatchRoute, net = new Con
     net.on('role', (card) => {
       role.textContent = `Your role: ${card.roleId}`;
       panel.classList.add('is-started');
+      // Out of the way of the walk: only the role line stays, and clicks pass to the view.
+      for (const e of [title, codeLine, seats, status, npcAdd, npcRemove, start]) e.hidden = true;
     }),
     net.on('left', () => {
       room.hidden = true;
