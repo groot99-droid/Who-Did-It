@@ -4,6 +4,7 @@
 import './lobby.css';
 import { Connection, JoinFailed } from '../net/connection';
 import { mountActs, type MatchActs } from './acts';
+import { mountDeath, type DeathPanel } from './death';
 import { mountPanels } from './panels';
 import { canStart, cleanName, statusLine, type MatchRoute, type Roster } from '../net/route';
 
@@ -75,9 +76,11 @@ export function mountLobby(parent: HTMLElement, route: MatchRoute, net = new Con
 
   let started = false;
   let acts: MatchActs | null = null;
+  let death: DeathPanel | null = null;
   const disposers = [
     net.on('roster', (r: Roster) => {
       if (!acts && net.room) acts = mountActs(parent, net.room, r.selfId);
+      if (!death && net.room) death = mountDeath(parent, net.room, r.selfId);
       form.hidden = true;
       room.hidden = false;
       codeLine.textContent = `Party ${r.code}`;
@@ -150,10 +153,12 @@ export function mountLobby(parent: HTMLElement, route: MatchRoute, net = new Con
     frame() {
       panels.frame();
       acts?.frame();
+      death?.frame();
     },
     destroy() {
       panels.destroy();
       acts?.destroy();
+      death?.destroy();
       for (const d of disposers) d();
       panel.remove();
     },

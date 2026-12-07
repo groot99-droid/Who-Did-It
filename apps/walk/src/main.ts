@@ -657,6 +657,8 @@ if (matchRoute.kind !== 'none')
   void import('./lobby/lobby').then((m) => {
     const lobby = m.mountLobby(document.body, matchRoute);
     matchPanels = lobby;
+    // With ?debug the specs reach the room, for the server's own debug messages (WDI_DEBUG=1 only).
+    if (debugOn) (window as unknown as { __walkRoom: () => unknown }).__walkRoom = () => lobby.connection.room;
     // The seat is made at the first roster, before Start, so it hears the match's first `sceneEnter`.
     lobby.connection.on('roster', () => {
       if (!match && lobby.connection.room) match = new m.MatchSeat(lobby.connection.room);
