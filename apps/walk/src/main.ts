@@ -47,6 +47,7 @@ import { pickSpawn, plainWords, type Spawn } from './spawn';
 import { Stations } from './stations/runner';
 import { MODE_HINT, ViewTurn } from './traverse';
 import { areaLook, buildWorld, nearestArea, showNearestArea, type World } from './world';
+import { parseRoute } from './net/route';
 
 const STICK_RADIUS = 60;
 const params = new URLSearchParams(location.search);
@@ -595,3 +596,9 @@ if (debugOn) {
     }),
   });
 }
+
+// R13.4b (docs/round13/walk-match.md): `#/play` and `#/join/CODE` open the match lobby over the walk. The lobby and
+// the network code are their own chunk, so the plain walk never fetches them.
+const matchRoute = parseRoute(location.hash);
+if (matchRoute.kind !== 'none')
+  void import('./lobby/lobby').then((m) => m.mountLobby(document.body, matchRoute));
