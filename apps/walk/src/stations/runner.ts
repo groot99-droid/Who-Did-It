@@ -7,7 +7,8 @@ import type { Collider } from '../physics/collider';
 import { Actions, type Action } from './actions';
 import { IDLE, again, begin, end, leave, type Flow } from './flow';
 import { TASKS, boardGame, boardOfTask, choreGame, itemName, takeOf } from './games';
-import { TAKE_STAND, loadScene, placeStations, stationOfKind, standIn, type Placed } from './place';
+import { TAKE_STAND, loadScene, placeStations, stationOfKind, standIn, walkProp, type Placed } from './place';
+import { place as setModel } from './models';
 import { gatherGame, gatherSpec } from '../practice/games';
 import { VIEWS, type StationView, type ViewModule } from './registry';
 import './stations.css';
@@ -43,6 +44,22 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   n.textContent = text;
   return n;
 };
+
+/** Whether a placed thing is where a dev hook's game is played: the game itself, the chore at the same prop (the
+ * letter at the dartboard), a recipe it offers, or the prop a chore's board is played at (its target). */
+function homeOf(q: Placed, h: Placed): boolean {
+  const id = h.game?.id;
+  if (!id) return false;
+  const targets = Object.values(TASKS)
+    .filter((t) => boardOfTask(t.id)?.id === id)
+    .flatMap((t) => (t.targets ?? []).map((x) => x.prop));
+  return (
+    q.game?.id === id ||
+    q.alt?.game?.id === id ||
+    !!(q as { crafts?: { id: string }[] }).crafts?.some((c) => c.id === id) ||
+    targets.includes(q.propId)
+  );
+}
 
 export class Stations {
   private placed: Placed[] = [];
@@ -188,8 +205,16 @@ export class Stations {
               frame,
               spawn,
               stand: this.stand,
-            }).find((q) => q.game && q.game.id === hooked[0]!.game?.id);
-      this.placed = home ? [home, ...hooked.slice(1)] : hooked;
+            }).find((q) => homeOf(q, hooked[0]!));
+      // Played at its home's place, as the hook's own game (a recipe at the station that offers it, a chore's board at
+      // its target).
+      this.placed = home
+        ? [
+            { ...hooked[0]!, at: home.at, yaw: home.yaw, propId: home.propId, source: home.source },
+            ...hooked.slice(1),
+          ]
+        : hooked;
+      this.dress(world.root);
       const first = this.placed[0]!;
       if (asked !== 'chore' && first.game) {
         const level = Number(this.params.get('level')) || first.game.difficulty;
@@ -206,6 +231,18 @@ export class Stations {
       spawn,
       stand: this.stand,
     });
+    this.dress(world.root);
+  }
+
+  /** The stations the built map has no model of yet (`WALK_PROPS`): their models stand where they are played. */
+  private dress(root: Object3D): void {
+    for (const q of this.placed) {
+      const w = walkProp(q.propId);
+      if (w)
+        void setModel(root, w.model, [q.at.x, q.at.y, q.at.z], w.size, q.yaw).then((m) => {
+          if (m) m.userData.wdi_id = q.propId;
+        });
+    }
   }
 
   /** Leaves any game and forgets the open file's stations. */
