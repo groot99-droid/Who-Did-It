@@ -18,6 +18,11 @@ interface SceneJson {
   portals: Array<{ id: string; x: number; y: number; kind: string; minProfile: string }>;
 }
 
+// A walk left open on the worker's browser keeps drawing and keeps its seat in a match: close it after the test.
+test.afterEach(async ({ browser }) => {
+  for (const c of browser.contexts()) await c.close();
+});
+
 const seatPose = (page: Page): Promise<Pose | null> =>
   page.evaluate(() => (window as unknown as { __walk: { seatPose: Pose | null } }).__walk.seatPose);
 
