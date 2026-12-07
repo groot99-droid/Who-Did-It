@@ -267,7 +267,9 @@ export function placeStations(p: PlaceInput): Placed[] {
   const { w, h } = p.frame === 'village' ? { w: 64, h: 48 } : p.scene.size;
   const refY = p.spawn?.position.y ?? 0;
   for (const prop of props) {
-    const st = thingOfProp(prop);
+    // A station this build has no view for still leaves the chore at its prop (the oven stoke at the brick oven).
+    const own = thingOfProp(prop);
+    const st = own && standOf(p, own) == null && own.alt ? own.alt : own;
     const stand = st && standOf(p, st);
     if (!st || stand == null) continue;
     const c = tileToWorld(prop.x, prop.y, w, h, s);
