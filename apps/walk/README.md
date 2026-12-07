@@ -236,8 +236,9 @@ down, A, B). A station whose own game has no view yet (the oven's peel) stands f
 **Gathering** (GDD 3.36, approved A625). Every gather verb of `interactions.json` (chop, fell, grub, cut, break, pry, saw,
 sharpen) and every hand node of `resources.json` is played as a skill game instead of the 2.5D hold: chop, break, pry,
 saw, sharpen, forage and dig. Each is a pure rule in `src/practice/rules/<game>.ts` (`generate`, `check`, a fixed-step
-machine the view runs and `check` replays from the record of presses), a view `src/practice/v_<game>.ts`, and its
-numbers in `balance.json` `walkPractice`. A prop of a gather verb's target class, or a scene's resource node, gets its
+machine the view runs and `check` replays from the record of presses; from R13.2 it lives in `@wdi/shared`
+`rules/gather/` and the walk's path re-exports it), a view `src/practice/v_<game>.ts`, and its numbers in
+`balance.json` `minigames.gather`. A prop of a gather verb's target class, or a scene's resource node, gets its
 game through `thingOfProp` (`src/practice/games.ts`); no tool is asked. `?gather=<interaction or resource id>` plays one
 at once beside the spawn; `e2e/practice-gathering.spec.ts` plays all seven.
 

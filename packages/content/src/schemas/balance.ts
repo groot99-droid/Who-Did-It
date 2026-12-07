@@ -671,6 +671,79 @@ export const BalanceFile = z.strictObject({
       minS: z.strictObject({ crates: Seconds, slide: Seconds, rake: Seconds }),
       maxRetries: Count,
     }),
+    /**
+     * R13.2 (A629; GDD 3.36, approved A625): the gathering games' numbers, moved from `walkPractice`. Read by the
+     * walk's practice and, from R13.3, by the server (`@wdi/shared` `rules/gather/bases.ts` names every field).
+     */
+    gather: z.strictObject({
+      tickS: z.number().positive(),
+      maxS: z.number().positive(),
+      minActions: Count,
+      chop: z.strictObject({
+        cutsPerS: z.number().positive(),
+        riseS: z.number().positive(),
+        riseFasterPerLevelS: Seconds,
+        band: Frac,
+        bandNarrowPerLevel: Chance,
+        tierWiden: z.number().nonnegative(),
+        sticksAt: Count,
+      }),
+      break: z.strictObject({
+        hitsPerS: z.number().positive(),
+        handHitsMult: Count,
+        swingS: Seconds,
+        radius: Frac,
+        radiusNarrowPerLevel: Chance,
+        handRadiusMult: Frac,
+        wanderPerS: z.number().nonnegative(),
+        wanderPerLevel: z.number().nonnegative(),
+        aimPerS: z.number().positive(),
+        missesAt: Count,
+      }),
+      pry: z.strictObject({
+        nailsPerS: z.number().positive(),
+        nailsPerLevel: z.number().nonnegative(),
+        ratePerS: z.number().positive(),
+        accelPerS: z.number().nonnegative(),
+        fallPerS: z.number().nonnegative(),
+        band: Frac,
+        bandNarrowPerLevel: Chance,
+        slipsAt: Count,
+      }),
+      saw: z.strictObject({
+        strokesPerS: z.number().positive(),
+        strokeS: z.number().positive(),
+        strokeFasterPerLevelS: Seconds,
+        band: Frac,
+        bandNarrowPerLevel: Chance,
+        handBandMult: Frac,
+        jamsAt: Count,
+      }),
+      sharpen: z.strictObject({
+        band: Frac,
+        bandNarrowPerLevel: Chance,
+        wobble: z.number().nonnegative(),
+        wobblePerLevel: z.number().nonnegative(),
+        pushPerS: z.number().positive(),
+        limitMult: z.number().gt(1),
+      }),
+      forage: z.strictObject({
+        patchMin: Count,
+        patchMax: Count,
+        lookAlikes: z.number().nonnegative(),
+        lookAlikesPerLevel: z.number().nonnegative(),
+        tell: Frac,
+        tellNarrowPerLevel: Chance,
+      }),
+      dig: z.strictObject({
+        digsPerS: z.number().positive(),
+        ratePerS: z.number().positive(),
+        rateJitter: Chance,
+        band: Frac,
+        bandNarrowPerLevel: Chance,
+        breaksAt: Count,
+      }),
+    }),
   }),
   /**
    * Round 8 (GDD 3.26, 7M): the shelf reader. A shelf of books shows `spinesMin` to `spinesMax` spines (owner, A200
@@ -1006,79 +1079,6 @@ export const BalanceFile = z.strictObject({
      * buys a Snare by `buyChance`; it frees a held seat it sees with its Rope by `ropeChance`, one roll per held seat.
      */
     npc: z.strictObject({ setChancePer10s: z.number().min(0), buyChance: Frac, ropeChance: Frac }),
-  }),
-  /**
-   * Round 11 (A624, GDD 3.36, approved A625): the gathering games of the 3D walk's practice. Read only by `apps/walk`
-   * (`src/practice/rules/bases.ts` names every field); the 2.5D server keeps its timed hold.
-   */
-  walkPractice: Section({
-    tickS: z.number().positive(),
-    maxS: z.number().positive(),
-    minActions: Count,
-    chop: z.strictObject({
-      cutsPerS: z.number().positive(),
-      riseS: z.number().positive(),
-      riseFasterPerLevelS: Seconds,
-      band: Frac,
-      bandNarrowPerLevel: Chance,
-      tierWiden: z.number().nonnegative(),
-      sticksAt: Count,
-    }),
-    break: z.strictObject({
-      hitsPerS: z.number().positive(),
-      handHitsMult: Count,
-      swingS: Seconds,
-      radius: Frac,
-      radiusNarrowPerLevel: Chance,
-      handRadiusMult: Frac,
-      wanderPerS: z.number().nonnegative(),
-      wanderPerLevel: z.number().nonnegative(),
-      aimPerS: z.number().positive(),
-      missesAt: Count,
-    }),
-    pry: z.strictObject({
-      nailsPerS: z.number().positive(),
-      nailsPerLevel: z.number().nonnegative(),
-      ratePerS: z.number().positive(),
-      accelPerS: z.number().nonnegative(),
-      fallPerS: z.number().nonnegative(),
-      band: Frac,
-      bandNarrowPerLevel: Chance,
-      slipsAt: Count,
-    }),
-    saw: z.strictObject({
-      strokesPerS: z.number().positive(),
-      strokeS: z.number().positive(),
-      strokeFasterPerLevelS: Seconds,
-      band: Frac,
-      bandNarrowPerLevel: Chance,
-      handBandMult: Frac,
-      jamsAt: Count,
-    }),
-    sharpen: z.strictObject({
-      band: Frac,
-      bandNarrowPerLevel: Chance,
-      wobble: z.number().nonnegative(),
-      wobblePerLevel: z.number().nonnegative(),
-      pushPerS: z.number().positive(),
-      limitMult: z.number().gt(1),
-    }),
-    forage: z.strictObject({
-      patchMin: Count,
-      patchMax: Count,
-      lookAlikes: z.number().nonnegative(),
-      lookAlikesPerLevel: z.number().nonnegative(),
-      tell: Frac,
-      tellNarrowPerLevel: Chance,
-    }),
-    dig: z.strictObject({
-      digsPerS: z.number().positive(),
-      ratePerS: z.number().positive(),
-      rateJitter: Chance,
-      band: Frac,
-      bandNarrowPerLevel: Chance,
-      breaksAt: Count,
-    }),
   }),
 });
 export type BalanceFile = z.infer<typeof BalanceFile>;
