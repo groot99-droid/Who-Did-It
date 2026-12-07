@@ -287,38 +287,54 @@ test('knead by hand: each push is let go in its window and folded back the other
 
 test('peel by hand: the loaves go in together and each comes out in its band', async ({ page }) => {
   const board = await openBoard(page, 'peel', 7);
-  const id = 'minigame-peel-status';
-  const places = ((await figures(page, id)).states ?? '').split(',').length;
-  const select = async (slot: number) => {
-    for (let i = 0; i < places; i++) await page.keyboard.press('ArrowLeft');
-    for (let i = 0; i < slot; i++) await page.keyboard.press('ArrowRight');
-  };
-  // Slide every loaf in, a breath apart (the peel does one thing at a time).
-  for (let slot = 0; slot < places; slot++) {
-    await select(slot);
-    await expect(async () => {
-      await page.keyboard.press('ArrowUp');
-      expect(((await figures(page, id)).states ?? '').split(',')[slot]).not.toBe('empty');
-    }).toPass({ timeout: 5_000 });
-  }
-  for (let out = 0; out < places; out++) {
-    const handle = await page.waitForFunction(
-      (testId) => {
-        const states = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.dataset.states;
-        const at = states === undefined ? -1 : states.split(',').indexOf('baked');
-        return at >= 0 ? at + 1 : false;
-      },
-      id,
-      { polling: 'raf', timeout: 15_000 },
-    );
-    const slot = Number(await handle.jsonValue()) - 1;
-    await select(slot);
-    await expect(async () => {
-      await page.keyboard.press('ArrowDown');
-      const now = await figures(page, id).catch(() => null);
-      expect(now === null || (now.states ?? '').split(',')[slot] === 'empty').toBe(true);
-    }).toPass({ timeout: 3_000 });
-  }
+  // The peel is played inside the page, a frame at a time, through the widget's own key listeners, like fishing and
+  // measure below: a hand outside the page pays a frame or more per key, and on a slow runner the walk to a place
+  // (up to five keys) outlasts the baked band. Each frame reads only the status line's figures and acts at most
+  // once, then lets two frames pass so the line shows what the key did (a move the peel refused inside its gap
+  // leaves the board as it was, and is tried again).
+  const played = await page.evaluate(
+    () =>
+      new Promise<{ end: string; allIn: boolean }>((resolve) => {
+        const st = document.querySelector<HTMLElement>('[data-testid="minigame-peel-status"]')!;
+        const key = (k: string) =>
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+        const select = (slot: number, places: number) => {
+          for (let i = 0; i < places; i++) key('ArrowLeft');
+          for (let i = 0; i < slot; i++) key('ArrowRight');
+        };
+        let allIn = false;
+        let hold = 0;
+        const frame = () => {
+          // The last loaf wins the board, and the dialog takes the status line away soon after.
+          if (!st.isConnected) return resolve({ end: 'gone', allIn });
+          const d = st.dataset;
+          if (d.phase !== 'play') return resolve({ end: d.phase ?? 'gone', allIn });
+          if (hold > 0) {
+            hold -= 1;
+            return void requestAnimationFrame(frame);
+          }
+          const states = (d.states ?? '').split(',');
+          if (Number(d.bench) === 0 && !states.includes('empty')) allIn = true;
+          const baked = states.indexOf('baked');
+          const empty = states.indexOf('empty');
+          if (baked >= 0) {
+            // A loaf in its band comes out at once.
+            select(baked, states.length);
+            key('ArrowDown');
+            hold = 2;
+          } else if (Number(d.bench) > 0 && empty >= 0) {
+            // Every loaf goes in, a breath apart (the peel does one thing at a time).
+            select(empty, states.length);
+            key('ArrowUp');
+            hold = 2;
+          }
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }),
+  );
+  expect(played.allIn).toBe(true);
+  expect(['gone', 'baked']).toContain(played.end);
   await judgedOk(page, board);
 });
 
