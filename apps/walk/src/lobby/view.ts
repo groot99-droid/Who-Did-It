@@ -1,4 +1,4 @@
-import { roles } from '@wdi/content';
+import rolesJson from '@wdi/content/data/roles.json';
 import { Phase, type RoleRevealPayload } from '@wdi/shared';
 
 /**
@@ -60,7 +60,7 @@ export function lobbyView(state: unknown, selfId: string): LobbyView {
 /** The role card's lines: the role's name, its goal, the card's text, and the Cabal's teammates when any. */
 export function roleLines(card: RoleRevealPayload): { title: string; lines: string[] } {
   const name =
-    (roles.roles as Record<string, { name?: string } | undefined>)[card.roleId]?.name ?? card.roleId;
+    (rolesJson.roles as Record<string, { name?: string } | undefined>)[card.roleId]?.name ?? card.roleId;
   const lines = [card.goal, card.cardText].filter((l): l is string => typeof l === 'string' && l.length > 0);
   if (card.teammates.length > 0) lines.push(`With you: ${card.teammates.map((t) => t.name).join(', ')}`);
   return { title: `You are the ${name}`, lines };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { palette } from '@wdi/content';
+import paletteJson from '@wdi/content/data/palette.json';
 import { BIT, DELAY_MS, Figures, SNAP_PX, Track, avatarsOf, heightScale, lookColours } from './figures';
 
 const VILLAGE = { w: 64, h: 48, tileM: 1.5 };
@@ -58,7 +58,7 @@ describe('the figures of a scene', () => {
   });
 
   it('wears the look of lookOf, bone and fog without one, and scales by height', () => {
-    const c = palette.colors as Record<string, string>;
+    const c = paletteJson.colors as Record<string, string>;
     expect(lookColours('detective')).toEqual({ body: c.fog, head: c.ink });
     expect(lookColours('')).toEqual({ body: c.bone, head: c.fog });
     expect(heightScale(0)).toBeLessThan(heightScale(2));
