@@ -2,9 +2,11 @@
 // eye stands in the open file: the server's position of your seat through the file's frame, or null when the seat is
 // not placed yet or stands in another scene than the open file's (piece d loads that scene's file).
 import type { Room } from '@colyseus/sdk';
+import type { Object3D } from 'three';
 import { loadScene } from '../stations/place';
 import type { IndexArea, WalkIndex } from '../areas';
 import { MatchDriver, type Keys, type Pose } from './drive';
+import { Figures, readFigures } from './figures';
 import { areaForSeat } from './follow';
 import { areaFrame, gameToWalk } from './frame';
 
@@ -14,8 +16,9 @@ export class MatchSeat {
   private readonly sizes = new Map<string, { w: number; h: number } | null>();
   /** The seat's pose at the last frame, in whatever scene it stands. */
   private last: Pose | null = null;
+  private figures: Figures | null = null;
 
-  constructor(room: Room) {
+  constructor(private readonly room: Room) {
     this.driver = new MatchDriver(room);
   }
 
@@ -55,6 +58,31 @@ export class MatchSeat {
     if (size === null) return null;
     const at = gameToWalk(pose.x, pose.y, areaFrame(size.w, size.h, {}));
     return areaForSeat(index, pose.sceneId, at.x, at.z);
+  }
+
+  /**
+   * R13.4e: draws the others of your scene under `parent` when the open file is that scene's, else none. Call after
+   * `seat` in the same frame.
+   */
+  others(
+    now: number,
+    parent: Object3D,
+    openScene: string,
+    extras: Record<string, unknown>,
+    kind: string | null,
+    ground: (x: number, z: number) => number | null,
+  ): number {
+    this.figures ??= new Figures(parent);
+    const pose = this.last;
+    const size = pose && pose.sceneId === openScene ? this.size(pose.sceneId) : null;
+    const frame = size && areaFrame(size.w, size.h, extras, kind);
+    this.figures.update(now, frame ? readFigures(this.room.state) : [], frame, ground);
+    return this.figures.count;
+  }
+
+  /** Where the others stand (the debug hook reads it). */
+  get figurePositions(): Array<[string, number, number, number]> {
+    return this.figures?.positions() ?? [];
   }
 
   dispose(): void {

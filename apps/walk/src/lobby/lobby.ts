@@ -67,6 +67,7 @@ export function mountLobby(parent: HTMLElement, route: MatchRoute, net = new Con
   panel.append(title, form, error, room);
   parent.append(panel);
 
+  let started = false;
   const disposers = [
     net.on('roster', (r: Roster) => {
       form.hidden = true;
@@ -80,12 +81,13 @@ export function mountLobby(parent: HTMLElement, route: MatchRoute, net = new Con
       );
       status.textContent = statusLine(r);
       const host = r.selfId === r.leaderId;
-      npcAdd.hidden = npcRemove.hidden = start.hidden = !host;
+      npcAdd.hidden = npcRemove.hidden = start.hidden = !host || started;
       start.disabled = !canStart(r);
       if (location.hash !== `#/join/${r.code}`) history.replaceState(null, '', `#/join/${r.code}`);
     }),
     // Piece f draws the card in full; until then the lobby names the role so a match can be seen to start.
     net.on('role', (card) => {
+      started = true;
       role.textContent = `Your role: ${card.roleId}`;
       panel.classList.add('is-started');
       // Out of the way of the walk: only the role line stays, and clicks pass to the view.
