@@ -1,6 +1,6 @@
 import { TICK_RATE } from '@wdi/shared';
 import { describe, expect, it } from 'vitest';
-import { IDLE_RESEND_MS, Interp, MovePacer } from '../../src/net/drive';
+import { IDLE_RESEND_MS, Interp, MatchDriver, MovePacer } from '../../src/net/drive';
 
 const TICK_MS = 1000 / TICK_RATE;
 
@@ -60,5 +60,45 @@ describe('R13.4c: moving again after standing', () => {
     i.push({ t: 5000, x: 64, y: 0 });
     expect(i.at(5000 - TICK_MS)).toEqual({ x: 0, y: 0 });
     expect(i.at(5000 - TICK_MS / 2)!.x).toBeCloseTo(32);
+  });
+});
+
+describe('R13.4j: your seat after a scene change', () => {
+  /** A room with one seat whose presence the test moves, and the messages it can deliver. */
+  function fakeRoom() {
+    const presence = { x: 0, y: 0, transitUntilTick: 0 };
+    const handlers = new Map<string, (m: unknown) => void>();
+    const room = {
+      sessionId: 's1',
+      state: { players: { forEach: (cb: (p: unknown) => void) => cb({ id: 's1', presence }) } },
+      onMessage: (type: string, fn: (m: unknown) => void) => {
+        handlers.set(type, fn);
+        return () => handlers.delete(type);
+      },
+      send: () => undefined,
+    };
+    return { room, presence, deliver: (type: string, m: unknown) => handlers.get(type)?.(m) };
+  }
+
+  it('draws nothing until the new spawn arrives, then starts there', () => {
+    const { room, presence, deliver } = fakeRoom();
+    const d = new MatchDriver(room as never);
+    deliver('sceneEnter', { sceneId: 'overworld' });
+    expect(d.pose(1000)).toBeNull(); // still 0,0: the patch with the spawn has not come
+    presence.x = 1632;
+    presence.y = 1120;
+    expect(d.pose(1050)).toMatchObject({ sceneId: 'overworld', x: 1632, y: 1120 });
+  });
+
+  it('does not glide in from the last scene', () => {
+    const { room, presence, deliver } = fakeRoom();
+    const d = new MatchDriver(room as never);
+    presence.x = 500;
+    presence.y = 500;
+    deliver('sceneEnter', { sceneId: 'bakery' });
+    expect(d.pose(2000)).toBeNull();
+    presence.x = 544;
+    presence.y = 608;
+    expect(d.pose(2050)).toMatchObject({ sceneId: 'bakery', x: 544, y: 608 });
   });
 });

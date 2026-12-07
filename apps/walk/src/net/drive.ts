@@ -109,6 +109,11 @@ export class MatchDriver {
   private readonly interp = new Interp();
   private readonly pacer = new MovePacer();
   private seq = 0;
+  /**
+   * The position the seat held when `sceneEnter` came: the state's patch with the new spawn can come a tick after the
+   * message, so until the position moves off this one it is the old scene's (or 0,0 before the first placement).
+   */
+  private stale: { x: number; y: number } | null = null;
   private readonly off: Array<() => void> = [];
 
   constructor(private readonly room: Room) {
@@ -116,6 +121,8 @@ export class MatchDriver {
       room.onMessage('sceneEnter', (m: { sceneId: string }) => {
         this.sceneId = m.sceneId;
         this.interp.reset();
+        const p = this.own();
+        this.stale = p ? { x: p.x, y: p.y } : null;
       }),
     );
   }
@@ -139,6 +146,10 @@ export class MatchDriver {
   pose(now: number): Pose | null {
     const p = this.own();
     if (p === null || this.sceneId === null) return null;
+    if (this.stale !== null) {
+      if (p.x === this.stale.x && p.y === this.stale.y) return null;
+      this.stale = null;
+    }
     this.interp.push({ t: now, x: p.x, y: p.y });
     const at = this.interp.at(now - RENDER_DELAY_MS);
     return at && { sceneId: this.sceneId, ...at };
