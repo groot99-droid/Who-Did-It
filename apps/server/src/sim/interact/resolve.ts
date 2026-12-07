@@ -25,6 +25,7 @@ import type { PartyRoom } from '../../rooms/PartyRoom';
 import { addStack, canAdd, count, take } from '../Inventory';
 import { runJailBoards, startJailGame, startLockpick } from '../Minigames';
 import { runStations, startStation } from '../stations/Stations';
+import { runBoards } from './boards';
 import { emitNoise } from '../Noise';
 import { type PlayerSim, simOf } from '../RoomSim';
 import type { MatchSeeds } from '../seeds';
@@ -324,6 +325,7 @@ export function runInteract(room: PartyRoom): void {
   });
   runJailBoards(room);
   runStations(room);
+  runBoards(room); // R13.3: the gathering and crafting boards
 }
 
 /** The tool uses worn off a seat's `item` (tests). */

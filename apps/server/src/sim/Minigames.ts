@@ -42,6 +42,7 @@ import { refusal, sendRefusal, type Refusal } from './refusal';
 import { clientOf } from './seatIds';
 import { containerTable, handleStationResult, rollLoot } from './stations/Stations';
 import { spentByWrong, tooFast } from './anticheat';
+import { handleBoardResult } from './interact/boards';
 
 /**
  * Main-mode mini-games (round 6, M5b, GDD 3.16; docs/round6/m5b-data.md 2.3): a station task's `task` hold sends
@@ -469,6 +470,8 @@ export function handleMinigameResult(
   if (!player || !p) return;
   // GDD 3.35 (A620): a station game's board answers first; it keeps its own opens.
   if (handleStationResult(room, sessionId, payload)) return;
+  // R13.3 (A629): then a gathering or crafting board, which keeps its own opens too.
+  if (handleBoardResult(room, sessionId, payload)) return;
   if (!open || typeof taskId !== 'string' || open.taskId !== taskId) {
     reject(room, sessionId, 'NOTHING_THERE');
     return;
