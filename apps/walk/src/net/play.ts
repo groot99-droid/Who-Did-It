@@ -2,6 +2,7 @@ import { Phase, type RoleRevealPayload } from '@wdi/shared';
 import { Lobby } from '../lobby/lobby';
 import { lobbyView } from '../lobby/view';
 import { createParty, JoinError, joinParty, savedName, saveName, serverUrl, type Match } from './client';
+import { Figures } from './figures';
 import { sceneAreas, type SceneArea } from './sceneAreas';
 import { NetSelf, type WalkHost, type Wish } from './self';
 import { selfSeatId } from './selfSeat';
@@ -22,6 +23,8 @@ export class Play {
   private areas: SceneArea[] = [];
   /** The walker as a seat, once a party is joined and the walk has lent its host. */
   self: NetSelf | null = null;
+  /** The other seats, drawn under a group the walk adds to its scene. */
+  readonly figures = new Figures();
 
   constructor(parent: HTMLElement, search: string, env: string | undefined) {
     this.url = serverUrl(search, env);
@@ -77,7 +80,35 @@ export class Play {
 
   /** Each frame, with the walk's wish: the seat's arrivals and drift, and `input.move`. */
   update(dt: number, wish: Wish): void {
-    this.self?.update(dt, wish, this.phase, performance.now());
+    const now = performance.now();
+    this.self?.update(dt, wish, this.phase, now);
+    const s = this.self;
+    const frame = s && s.placed && !s.held && s.scene ? s.frame(s.scene) : null;
+    this.figures.update(
+      this.match?.state,
+      this.selfId,
+      frame,
+      now,
+      (x, z) => this.host?.ground(x, z) ?? null,
+    );
+  }
+
+  /** What the e2e reads under `?debug`. */
+  debug(): {
+    code: string;
+    phase: number;
+    sceneId: string | null;
+    seats: number;
+    figures: ReturnType<Figures['debug']>;
+  } {
+    const players = (this.match?.state as { players?: { size: number } } | undefined)?.players;
+    return {
+      code: this.match?.code ?? '',
+      phase: this.phase,
+      sceneId: this.self?.scene ?? null,
+      seats: players?.size ?? 0,
+      figures: this.figures.debug(),
+    };
   }
 
   private async enter(name: string, connect: () => Promise<Match>): Promise<void> {
@@ -90,6 +121,7 @@ export class Play {
       const m = await connect();
       this.match = m;
       this.self = null;
+      this.figures.clear();
       this.wire();
       this.card = null;
       this.cardDone = false;
@@ -101,6 +133,7 @@ export class Play {
         if (this.match === m) {
           this.match = null;
           this.self = null;
+          this.figures.clear();
         }
         this.error = 'The party has closed.';
       });

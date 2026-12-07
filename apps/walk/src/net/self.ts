@@ -36,6 +36,8 @@ export interface WalkHost {
   /** Moves the walker by (dx, dz) without a fade. */
   nudge(dx: number, dz: number): void;
   say(text: string): void;
+  /** The floor under (x, z) near the walker's height, or null. */
+  ground(x: number, z: number): number | null;
 }
 
 export interface Wish {
@@ -106,7 +108,8 @@ export class NetSelf {
   private sceneId: string | null = null;
   private arrival: { sceneId: string; facing: string } | null = null;
   private crossing = false;
-  private placed = false;
+  /** Whether the walker stands in the seat's scene (its area is open and it has been set down). */
+  placed = false;
   /** A scene with no 3D area: the seat stands there, the walk cannot draw it. */
   unbuilt: string | null = null;
   private readonly sender = new MoveSender();
@@ -138,7 +141,8 @@ export class NetSelf {
     return players?.get(this.selfId())?.presence ?? null;
   }
 
-  private frame(sceneId: string): Frame {
+  /** The frame of a server scene in the open world: its size in tiles and the world's metres to a tile. */
+  frame(sceneId: string): Frame {
     const size = (scenes as Record<string, { size?: { w: number; h: number } } | undefined>)[sceneId]?.size;
     return { w: size?.w ?? 64, h: size?.h ?? 48, tileM: this.host.tileM() ?? TILE_M };
   }

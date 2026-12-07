@@ -513,7 +513,13 @@ play?.attach({
     controller?.position.add(new Vector3(dx, 0, dz));
   },
   say: (text) => hud.say(text),
+  ground: (x, z) => {
+    if (!world || !controller) return null;
+    const from = controller.position.y + 3;
+    return world.collider.groundBelow(x, from, z, from - world.collider.bounds.min.y + 1);
+  },
 });
+if (play) scene.add(play.figures.root);
 
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
@@ -624,6 +630,8 @@ if (debugOn) {
       memory: memoryInfo(),
       held: world ? memoryOf(world.root) : null,
       // The lantern: wanted here, the walker's toggle, lit, the materials that take it and where it is.
+      // R13.4 (A629): the match, with ?play.
+      net: play?.debug() ?? null,
       lantern: {
         wanted: lantern.wanted,
         enabled: lantern.enabled,
