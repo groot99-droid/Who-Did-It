@@ -12,10 +12,25 @@ export interface AreaFrame {
   tileM: number;
 }
 
-/** The frame of a loaded area: the scene's size from the content, the tile from the file's extras. */
-export function areaFrame(w: number, h: number, extras: Record<string, unknown>): AreaFrame {
+/**
+ * Rooms are laid out at 1 m a tile (`tools/blender/meshy_room_build.py`, `set_tile_m(1.0)`), and their files carry no
+ * `wdi_tile_m` (measured on the `walk-areas` release, 2026-12-07); the village and the wild areas are 1.5 m.
+ */
+export const ROOM_TILE_M = 1;
+
+/**
+ * The frame of a loaded area: the scene's size from the content, the tile from the file's extras, else by its kind
+ * (a room 1 m, anything else `TILE_M`).
+ */
+export function areaFrame(
+  w: number,
+  h: number,
+  extras: Record<string, unknown>,
+  kind: string | null = null,
+): AreaFrame {
   const s = Number(extras.wdi_tile_m);
-  return { w, h, tileM: Number.isFinite(s) && s > 0 ? s : TILE_M };
+  const fallback = kind === 'room' ? ROOM_TILE_M : TILE_M;
+  return { w, h, tileM: Number.isFinite(s) && s > 0 ? s : fallback };
 }
 
 /** A server position (pixels) to the area's plan position (metres, glTF x and z). */
