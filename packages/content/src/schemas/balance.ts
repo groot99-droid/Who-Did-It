@@ -998,7 +998,7 @@ export const BalanceFile = z.strictObject({
     npc: z.strictObject({ setChancePer10s: z.number().min(0), buyChance: Frac, ropeChance: Frac }),
   }),
   /**
-   * Round 11 (A624, GDD 3.36, _proposed_): the gathering games of the 3D walk's practice. Read only by `apps/walk`
+   * Round 11 (A624, GDD 3.36, approved A625): the gathering games of the 3D walk's practice. Read only by `apps/walk`
    * (`src/practice/rules/bases.ts` names every field); the 2.5D server keeps its timed hold.
    */
   walkPractice: Section({

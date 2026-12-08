@@ -1,4 +1,4 @@
-// Forage (herbs, mushrooms, berries, pine resin; GDD 3.36, _proposed_). A patch of `patchMin` to `patchMax` plants,
+// Forage (herbs, mushrooms, berries, pine resin; GDD 3.36, approved A625). A patch of `patchMin` to `patchMax` plants,
 // some of them look-alikes that differ from the true plant by a tell that fades with the level. Move along the patch
 // with the arrows and pick with A: pick the row's yield of true plants. A look-alike picked spoils one already
 // gathered; the board is lost when too few true plants are left to make the yield. There is no clock. The patch is laid

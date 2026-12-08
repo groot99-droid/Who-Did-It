@@ -5,12 +5,16 @@
 import interactionsJson from '@wdi/content/data/interactions.json';
 import { Line3, Vector3, type Object3D } from 'three';
 import type { Collider } from '../physics/collider';
+import { craftsOfProp } from '../practice/craft';
 import { gatherOfProp, nodeProps } from '../practice/games';
 import {
   STATION_ROWS,
   TASKS,
   boardOfTask,
   choreGame,
+  jailGame,
+  lockGame,
+  searchGame,
   stationGame,
   takeOf,
   type Game,
@@ -37,6 +41,8 @@ export interface Thing {
   label: string;
   /** A chore at the same prop (the letter at the dartboard): it is played when its tool is in the pocket. */
   alt?: Thing;
+  /** The recipes made here (`practice/craft.ts`), offered after the station and the chore. */
+  crafts?: Game[];
 }
 export interface Placed extends Thing {
   propId: string;
@@ -52,49 +58,138 @@ export const TILE_M = 1.5;
 export const ROOM_TILE_M = 1;
 export const STATION_PREFIX = 'Station_';
 
-type Match = { ids?: string[]; kinds?: string[]; stems?: string[] };
+type Match = { ids?: string[]; kinds?: string[]; stems?: string[]; census?: string };
+type Lists = Partial<Record<(typeof DECISIONS)[number], string[]>>;
+interface Mode {
+  minigame?: string | null;
+  only?: string[];
+  holdS?: number;
+}
 const INTER = interactionsJson as unknown as {
   classes: Record<string, { match: Match }>;
-  interactions: Record<string, { target: string; label: string; modes: { minigame?: string | null }[] }>;
+  interactions: Record<string, { target: string; label: string; handler: string; modes: Mode[] }>;
+  census: { kinds: Lists; stems: Lists };
 };
 export const ROWS = STATION_ROWS;
 /** How far from a chore's source the player stands. */
 export const TAKE_STAND = 0.9;
 const STEM_KINDS = new Set(['dressing', 'decor']);
+const DECISIONS = ['live', 'interact', 'container', 'keep'] as const;
 const stem = (id: string): string => (id.split('.')[1] ?? id).replace(/_?\d+$/, '');
 
-/** The station a prop opens (as `interactions.json` classes match props), or null. */
+/** A prop's census decision (`interactions.json` `census`), as `@wdi/content` `decideProp`. */
+function censusOf(prop: { id: string; kind: string }): string | undefined {
+  const [lists, name] = STEM_KINDS.has(prop.kind)
+    ? [INTER.census.stems, stem(prop.id)]
+    : [INTER.census.kinds, prop.kind];
+  return DECISIONS.find((d) => (lists[d] ?? []).some((e) => e.split(/\s+/).includes(name)));
+}
+
+/**
+ * The classes that take a prop, as `@wdi/content` `classesOfProp` (not imported: the package's root brings its
+ * validators): a class naming the prop by id takes it alone; else by kind or stem; else, for a stem prop, by its census.
+ */
+export function classesOfProp(prop: { id: string; kind: string }): string[] {
+  const all = Object.entries(INTER.classes);
+  const byId = all.filter(([, c]) => c.match.ids?.includes(prop.id)).map(([id]) => id);
+  if (byId.length > 0) return byId;
+  const st = STEM_KINDS.has(prop.kind) ? stem(prop.id) : undefined;
+  const named = all
+    .filter(
+      ([, c]) => c.match.kinds?.includes(prop.kind) || (st !== undefined && c.match.stems?.includes(st)),
+    )
+    .map(([id]) => id);
+  if (named.length > 0 || st === undefined) return named;
+  const decision = censusOf(prop);
+  return all.filter(([, c]) => c.match.census !== undefined && c.match.census === decision).map(([id]) => id);
+}
+
+/** The game an interaction's mode plays: a station row, a jail game, the pick, or a search's hold. */
+function gameOfMode(id: string, handler: string, m: Mode, label: string): Game | null {
+  const mg = m.minigame;
+  if (mg && ROWS[mg]) return stationGame(ROWS[mg]!, label);
+  if (mg === 'lockpick') return lockGame(id === 'pickContainer' ? 'pickContainer' : 'pickLock');
+  if (mg) return jailGame(mg);
+  return handler === 'search' && m.holdS ? searchGame() : null;
+}
+
+/** The station a prop opens (its class's first interaction with a game, `only` honoured), or null. */
 function stationOfProp(prop: { id: string; kind: string }): Thing | null {
-  for (const i of Object.values(INTER.interactions)) {
-    const m = INTER.classes[i.target]?.match;
-    if (!m) continue;
-    const hit =
-      m.ids?.includes(prop.id) ||
-      m.kinds?.includes(prop.kind) ||
-      (STEM_KINDS.has(prop.kind) && m.stems?.includes(stem(prop.id)));
-    const row = hit ? ROWS[i.modes.find((x) => x.minigame && ROWS[x.minigame])?.minigame ?? ''] : undefined;
-    if (row) return { game: stationGame(row, i.label), take: null, label: i.label };
+  const classes = classesOfProp(prop);
+  if (classes.length === 0) return null;
+  const name = STEM_KINDS.has(prop.kind) ? stem(prop.id) : prop.kind;
+  for (const [id, i] of Object.entries(INTER.interactions)) {
+    if (!classes.includes(i.target)) continue;
+    for (const m of i.modes) {
+      if (m.only && !m.only.includes(name)) continue;
+      const game = gameOfMode(id, i.handler, m, i.label);
+      if (game) return { game, take: null, label: game.id === 'searchContainer' ? game.label : i.label };
+    }
   }
   return null;
 }
 
-/** A chore at a prop: the board at one of its targets, or the tool at its source (`tasks.json`). */
+/**
+ * A chore at a prop: the board at one of its targets, or the tool at its source (`tasks.json`). A prop can be both, or
+ * the source of two tools (the pump, the woodpile): the first take leads and the other rides along as its `alt`.
+ */
 export function choreOfProp(propId: string): Thing | null {
+  const found: Thing[] = [];
   for (const t of Object.values(TASKS)) {
     const board = boardOfTask(t.id);
-    if (board && t.targets?.some((x) => x.prop === propId))
-      return { game: choreGame(t, board), take: null, label: t.name };
     const take = t.source?.prop === propId ? takeOf(t) : null;
-    if (take) return { game: null, take, label: take.label };
+    if (board && t.targets?.some((x) => x.prop === propId))
+      found.push({ game: choreGame(t, board), take: null, label: t.name });
+    else if (take && !found.some((f) => f.take?.item === take.item))
+      found.push({ game: null, take, label: take.label });
   }
-  return null;
+  found.sort((a, b) => Number(!a.take) - Number(!b.take));
+  const [lead, alt] = found;
+  return lead ? { ...lead, ...(alt ? { alt } : {}) } : null;
 }
 
-/** What a prop holds: a station first, then a chore, then a gathering game (A624). */
+/**
+ * What E does at a thing with the pocket as it is: a game whose tool is carried, else a tool not yet carried (so a
+ * second E at a source of two tools swaps them), else the thing itself.
+ */
+export function pick(t: Thing, pocket: string | null): Thing {
+  const all = t.alt ? [t, t.alt] : [t];
+  return (
+    all.find((x) => pocket && x.game?.needs?.item === pocket) ??
+    all.find((x) => x.take && x.take.item !== pocket) ??
+    t
+  );
+}
+
+/** A recipe's game as a thing to play. */
+const craftThing = (g: Game): Thing => ({ game: g, take: null, label: g.label });
+
+/** What a prop holds: a station first, then a chore, then a gathering game (A624), then its recipes. */
 export function thingOfProp(prop: { id: string; kind: string }): Thing | null {
   const station = stationOfProp(prop);
   const chore = choreOfProp(prop.id);
-  return station && chore ? { ...station, alt: chore } : (station ?? chore ?? gatherOfProp(prop));
+  // A chore's source in a barrel is the chore's: the search gives way to it.
+  const lead =
+    chore && station?.game?.id === 'searchContainer'
+      ? chore
+      : station && chore
+        ? { ...station, alt: chore }
+        : (station ?? chore ?? gatherOfProp(prop));
+  const crafts = craftsOfProp(prop);
+  if (crafts.length === 0) return lead;
+  return { ...(lead ?? craftThing(crafts[0]!)), crafts };
+}
+
+/**
+ * What E offers at a thing, in order: what `pick` chooses (the station's game, the pick or the search, or the chore),
+ * then each recipe made there; only what `can` play (a view loaded). More than one opens the chooser.
+ */
+export function choices(t: Thing, pocket: string | null, can: (g: Game) => boolean = () => true): Thing[] {
+  const first = pick(t, pocket);
+  const out: Thing[] = first.take || (first.game && can(first.game)) ? [first] : [];
+  for (const g of t.crafts ?? [])
+    if (can(g) && !out.some((o) => o.game?.id === g.id)) out.push(craftThing(g));
+  return out;
 }
 
 /** The first station row of a kind, and its label (the dev hook's). */
@@ -184,6 +279,16 @@ export async function loadScene(id: string): Promise<SceneFile | null> {
   return key ? SCENES[key]!() : null;
 }
 
+/** A prop by its id in any scene file (the dev hook's `?prop=`), with its scene's id; null when none has it. */
+export async function findProp(propId: string): Promise<{ scene: string; prop: SceneProp } | null> {
+  for (const load of Object.values(SCENES)) {
+    const scene = await load();
+    const prop = scene?.props?.find((p) => p.id === propId);
+    if (prop) return { scene: scene.id, prop };
+  }
+  return null;
+}
+
 export interface PlaceInput {
   root: Object3D;
   collider: Collider;
@@ -195,9 +300,15 @@ export interface PlaceInput {
   stand: (view: string) => number | null;
 }
 
-/** How far from a thing the player stands, or null when it cannot be played here. */
-const standOf = (p: PlaceInput, t: Thing): number | null =>
-  t.game ? p.stand(t.game.view) : t.take ? TAKE_STAND : null;
+/**
+ * How far from a thing the player stands, by `stand` (a view's stand, null when not loaded): its lead's, else its first
+ * recipe's that can be played; null when nothing there can be played.
+ */
+export const thingStand = (t: Thing, stand: (view: string) => number | null): number | null =>
+  (t.game ? stand(t.game.view) : t.take ? TAKE_STAND : null) ??
+  t.crafts?.map((g) => stand(g.view)).find((s) => s != null) ??
+  null;
+const standOf = (p: PlaceInput, t: Thing): number | null => thingStand(t, p.stand);
 
 /** A prop whose open side has no room to stand (a mixer against a bench, an oven in a corner): the game at the first
  * of sixteen headings round it, nearest that side first, with free floor for the player at about the prop's level
