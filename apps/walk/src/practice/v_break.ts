@@ -1,4 +1,4 @@
-// Break in the walk (GDD 3.36, _proposed_; the rule is `rules/break.ts`). A rock face with a wandering crack; the arrows
+// Break in the walk (GDD 3.36, approved A625; the rule is `rules/break.ts`). A rock face with a wandering crack; the arrows
 // steer a ring, A swings the pick (or a fist on rubble), and the blow lands where the ring is when it comes down.
 import { Group, Mesh, RingGeometry } from 'three';
 import { wear } from '../stations/models';

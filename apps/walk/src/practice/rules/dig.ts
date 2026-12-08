@@ -1,4 +1,4 @@
-// Dig (tin ore with a spade; GDD 3.36, _proposed_). Hold A to dig; the depth gauge goes down. Let go with the depth in
+// Dig (tin ore with a spade; GDD 3.36, approved A625). Hold A to dig; the depth gauge goes down. Let go with the depth in
 // the ore band and the ore is lifted out; let go short and the hole stays as deep as it is; dig past the band and the
 // vein breaks, the hole gives nothing and a new one is started. The holes follow the row's hold; the `breaksAt`th
 // broken vein loses the board. Each hole's band (somewhere from 0.4 to 0.8 of the gauge, a fixed shape) and the

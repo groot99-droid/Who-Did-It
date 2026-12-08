@@ -1,4 +1,4 @@
-// Dig in the walk (GDD 3.36, _proposed_; the rule is `rules/dig.ts`). A cut through the ground shows the soil and the
+// Dig in the walk (GDD 3.36, approved A625; the rule is `rules/dig.ts`). A cut through the ground shows the soil and the
 // vein: hold A and the spade goes down; let go with it in the ore band; past the band the vein breaks.
 import { Group } from 'three';
 import { wear } from '../stations/models';

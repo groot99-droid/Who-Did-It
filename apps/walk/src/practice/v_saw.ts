@@ -1,4 +1,4 @@
-// Saw in the walk (GDD 3.36, _proposed_; the rule is `rules/saw.ts`). A log across the horse (or the head saw's
+// Saw in the walk (GDD 3.36, approved A625; the rule is `rules/saw.ts`). A log across the horse (or the head saw's
 // carriage); Left and Right push and pull the blade in turn, on the beat the pendulum swings.
 import { Group } from 'three';
 import { wear } from '../stations/models';

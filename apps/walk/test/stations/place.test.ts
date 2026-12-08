@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Box3, Object3D, Vector3, type Line3 } from 'three';
 import type { Collider } from '../../src/physics/collider';
+import { TASKS, boardOfTask } from '../../src/stations/games';
 import {
   awayFromWalls,
   findStationEmpties,
+  pick,
   placeStations,
   thingOfProp,
   standIn,
@@ -66,6 +68,39 @@ describe('station placement', () => {
       game: null,
       take: { item: 'oil' },
     });
+  });
+
+  it('every chore with a board and a tool: its board at each target, its tool at its source', () => {
+    for (const [id, t] of Object.entries(TASKS)) {
+      const board = boardOfTask(id);
+      if (!board || !t.tool) continue;
+      for (const x of t.targets ?? []) {
+        const there = thingOfProp({ id: x.prop, kind: '' })!;
+        expect(pick(there, t.tool).game, `${id} at ${x.prop}`).toMatchObject({
+          id: board.id,
+          needs: { item: t.tool },
+        });
+      }
+      const src = thingOfProp({ id: t.source!.prop, kind: 'taskSource' })!;
+      const took = [pick(src, null), pick(src, pick(src, null).take!.item)];
+      expect(
+        took.map((s) => s.take?.item),
+        id,
+      ).toContain(t.tool);
+    }
+    // Shutter the windows (a co-op task) is not offered (A624).
+    expect(boardOfTask('shutterWindows')).toBeUndefined();
+    expect(thingOfProp({ id: 'tb.shutters', kind: 'window' })).toBeNull();
+  });
+
+  it('a prop of two chores: the pump fixes with the wrench, else gives the bucket; the woodpile swaps its tools', () => {
+    const pump = thingOfProp({ id: 'ov.pump', kind: 'pump' })!;
+    expect(pick(pump, null).take?.item).toBe('bucket');
+    expect(pick(pump, 'wrench').game?.id).toBe('pumpSlide');
+    const wood = thingOfProp({ id: 'fo.planks', kind: 'taskSource' })!;
+    expect(pick(wood, null).take?.item).toBe('planks');
+    expect(pick(wood, 'planks').take?.item).toBe('timber');
+    expect(pick(wood, 'timber').take?.item).toBe('planks');
   });
 
   it('puts the stand-in one metre ahead of a spawn', () => {

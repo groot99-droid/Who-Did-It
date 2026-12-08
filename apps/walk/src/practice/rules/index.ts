@@ -1,4 +1,4 @@
-// The seven gathering games' rules (GDD 3.36, _proposed_), by kind.
+// The seven gathering games' rules (GDD 3.36, approved A625), by kind.
 import * as breakRule from './break';
 import * as chop from './chop';
 import * as dig from './dig';

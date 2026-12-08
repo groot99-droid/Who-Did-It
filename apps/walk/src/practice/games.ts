@@ -1,4 +1,4 @@
-// Gathering in the walk's practice (DECISIONS A624, GDD 3.36, _proposed_): a skill game for every gather verb of
+// Gathering in the walk's practice (DECISIONS A624, GDD 3.36, approved A625): a skill game for every gather verb of
 // `interactions.json` and every hand node of `resources.json`, in place of the 2.5D game's timed hold. Practice does
 // not ask for the tool, the log on the carriage or a worn tool to mend: the row's tool only picks the variant (bare
 // hands or a pickaxe, a hand saw or the head saw, an axe's tier), and its hold sets how many clean actions are asked.

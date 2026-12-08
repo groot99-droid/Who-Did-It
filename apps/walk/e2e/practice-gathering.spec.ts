@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 
-// The gathering games (DECISIONS A624, GDD 3.36, _proposed_): `?gather=<interaction or resource id>` sets the game
+// The gathering games (DECISIONS A624, GDD 3.36, approved A625): `?gather=<interaction or resource id>` sets the game
 // beside the fixture's spawn and plays it at once, with real keys, to a result card. The fixture's URL is taken from
 // the page's own origin, so the spec runs on whichever port the server is given.
 const FIXTURE = readFileSync(fileURLToPath(new URL('../test/fixtures/walk-fixture.gltf', import.meta.url)));

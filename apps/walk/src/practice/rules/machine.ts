@@ -1,4 +1,4 @@
-// The gathering games' common shape (DECISIONS A624, GDD 3.36, _proposed_). Each game is a pure, fixed-step machine:
+// The gathering games' common shape (DECISIONS A624, GDD 3.36, approved A625). Each game is a pure, fixed-step machine:
 // presses and releases go in, `step()` runs one tick of `walkPractice.tickS`, and the board is won or lost. The record is
 // every press and release with the tick it fell on, so `check` replays it through the same machine the view runs and
 // needs nothing but the board and the record. The module has the shape of `@wdi/shared` rules (`generate`, `check`), so
