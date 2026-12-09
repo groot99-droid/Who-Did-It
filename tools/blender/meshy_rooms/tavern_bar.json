@@ -467,7 +467,9 @@
         "slug": "wine_barrel_01",
         "scale": 1.0,
         "lod": 0.55,
-        "dress": [{ "slug": "wine_barrel_01", "scale": 1.0, "at": [0.0, null, 0.0], "rot": 35.0, "lod": 0.55 }]
+        "dress": [
+          { "slug": "wine_barrel_01", "scale": 1.0, "at": [0.0, null, 0.0], "rot": 35.0, "lod": 0.55 }
+        ]
       },
       "note": "the keg stack (a hide spot) at its own tile (2,9): two barrels, one on the other, 1.7 m high, beside the two against the wall. Every barrel in the room is the Poly Haven model at lod 0.55 (5950 of its 10820 triangles): at lod 0.4 (4328) its hoops and staves came out ragged and the stack read as melted (the review of 2026-12-05); the whole model (lod 1.0) cost the room 34k triangles (round 4, held). Close renders of the barrel alone at 16 views (2026-12-06): the torn hoops are there at 0.45 and a few at 0.5, gone from 0.55, which draws as 0.6 does"
     },
