@@ -266,7 +266,7 @@ PORTAL_SPAWN_M = 1.0     # and no spawn may stand this close to one (arriving ne
 SPAWN_CLEAR_M = 1.2      # ... a spawn nudged off a portal keeps this much (0.2 m over the rule, for the capsule's snap)
 SPAWN_VIS_M = 0.45       # v1.2b: no model's surface this close to a door spawn's body (spawn_clear)
 NUDGE_STEP_M, NUDGE_MAX_M = 0.1, 8.0   # a spawn off its standing ground moves along its facing in these steps
-# (the 3D buildings grow out of their footprints by front_grow: the barn's 4.5 m covers its door spawn's tile)
+# (the 3D buildings grow out of their footprints by front_grow; the barn's 0.7 m leaves its door spawn's tile clear)
 REACH_CELL_M, REACH_WIN_M = 0.2, 14.0  # the reachability flood: grid and half window round each portal
 
 # The first-person rooms (meshy_room_build.py's blends) at fixed far-grid slots: slot i at Blender X = 3000 + 600 (i mod
