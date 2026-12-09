@@ -596,6 +596,12 @@ against the set): `under_levels`, `under_adit`, `under_spar` and `room_manor_hal
 - The index is a release asset too: upload `walk-index.json` with the GLBs, or Pages serves the new files under the
   old hashes.
 
+**Village round 4 GPU bake, 2026-12-08** (rented 4090, OPTIX, 384 samples, about $0.10; export 308 s, cut 197 s):
+a fresh bake of the village with this branch's code (unchanged since round 3b's bake) cut with the round-4 cut. It
+reproduces the live sections: collision byte for byte, the same triangles, spawns, portals and seams, every baked
+lightmap byte for byte; only the tree impostor cards, the gate atlas and four ground textures re-render, under 1/255
+mean (largest 0.95/255). The live sections were already the round-4 cut of round 3b's bake, so nothing was published.
+
 **The index of the whole map**: 45 areas, 26 seams, 66 doors (cave mouths and room and wild doors) all resolved,
 nothing pending. `walk_index.py` with `--decoded-collision`: 1,258 pass, 0 fail, 117 notes; `check_areas.mjs`: 1,325
 pass, 0 fail, 96 notes. 281 MB of area files in all.
