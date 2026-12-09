@@ -737,6 +737,22 @@ class RoomFileV2(unittest.TestCase):
         self.assertIn("path v2", done.stdout)
         self.assertIn("bake groups: candle, fire, moon, fill", done.stdout)
 
+    def test_the_cottage_is_windowless_and_its_nets_pass_the_word_scan(self):
+        # the fisher's cottage (room 2): no window and no moon, so three groups; the scene's fc.rope is built as fc.nets
+        done = subprocess.run([sys.executable, os.path.join(BLENDER, "meshy_room_file.py"), "cottage_fisher",
+                               "--explain"], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("bake groups: candle, fire, fill\n", done.stdout)
+        self.assertIn("fc.rope: covers fc.nets", done.stdout)
+        self.assertIn("not built yet: nothing", done.stdout)
+        data = raw(os.path.join(ROOMS_DIR, "cottage_fisher.json"))
+        self.assertEqual([o["kind"] for o in data["openings"]], ["door"])
+        ids = [p["id"] for p in data["pieces"]] + [r["id"] for r in data["lights"]]
+        for word in ("rope", "torch", "sconce", "crepe", "gallows", "noose"):
+            self.assertFalse([i for i in ids if word in i.lower()], word)
+        labels = [p["spec"].get("label", "") for p in data["pieces"]]
+        self.assertFalse([t for t in labels if "rope" in t.lower() or "sconce" in t.lower()])
+
     # -- G4: the lights (room_file_v2, section 3)
     def test_every_night_light_is_built_with_its_values(self):
         cfg, spec = self.read(self.bedroom())
@@ -995,6 +1011,113 @@ class RoomFileV2(unittest.TestCase):
             data = raw(PARLOUR)
             change(self.bed(data))
             self.assertIn(said, self.stops(data), said)
+
+    # -- G12, first part: a stairs flight in a well (the apothecary's loft), and a box in the joinery's wood
+    def loft(self):
+        return raw(os.path.join(ROOMS_DIR, "apoth_loft.json"))
+
+    def test_the_loft_flight_reads_with_its_steps_rail_and_box(self):
+        _cfg, spec = self.read(self.loft())
+        st = next(e for e in spec["openings"] if e["id"] == "al.stairs")
+        fl = st["flight"]
+        self.assertEqual((st["kind"], st["side"], st["foot"], st["cut"]), ("stairs", "W", [-4.5, 3.0], False))
+        self.assertEqual((fl["dir"], fl["head"], fl["length"], fl["rail"], fl["on_wall"]), ("S", 3.5, 1.0, ["E", "S"],
+                                                                                          ["W", "N"]))
+        self.assertEqual(len(fl["steps"]), 10)                  # 1.0 m of well and 1.0 m under the floor at 0.2 m
+        self.assertEqual(fl["steps"][0], [0.0, 0.2, -0.22])
+        self.assertEqual(fl["steps"][-1], [1.8, 2.0, -2.2])
+        self.assertAlmostEqual(fl["bottom"], -2.32)
+        self.assertEqual(fl["box"], [-5.0, 2.43, 0.0, -3.98, 3.5, 0.9])     # the well and the rail's width, rail high
+        sc = rf.Scene(scene("apoth_loft"))
+        dflt = rf.flight_values({"well": [-5.0, 2.5, -4.05, 3.5], "dir": "S"}, sc)
+        self.assertEqual((dflt["rail"], dflt["riser"], dflt["tread"], dflt["under"]), (["E", "S"], 0.22, 0.22, 1.0))
+
+    def test_flight_rules(self):
+        def stairs(d):
+            return next(o for o in d["openings"] if o["id"] == "al.stairs")["flight"]
+
+        cases = [(lambda f: f.update(well=[-5.0, 2.5, -4.05]), "flight.well is [x0, y0, x1, y1]"),
+                 (lambda f: f.update(well=[-5.5, 2.5, -4.05, 3.5]), "reaches out of the room (x -5..5, y -3.5..3.5) (R-F3)"),
+                 (lambda f: f.update(well=[-5.0, 3.0, -4.05, 3.5]), "the well is 0.95 x 0.50 m: 0.6 m each way"),
+                 (lambda f: f.update(dir="X"), "flight.dir is the wall the flight descends toward"),
+                 (lambda f: f.update(riser=0.4), "flight.riser is a step's height, over 0 and at most 0.35 m"),
+                 (lambda f: f.update(tread=0.6), "flight.tread is a step's depth, 0.12 to 0.45 m"),
+                 (lambda f: f.update(rail=["E", "W"]), "flight.rail W: the well's W edge is on the W wall (R-F5)"),
+                 (lambda f: f.update(rail_h=0.5), "flight.rail_h is the balustrade's height"),
+                 (lambda f: f.update(dir="N"), "past the N wall"),
+                 (lambda f: f.update(riser=0.05), "under the floor at least (a steeper flight or a longer well)"),
+                 (lambda f: f.update(well=[-5.0, 0.5, -4.05, 1.5]), "is 1.50 m from its well: at most 1 m"),
+                 (lambda f: f.update(stepz=1), 'the key "stepz" is not a flight key')]
+        for change, said in cases:
+            data = self.loft()
+            change(stairs(data))
+            self.assertIn(said, self.stops(data), said)
+        data = self.parlour_flight()
+        self.assertIn("a flight is a stairs opening's (R-F1)", self.stops(data))
+
+    def parlour_flight(self):
+        data = raw(PARLOUR)
+        data["openings"][0]["flight"] = {"well": [5.0, -0.5, 6.0, 0.5], "dir": "W"}
+        return data
+
+    # -- G12, second part: a flight up into a hole in the ceiling (the apothecary's shop)
+    def shop(self):
+        return raw(os.path.join(ROOMS_DIR, "apoth_shop.json"))
+
+    def test_the_shop_flight_rises_through_its_hole(self):
+        _cfg, spec = self.read(self.shop())
+        st = next(e for e in spec["openings"] if e["id"] == "as.stairs")
+        fl = st["flight"]
+        self.assertEqual((st["kind"], st["side"], st["foot"], st["cut"]), ("stairs", "E", [7.5, 4.0], False))
+        self.assertEqual((fl["up"], fl["dir"], fl["base"], fl["on_wall"], fl["rail"]), (True, "S", 4.5, ["E"], []))
+        self.assertAlmostEqual(fl["near"], 0.76)
+        self.assertAlmostEqual(fl["far"], 2.47)
+        self.assertEqual(len(fl["steps"]), 19)                  # 2.47 m to the far edge and 1.0 m over, at 0.19 m
+        self.assertEqual(fl["steps"][0], [0.0, 0.19, 0.22])
+        self.assertAlmostEqual(fl["steps"][-1][2], 4.18)
+        self.assertAlmostEqual(fl["top"], 6.38)
+        self.assertEqual(fl["box"], [7.1, 2.03, 0.0, 8.0, 4.5, 3.0])  # the run under the ceiling, floor to ceiling
+        under = [s_ for s_ in fl["steps"] if s_[0] < fl["near"]]
+        self.assertTrue(all(3.0 - s_[2] >= 2.0 for s_ in under))   # head room short of the hole
+        self.assertTrue(all(s_[2] >= 3.0 for s_ in fl["steps"] if s_[1] > fl["far"] + 1e-6))
+        sc = rf.Scene(scene("apoth_shop"))
+        dflt = rf.flight_values({"up": True, "well": [7.1, 1.64, 8.0, 3.62], "dir": "S"}, sc, height=3.0)
+        self.assertEqual((dflt["base"], dflt["riser"], dflt["tread"], dflt["over"]), (4.5, 0.22, 0.22, 1.0))
+        down = rf.flight_values({"well": [-5.0, 2.5, -4.05, 3.5], "dir": "S"}, rf.Scene(scene("apoth_loft")))
+        self.assertNotIn("up", down)                            # a flight down reads as before
+
+    def test_flight_up_rules(self):
+        def stairs(d):
+            return next(o for o in d["openings"] if o["id"] == "as.stairs")["flight"]
+
+        cases = [(lambda f: f.update(up="yes"), "flight.up is true (a flight up into the ceiling) or false (R-F9)"),
+                 (lambda f: f.update(rail=["W"]), "a flight up has no under, rail or rail_h"),
+                 (lambda f: f.update(well=[7.1, 2.03, 8.0, 4.8]), "reaches out of the room"),
+                 (lambda f: f.update(base=5.0), "flight.base 5 is out of the room (-4.5..4.5) (R-F10)"),
+                 (lambda f: f.update(base=3.0), "behind the flight's base"),
+                 (lambda f: f.update(well=[7.1, 2.03, 8.0, 3.0]), "short of the hole: 2 m at least (start the hole nearer the base) (R-F11)"),
+                 (lambda f: f.update(well=[7.1, 2.6, 8.0, 3.74]), "under the ceiling (3 m): a longer hole or a steeper "
+                                                                  "flight (R-F12)"),
+                 (lambda f: f.update(over=0.0, riser=0.05, well=[7.1, -4.0, 8.0, 3.74]), "must rise over the ceiling"),
+                 (lambda f: f.update(over=9.0), "flight.over is the metres the flight runs on above the ceiling"),
+                 (lambda f: f.update(dir="N"), "behind the flight's base")]
+        for change, said in cases:
+            data = self.shop()
+            change(stairs(data))
+            self.assertIn(said, self.stops(data), said)
+        data = self.loft()
+        stairs_ = next(o for o in data["openings"] if o["id"] == "al.stairs")["flight"]
+        stairs_["over"] = 1.0
+        self.assertIn("flight.over is a flight up's (\"up\": true) (R-F9)", self.stops(data))
+
+    # -- G12, third part: a boarded trap hatch in the floor (the tavern's back room)
+    def test_a_box_may_be_grey_or_wood(self):
+        data = self.loft()
+        beam = next(p for p in data["pieces"] if p["id"] == "al.beam_w")
+        self.assertEqual(beam["spec"]["finish"], "wood")
+        self.read(data)
+        beam["spec"]["finish"] = "brick"
+        self.assertIn('finish "brick" is not built yet (G15 to G19); a box is "grey" or "wood"', self.stops(data))
 
     # -- G13, first part: the steel door (Crumb's cold room), and the cold role of a `moon` lamp
     @unittest.skipIf(mrb is None, "numpy is not here")
