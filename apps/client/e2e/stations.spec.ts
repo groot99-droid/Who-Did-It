@@ -172,6 +172,20 @@ test('cipher: the wheels are turned by hand until the wire reads a word, and the
 const figures = (page: Page, id: string): Promise<Record<string, string | undefined> & { text: string }> =>
   page.getByTestId(id).evaluate((el) => ({ ...(el as HTMLElement).dataset, text: el.textContent ?? '' }));
 
+/**
+ * The same figures as they are now, or null once the status line is gone. Unlike `figures`, which waits for its
+ * element, this never waits: a won board closes 400 ms after its answer is sent, and a read that waited for the line
+ * then would hang until the test's own timeout.
+ */
+const peek = (
+  page: Page,
+  id: string,
+): Promise<(Record<string, string | undefined> & { text: string }) | null> =>
+  page.evaluate((testId) => {
+    const el = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    return el === null ? null : { ...el.dataset, text: el.textContent ?? '' };
+  }, id);
+
 /** Waits, a frame at a time, until the status line `id` has `key` among `values`. */
 const until = (page: Page, id: string, key: string, values: string[], timeout = 15_000) =>
   page.waitForFunction(
@@ -607,7 +621,7 @@ test('bell by hand: Space is pressed on each swing that rings, and six strokes r
   const id = 'minigame-bell-count';
   const keys = [' ', 'Enter'] as const;
   for (let pull = 0; pull < 20; pull++) {
-    const now = await figures(page, id).catch(() => null);
+    const now = await peek(page, id);
     if (now === null || now.state !== 'play') break;
     await until(page, id, 'swing', ['1'], 8_000).catch(() => undefined);
     // The first pulls use the keys, the later ones the Pull button and the card.
