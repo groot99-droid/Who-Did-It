@@ -1,5 +1,6 @@
 // Small helpers the bakery-row views share (knead, rake, peel, measure; DECISIONS A623): flat-coloured meshes, a
-// canvas label where there is a document, and freeing what a view drew.
+// canvas label where there is a document, and freeing what a view drew. Every colour is snapped to the game
+// palette and painted with tone mapping off (look.ts, A625): the rooms' exposures would wash it to white.
 import {
   BoxGeometry,
   CanvasTexture,
@@ -10,9 +11,14 @@ import {
   type Material,
   type Object3D,
 } from 'three';
+import { PAL, RAMP, nearest } from './look';
 
 export const flat = (color: number, opacity = 1): MeshBasicMaterial =>
-  new MeshBasicMaterial(opacity < 1 ? { color, transparent: true, opacity, depthWrite: false } : { color });
+  new MeshBasicMaterial({
+    color: nearest(color),
+    toneMapped: false,
+    ...(opacity < 1 ? { transparent: true, opacity, depthWrite: false } : {}),
+  });
 
 /** A box of `w` x `h` x `d` metres whose centre stands at (x, y, z). */
 export function box(w: number, h: number, d: number, color: number, x = 0, y = 0, z = 0): Mesh {
@@ -29,8 +35,8 @@ export function label(
   lines: readonly string[],
   w: number,
   h: number,
-  ink = '#2b2118',
-  paper = '#efe3c4',
+  ink: string = PAL.ink,
+  paper: string = RAMP.plaster[3]!,
 ): Mesh {
   const plane = new PlaneGeometry(w, h);
   if (typeof document === 'undefined') return new Mesh(plane, flat(0xefe3c4));
@@ -41,14 +47,14 @@ export function label(
   g.fillStyle = paper;
   g.fillRect(0, 0, c.width, c.height);
   const size = Math.min(120, Math.floor(((c.height - 8) / Math.max(1, lines.length)) * 0.8));
-  g.font = `bold ${size}px sans-serif`;
+  g.font = `bold ${size}px Georgia, serif`;
   g.fillStyle = ink;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   lines.forEach((t, i) => g.fillText(t, c.width / 2, (c.height * (i + 0.5)) / lines.length, c.width - 8));
   const tex = new CanvasTexture(c);
   tex.colorSpace = 'srgb';
-  return new Mesh(plane, new MeshBasicMaterial({ map: tex }));
+  return new Mesh(plane, new MeshBasicMaterial({ map: tex, toneMapped: false }));
 }
 
 /** Frees every geometry, material and texture under `root`. */
@@ -64,4 +70,5 @@ export function dispose(root: Object3D): void {
 }
 
 /** Sets a flat material's colour. */
-export const tint = (m: Mesh, color: number): void => void (m.material as MeshBasicMaterial).color.set(color);
+export const tint = (m: Mesh, color: number): void =>
+  void (m.material as MeshBasicMaterial).color.set(nearest(color));
