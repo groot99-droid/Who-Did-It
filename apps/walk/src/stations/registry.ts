@@ -67,5 +67,13 @@ export const VIEWS: Record<string, () => Promise<ViewModule>> = {
   darts: () => import('./v_darts'),
   well: () => import('./v_well'),
   safe: () => import('./v_safe'),
+  knead: () => import('./v_knead'),
+  rake: () => import('./v_rake'),
+  peel: () => import('./v_peel'),
+  measure: () => import('./v_measure'),
   pour: () => import('./v_pour'),
+  slide: () => import('./v_slide'),
+  tap: () => import('./v_tap'),
+  crates: () => import('./v_crates'),
+  stoke: () => import('./v_stoke'),
 };
