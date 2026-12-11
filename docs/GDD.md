@@ -1919,34 +1919,65 @@ kind's `timeLimitS` is wrong.
   at 17 (edge 1.19% against perfect play), at 3 and 4 the ties at 17 and 18 (2.81%), at 5 those at 17 to 19 (4.43%).
   With every tie pushed the seat would be ahead, which is why no table offers it. The record is the stake's index,
   then 1 for a hit and 0 for a stand. The tavern's row is difficulty 1.
-- **`darts`** (skill, one round). `throws` (3) darts; `targetScore` (60) or more wins and the record may stop there.
-  The bull (`bullFrac` 0.08 of the board's radius) scores `bullScore` 50, the ring (`ringFrac` 0.3) `ringScore` 25,
-  the rest of the board `boardScore` 10, off it nothing. The hand sways: each dart has a sway of its own, a slow
-  figure on two axes that reaches `swayAmp` (0.3 board radii) plus `swayAmpPerLevel` (0.07) a level, once per
-  `swayPeriodS` (1.6 s) less `quickenPerLevel` (7%) a level, and from difficulty 2 a tremor of `tremorPerLevel`
-  (0.015) a level. The player drags the held aim (within `reach` 1.2 radii) against the sway and lets go; the dart
-  lands at the aim plus the sway at that moment. Each dart starts from a rest place `restAt` (0.7) from the bull, and
-  `gapS` (0.5 s) passes between throws. The whole sway is on the board the client draws: nothing is hidden. Fixed
-  shape: the second axis reaches 0.8 of the first and runs at 0.62, 0.77, 1.31 or 1.45 of its period; the tremor
-  runs at 0.21 and 0.17 of it. `timeLimitS` 30.
+- **`darts`** (skill, one round). A board of four scored rings with their values drawn on them (the bull, `bullFrac`
+  0.1 of the board's radius, `bullScore` 50; the inner ring to `ringFrac` 0.3, `ringScore` 25; the middle ring to
+  `midFrac` 0.62, `midScore` 10; the outer rim to the edge, `boardScore` 5; off the board nothing) and a goal shown
+  in plain words, "Score N or more with your darts", beside a running total and the darts in hand. `throws` is 5 at
+  difficulty 1 and one fewer for each `throwsDropEvery` (2) levels above it (5, 5, 4, 4, 3); `targetScore` is 100 plus
+  `targetPerLevel` (6) a level (100, 106, 112, 118, 124), and the record may stop as soon as it is made. Nothing
+  counts down per dart: the aim is the player's, put anywhere within `reach` (1.2 radii) and held as long as they
+  like. What spoils a dart is the hand's shake. A dart lands at the aim plus the shake: a figure on two axes dealt per
+  dart (two waves an axis, sharing 0.7 and 0.3, each of a period 0.75 to 1.35 times `swayPeriodS` (1.8 s) less
+  `quickenPerLevel` (6%) a level) scaled by the tremor, so the dart can only fall inside a circle of the tremor's
+  radius round the aim, which the board draws with a cross where a dart let go now would land. The tremor starts each
+  dart at `tremorStart` (0.14 radii) and grows by `growPerS` (0.05, plus `growPerLevel` 0.02 a level) a second up to
+  `tremorMax` (0.3) while the arm is held out; Steady, held, brings it down by `calmPerS` (0.3, less
+  `calmLossPerLevel` 0.04 a level) a second, to no less than `tremorFloor` (0.012), and spends breath. Breath is one
+  tank of 1 for the whole board: Steady spends `drainPerS` (0.34, plus `drainPerLevel` 0.07 a level) a second, and it
+  comes back at `refillPerS` (0.08) a second while Steady is not taken. Out of breath the Steady is of no use until
+  it is let go, and cannot be taken again until `breathMin` (0.15) is back. After a dart the arm takes `gapS` (0.8 s)
+  to come back, and the tremor starts again. So the choice is real: the ring is sure at any tremor (the tremor never
+  passes the ring), while a bull wants a still hand and breath, and a board with fewer darts and a higher score
+  wants more bulls from a hand that tires faster and calms less. Everything is on the board the client draws:
+  nothing is hidden. The record is the hand's moves in ticks of 0.02 s since the board opened: `[tick, 0]` Steady
+  taken, `[tick, 1]` Steady let go, `[tick, 2, x, y]` a throw at the aim (x, y); the server replays it through the
+  same step the widget runs, so a Steady the hand did not have the breath for, a dart before the arm was back or an
+  aim past `reach` makes the whole record refused. `timeLimitS` 90 is the board's own limit; the station row's
+  `boardS` has to be at least that, or the server calls a slower board late.
 - **`well`** (luck). Below.
-- **`knead`** (skill). `folds` (6, plus `extraSteps`) strokes. A push is a hold: the dough stretches to one side and
-  must be let go inside that stroke's ready window, which opens somewhere between `pushMinS` (0.4) and `pushMaxS`
-  (1.2 s) and is that span less `narrowPerLevel` (15%) a level long. A good push is then folded back the way
-  opposite to its stretch. A push under `tearBelowS` (0.25 s) tears the dough, and more than `maxTears` (2) tears
-  lose the board; a short or slack push or a wrong fold costs only the stroke. `timeLimitS` 40.
-- **`rake`** (skill). The bed is `coals` (5, plus `extraSteps`) heaps of uneven height (one always a peak, one a
-  hollow). Drawing the rake from a heap to its neighbour drags what stands above the rake's head along; the bed is
-  flat when every heap lies within `flatTolerance` (0.1, less `tolerancePerLevel` 10% a level) of the mean. Then a
-  glow `glowFrac` (0.25) of the bed wide travels the bed and back once in `glowPeriodS` (7 s, less
-  `glowFasterPerLevelS` 0.9 s a level), and each of `timbers` (3) billets takes when its middle is let go on it,
-  `dropGapS` (0.4 s) apart. A billet off the glow is spent; more than `spares` (2) spent lose the board. Fixed
-  bound: a record holds at most 200 strokes. `timeLimitS` 40.
-- **`peel`** (skill). `loaves` (3, plus `extraSteps`) loaves and as many places on the oven floor, each with a heat
-  within `heatSpread` (0.1, plus `heatSpreadPerLevel` 0.05 a level) of 1. A loaf is baked from `bakeS` (4)
-  oven-seconds on, for a band of `bandFrac` (0.2) of `burnAfterS` (6), less `bandNarrowPerLevel` (12%) a level.
-  Pulled pale it goes back to the bench; pulled inside the band it is done; pulled dark, or left past `burnAfterS`,
-  the batch is lost. Several loaves may bake at once; the peel moves once per `gapS` (0.25 s). `timeLimitS` 45.
+- **`knead`** (skill). The goal is the dough's smoothness, 0 to 100, and it is always shown. Each cycle is a push and
+  a fold. A push is a hold while a ring fills over `ringS` (2 s); it is let go inside that cycle's green zone, which
+  is `zoneLens` (0.22, 0.185, 0.14, 0.128, 0.118 of the ring by level) long and starts between `zoneMin` (0.3) and
+  `zoneMax` (0.86) of it, drawn from the board's seed. The fold is the way the dough shows (up, right, down, left).
+  A push in the green with the right fold adds `goodGain` (20, less `gainLossPerLevel` 2 a level, so 5 to 9 clean
+  cycles); a push off the green by up to `marginShare` (0.5) of the zone's length adds `poorShare` (0.4) of that.
+  A push let go further too soon (rushed) or held further too long (tough, or to the ring's end), or a wrong fold,
+  tears the dough and adds nothing; the `spoilAt`th (3rd) tear loses the board. There is no clock. The record is
+  every cycle's release time, push length and fold; at most 400 cycles.
+- **`rake`** (skill, no clock). Two steps. LEVEL: the bed is `columns` (5, plus `extraSteps`) columns of coal at most
+  `depth` (10) high, with a marked line at `level` (4, or 5 on the board's rng), which is the bed's mean (coal is only
+  moved). The rake's head is set to leave some coals on a column and drawn onto the next: everything above the head
+  goes along, and a stroke that moves nothing or overfills the wall is not made. A column is even when it stands
+  within `tolerance` (2, less `tolerancePerLevel` 1 a level, down to 0) of the line. The bed allows `strokes`: the fewest
+  strokes that level it exactly (one for each boundary the coal must cross), plus `slack` (2, less `slackLessPerLevel`
+  1 a level, down to 0). Columns stand within `spread` (3, plus `extraSteps`) of the line and a dealt bed takes at least
+  `minStrokes` (3, plus `extraSteps`). The step ends when every column is even; the rake is then put away. SET: `timbers`
+  (3, plus `extraSteps`) glowing spots show along the bed, each `spotHalf` (0.07, less `narrowPerLevel` 12% a level)
+  either side of its middle; a billet takes when let go on a spot not yet taken, and is spent off one. More than `spares`
+  (2, less `extraSteps`) spent lose the board, as does running out of strokes with the bed uneven. The record is every
+  stroke (from, to, leave) and every billet's place; a record of more than `strokes` strokes is refused.
+- **`peel`** (skill). A row of ovens, one loaf each: `ovens` (1, plus `ovensPerLevel` 1 a level, so 1 to 5), each
+  with a heat within `heatSpread` (0.02, plus `heatSpreadPerLevel` 0.02 a level) of 1. One peel stands at one oven; a
+  walk from an oven to the next takes `travelS` (0.4 s), farther in proportion, and acts keep `gapS` (0.2 s) apart.
+  The peel starts at oven 0. An act at an empty oven sets its loaf; at a baking one it pulls it. A loaf is golden from
+  `bakeS` (4) oven-seconds on, for a band of `bandFrac` (0.16) of `burnAfterS` (8), less `bandNarrowPerLevel` (3%) a
+  level; dark after it; burnt after `burnAfterS`. A pull before the band is refused; a loaf found burnt loses the
+  batch. Each pull is graded 100 at the middle of the band, 40 at its edges, 30 falling to 5 while dark. When every
+  loaf is out the batch is won if the average grade reaches the level's pass mark (`passScores`: 40, 62, 76, 78, 80).
+  The round is to set a loaf in every oven, then walk back and pull each while golden, the first before it burns:
+  more ovens, a longer walk back. A board is dealt only if a hand needing 0.6 s to start and to decide could still
+  reach the mark with 6 to spare (the heats are drawn again from the same rng). The record is every act `{t, slot}`;
+  a walk faster than the peel goes is invalid. At most 400 acts. `timeLimitS` 60.
 - **`fishing`** (skill). One control. Hold to swing (the power runs up and back once per `castPeriodS` 1.8 s) and
   let go to cast; only a float in the shoal (`shoalFrac` 0.36 of the reach, less `shoalNarrowPerLevel` 0.04 a
   level) gets a bite, `biteMinS` (2) to `biteMaxS` (8) seconds later on the first cast and sooner after it. A press
@@ -1967,11 +1998,17 @@ kind's `timeLimitS` is wrong.
   wrong vessel or the wrong measure tipped in spoils the remedy and loses the board. The remedies and the vessels'
   names are invented (no real drug or dose). Fixed shape: a measure is a sixth to nine tenths of the pan.
   `timeLimitS` 40.
-- **`bell`** (skill). The rope rises to the hands once a swing of `periodS` (2 s), uneven by `spreadPerLevel` (6%) a
-  level. A grab within the moment around a top (`bandFrac` 0.2 of the period, less `narrowPerLevel` 10% a level)
-  sounds a stroke; `pulls` (6, plus `extraSteps`) strokes ring the hour. A pull drawn under `weakBelow` (0.4) of the
-  rope is a weak clang (it counts), a grab off the swing is a weak clang with no stroke, and more than `maxWeak` (1)
-  lose the board. A held pull draws the whole rope in `pullFrac` (0.25) of the period. `timeLimitS` 40.
+- **`bell`** (skill; reworked after the owner's play). The bell swings from one end of its arc to the other in
+  `periodS` (3 s), and at each end it hangs for a moment (a top); the swing is uneven by `spreadPerLevel` (8%) a
+  level, visibly slower and quicker, and the first top comes after a whole swing has been watched. The board names the
+  hour (six strokes at level 1, one more a level, so "Six o'clock" to "Ten o'clock"), draws the arc with its two teal
+  ends, and says "Ring now" while a pull would count. A pull (one press: the Pull button, Space or Enter, or a tap on
+  the board) within half of `bandS` of a top that has not been rung sounds a stroke: Perfect within `perfectFrac`
+  (0.3) of the moment, Good in the rest of it. The moment is `bandFrac` (0.34) of the period, divided by
+  `1 + narrowPerLevel (0.45) x (level - 1)`: about 1.0 s at level 1 and 0.4 s at level 5. Any other pull is weak
+  and rings nothing: Early (the bell had not reached the end), Late (it had left it) or Already rung. `maxWeak` (2)
+  weak pulls are forgiven; the third spoils the ring and the board is dealt again. A swing may be let go by. The
+  record is the time of each pull; `check` replays it. `timeLimitS` 75.
 - **`safe`** (skill). `wheels` (3, at every difficulty) on a dial of `numbers` (40) marks, worked in turn. The wheel in
   hand is felt and never drawn: its true gate is felt from `feelTicks` (2) marks and sits deep within
   `toleranceTicks` (1). Turning back the other way is a stop: within the tolerance of the true gate it sets the
@@ -2019,7 +2056,7 @@ wall tile, so no floor tile changes; their ids are appended and frozen.
 |---|---|---|---|---|---|
 | Tavern dice (`tavernDice`) | dice | the tavern tables (`tb.tavern_table_*`) | wager | the payout | none |
 | Tavern cards (`tavernCards`) | cards | the back room's card table (`tk.card_table`) | wager | the payout | none |
-| Darts (`tavernDarts`) | darts | the dartboard (`tb.dartboard`; the letter task there stays) | 1 Scrip, pays 2 times; one round, 30 s; 5 a day | the payout | none |
+| Darts (`tavernDarts`) | darts | the dartboard (`tb.dartboard`; the letter task there stays) | 1 Scrip, pays 2 times; one round, 90 s; 5 a day | the payout | none |
 | Arm wrestling (`armWrestle`) | tap, difficulty 3 | the tavern's other tables (`tb.tavern_table_b_*`) | 2 Scrip, pays 2 times; one round, 20 s; 3 a day | the payout | none |
 | The well (`wellLuck`) | well | the well's bucket on the square (`ov.water_bucket`) | above | above | none |
 | Knead the dough (`kneadDough`) | knead | the dough trough (`cm.dough_trough`) | 2 a day | 2 Scrip | 1 Scrip |

@@ -28,7 +28,8 @@ body {
   background: transparent;
 }
 
-#overlay :is(button, input, a, textarea, select, .wdi-panel, .wdi-flip, .wdi-scrim, .wdi-screen) {
+#overlay
+  :is(button, input, a, textarea, select, .wdi-panel, .wdi-flip, .wdi-scrim, .wdi-screen, .wdi-m5b__modal) {
   pointer-events: auto;
 }
 
