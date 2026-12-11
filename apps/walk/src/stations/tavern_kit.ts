@@ -1,5 +1,6 @@
 // What the tavern's views (dice, cards, the well, the safe) share: a texture drawn once on a canvas, a plain colour,
-// and the freeing of a station group's meshes. Nothing here knows a rule.
+// and the freeing of a station group's meshes. Nothing here knows a rule. Both paint with tone mapping off, as
+// look.ts does (A625): the rooms' exposures would wash a plain colour to white.
 import { CanvasTexture, MeshBasicMaterial, type Group, type Material, type Mesh } from 'three';
 
 /** A material whose map is drawn once on a `w` x `h` canvas; a plain colour where there is no canvas (tests). */
@@ -9,7 +10,7 @@ export function drawn(
   paint: (g: CanvasRenderingContext2D) => void,
   plain = 0xd9cfb8,
 ): MeshBasicMaterial {
-  if (typeof document === 'undefined') return new MeshBasicMaterial({ color: plain });
+  if (typeof document === 'undefined') return flat(plain);
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -17,10 +18,12 @@ export function drawn(
   const tex = new CanvasTexture(c);
   tex.colorSpace = 'srgb';
   tex.anisotropy = 4;
-  return new MeshBasicMaterial({ map: tex, transparent: true });
+  return new MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false });
 }
 
-export const flat = (color: number): MeshBasicMaterial => new MeshBasicMaterial({ color });
+export function flat(color: number | string): MeshBasicMaterial {
+  return new MeshBasicMaterial({ color, toneMapped: false });
+}
 
 /** Frees every geometry, material and map under the group (a shared material is freed more than once, harmlessly). */
 export function freeGroup(g: Group): void {
