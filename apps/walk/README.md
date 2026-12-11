@@ -174,6 +174,19 @@ the rule's `stationOutcome` on the board's solution, and shows only what it reve
 
 A kind's test plays a record through `input` and `update` only and has `checkStation` judge it (`test/stations/`).
 
+### Chores and boards (DECISIONS A624, GDD 3.36)
+
+The runner plays a `Game` (`src/stations/games.ts`): a station row, or a chore's board row (`minigames.json`
+`minigames`), dealt by `generateMinigame` and judged by `checkMinigame`. A board kind (pour, slide, tap, crates, stoke,
+lockpick) has one view, `v_<kind>.ts`, which dresses itself by `ctx.dress`, the id of the row that opened it. A chore
+stands at its target props (`tasks.json`), and its tool at its source prop: E there puts the tool in the practice
+pocket (shown at the top right, kept from area to area), and the target opens its board only while the pocket holds it.
+A prop with a station and a chore's target (the dartboard and the letter) plays the chore when its tool is carried.
+
+`?chore=<taskId>` sets the task's source to the left of the spawn and its target to the right; `?board=<row id>` plays
+a station or chore board at once, with no tool asked. `window.__walk.station` adds `pocket`. `e2e/practice-chores.spec.ts`
+walks a chore through.
+
 ## The lantern
 
 In the caves the walker carries a lantern (`src/lantern.ts`, numbers in `LANTERN` in `src/config.ts`): a warm

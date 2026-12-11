@@ -3,11 +3,18 @@
 // else one metre ahead of the spawn. A station's frame has the game at its origin and the player `stand` metres
 // toward its +Z.
 import interactionsJson from '@wdi/content/data/interactions.json';
-import minigamesJson from '@wdi/content/data/minigames.json';
-import { STATION_KINDS, type StationKind } from '@wdi/shared/rules';
 import { Line3, Vector3, type Object3D } from 'three';
 import type { Collider } from '../physics/collider';
-import type { StationRow } from './flow';
+import {
+  STATION_ROWS,
+  TASKS,
+  boardOfTask,
+  choreGame,
+  stationGame,
+  takeOf,
+  type Game,
+  type Take,
+} from './games';
 
 export interface SceneProp {
   id: string;
@@ -21,11 +28,16 @@ export interface SceneFile {
   grid: string[];
   props: SceneProp[];
 }
-export interface Placed {
-  row: StationRow;
-  kind: StationKind;
-  /** The interaction's label ("Throw darts"). */
+/** What stands at a place: a game to play, or a chore's source that hands its tool over. */
+export interface Thing {
+  game: Game | null;
+  take: Take | null;
+  /** The prompt's words ("Throw darts", "Take Oil"). */
   label: string;
+  /** A chore at the same prop (the letter at the dartboard): it is played when its tool is in the pocket. */
+  alt?: Thing;
+}
+export interface Placed extends Thing {
   propId: string;
   /** The game's foot on the floor, and the yaw that turns the frame's -Z from the player toward it. */
   at: Vector3;
@@ -42,15 +54,14 @@ const INTER = interactionsJson as unknown as {
   classes: Record<string, { match: Match }>;
   interactions: Record<string, { target: string; label: string; modes: { minigame?: string | null }[] }>;
 };
-export const ROWS = (minigamesJson as unknown as { stations: Record<string, StationRow> }).stations;
+export const ROWS = STATION_ROWS;
+/** How far from a chore's source the player stands. */
+export const TAKE_STAND = 0.9;
 const STEM_KINDS = new Set(['dressing', 'decor']);
 const stem = (id: string): string => (id.split('.')[1] ?? id).replace(/_?\d+$/, '');
 
 /** The station a prop opens (as `interactions.json` classes match props), or null. */
-export function stationOfProp(prop: {
-  id: string;
-  kind: string;
-}): Omit<Placed, 'propId' | 'at' | 'yaw' | 'source'> | null {
+function stationOfProp(prop: { id: string; kind: string }): Thing | null {
   for (const i of Object.values(INTER.interactions)) {
     const m = INTER.classes[i.target]?.match;
     if (!m) continue;
@@ -59,18 +70,36 @@ export function stationOfProp(prop: {
       m.kinds?.includes(prop.kind) ||
       (STEM_KINDS.has(prop.kind) && m.stems?.includes(stem(prop.id)));
     const row = hit ? ROWS[i.modes.find((x) => x.minigame && ROWS[x.minigame])?.minigame ?? ''] : undefined;
-    if (row && (STATION_KINDS as readonly string[]).includes(row.kind))
-      return { row, kind: row.kind as StationKind, label: i.label };
+    if (row) return { game: stationGame(row, i.label), take: null, label: i.label };
   }
   return null;
 }
 
+/** A chore at a prop: the board at one of its targets, or the tool at its source (`tasks.json`). */
+export function choreOfProp(propId: string): Thing | null {
+  for (const t of Object.values(TASKS)) {
+    const board = boardOfTask(t.id);
+    if (board && t.targets?.some((x) => x.prop === propId))
+      return { game: choreGame(t, board), take: null, label: t.name };
+    const take = t.source?.prop === propId ? takeOf(t) : null;
+    if (take) return { game: null, take, label: take.label };
+  }
+  return null;
+}
+
+/** What a prop holds: a station first, then a chore. */
+export function thingOfProp(prop: { id: string; kind: string }): Thing | null {
+  const station = stationOfProp(prop);
+  const chore = choreOfProp(prop.id);
+  return station && chore ? { ...station, alt: chore } : (station ?? chore);
+}
+
 /** The first station row of a kind, and its label (the dev hook's). */
-export function stationOfKind(kind: StationKind): Omit<Placed, 'propId' | 'at' | 'yaw' | 'source'> | null {
+export function stationOfKind(kind: string): Thing | null {
   const row = Object.values(ROWS).find((r) => r.kind === kind);
   const label =
     row && Object.values(INTER.interactions).find((i) => i.modes.some((m) => m.minigame === row.id))?.label;
-  return row ? { row, kind, label: label ?? row.name } : null;
+  return row ? { game: stationGame(row, label ?? row.name), take: null, label: label ?? row.name } : null;
 }
 
 /** A tile's centre in glTF x and z (the builders' frame: x east, z south, the map's centre on the origin). */
@@ -159,9 +188,13 @@ export interface PlaceInput {
   /** The file's frame: `village` (64 x 48 around the origin) or `room` (its own size); null computes nothing. */
   frame: 'village' | 'room' | null;
   spawn: { position: Vector3; yaw: number } | null;
-  /** How far from the game the player stands, by kind; a kind with no view has no station. */
-  stand: (kind: StationKind) => number | null;
+  /** How far from the game the player stands, by view; a view not loaded has no place. */
+  stand: (view: string) => number | null;
 }
+
+/** How far from a thing the player stands, or null when it cannot be played here. */
+const standOf = (p: PlaceInput, t: Thing): number | null =>
+  t.game ? p.stand(t.game.view) : t.take ? TAKE_STAND : null;
 
 /** Every station of an open file, by the rule at the top. */
 export function placeStations(p: PlaceInput): Placed[] {
@@ -173,16 +206,15 @@ export function placeStations(p: PlaceInput): Placed[] {
     const prop = props.find((q) => q.id.replace('.', '') === e.name);
     const st =
       e.rowId && ROWS[e.rowId]
-        ? stationOfKind(ROWS[e.rowId]!.kind as StationKind)
+        ? { game: stationGame(ROWS[e.rowId]!), take: null, label: ROWS[e.rowId]!.name }
         : prop
-          ? stationOfProp(prop)
+          ? thingOfProp(prop)
           : null;
-    const stand = st && p.stand(st.kind);
+    const stand = st && standOf(p, st);
     if (!st || stand == null) continue;
     const at = e.foot.clone().add(new Vector3(-Math.sin(e.yaw), 0, -Math.cos(e.yaw)).multiplyScalar(stand));
     out.push({
       ...st,
-      row: e.rowId ? ROWS[e.rowId]! : st.row,
       propId: prop?.id ?? e.name,
       at,
       yaw: e.yaw,
@@ -193,8 +225,8 @@ export function placeStations(p: PlaceInput): Placed[] {
   const { w, h } = p.frame === 'village' ? { w: 64, h: 48 } : p.scene.size;
   const refY = p.spawn?.position.y ?? 0;
   for (const prop of props) {
-    const st = stationOfProp(prop);
-    const stand = st && p.stand(st.kind);
+    const st = thingOfProp(prop);
+    const stand = st && standOf(p, st);
     if (!st || stand == null) continue;
     const c = tileToWorld(prop.x, prop.y, w, h, s);
     const away = awayFromWalls(p.scene.grid, prop.x, prop.y);
