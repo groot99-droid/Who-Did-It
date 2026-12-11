@@ -4714,3 +4714,20 @@ A kind branch adds `v_<kind>.ts`, its test and one registry line, and nothing sh
 | **Walk practice** (base on `claude/walk-stations-base`, then branches stacked on it) | `claude/walk-practice-base`; `claude/walk-practice-chores`, `-stations`, `-gathering`, `-crafting` | the Walk stations row's paths; `apps/walk/src/practice/**`, `apps/walk/test/practice/**`, `apps/walk/e2e/practice-*.spec.ts`; a `walkPractice` block of `balance.json` (the gathering games' numbers, nothing else there); `GDD.md` 3.36 |
 
 The boards' rules and numbers (`@wdi/shared` `rules/minigames.ts`, `balance.json` `minigames`) and every rows file are read and never edited.
+
+## Real mechanics in 3D (round 13, planned 2026-12-06, DECISIONS A629)
+
+`apps/client/**` is frozen: no session writes it until R13.7 removes it. One branch and one session per step, in order;
+each step's pull request changes GDD in the same request when it changes behaviour.
+
+| Step | Branch | Owned paths |
+|---|---|---|
+| **R13.0 Contract** | `claude/real-mechanics-contract` | `docs/DECISIONS.md`, `docs/ROADMAP.md`, `docs/GDD.md` 3.36, `docs/SESSIONS.md`, `CLAUDE.md`, `.github/workflows/ci.yml` |
+| **R13.1 Anti-cheat** | `claude/r13-anticheat` | `packages/shared/src/rules/minigames*`, `packages/shared/src/protocol/**`, `apps/server/src/sim/**`, `apps/server/test/**`, `balance.json` `minigames`, GDD 3.35 |
+| **R13.2 Rules into shared** | `claude/r13-shared-rules` | `packages/shared/src/rules/gather/**`, `rules/craft.ts`, `apps/walk/src/practice/**`, `apps/walk/test/practice/**`, `balance.json` `walkPractice` → `minigames.gather`, `packages/content/src/schemas/balance.ts` |
+| **R13.3 Served gathering and crafting** | `claude/r13-served-gather` | `apps/server/src/sim/{Resources,Craft}.ts`, `sim/interact/**`, `sim/npc/chores.ts`, `apps/server/test/**`, GDD 3.36 |
+| **R13.4 The walk joins a match** | `claude/r13-walk-net-*` (one per piece) | `apps/walk/src/net/**`, `apps/walk/src/lobby/**`, hooks in `apps/walk/src/main.ts`, `apps/walk/e2e/net*` |
+| **R13.5 Served boards in the walk** | `claude/r13-walk-served`, then `claude/r13-view-<kind>` | `apps/walk/src/stations/**`, `apps/walk/src/practice/**`, their tests |
+| **R13.6 Bots** | `claude/r13-bots` | `tools/bots/**`, `tools/auto/**` |
+| **R13.7 Remove 2.5D** | `claude/r13-remove-client` | `apps/client/**`, `.github/workflows/**`, docs that name it |
+

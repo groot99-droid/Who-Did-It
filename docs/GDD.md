@@ -2085,6 +2085,10 @@ are placed: `cl.wine_door`, `wb.closet_door`, `mh.pantry_door`. A safe is never 
 
 ### 3.36 Practice in the 3D walk
 
+**Becoming real (A628, A629).** 2.5D is no longer built, and round 13 (ROADMAP R13) makes this section's games the real
+mechanics: the walk joins matches, the server deals and pays every board, and gathering and crafting become these skill games
+in place of the holds. Until each step lands, what follows stands, and each step rewrites the part it changes.
+
 Round 11 (A623, A624). The 3D walk (`apps/walk`) is single-player and has no server, so everything played there is
 **practice**: nothing is paid, staked, counted against a day's limit, written to the task bar or sent, and every result
 card says what the 2.5D game would give.
