@@ -1,0 +1,219 @@
+// Where a station stands in an area file (DECISIONS A623; `docs/walk-areas.md` 4a). A `Station_<propId>` empty when
+// the file has one; else the prop's tile in the scene file through the builder's tile frame, snapped to the floor;
+// else one metre ahead of the spawn. A station's frame has the game at its origin and the player `stand` metres
+// toward its +Z.
+import interactionsJson from '@wdi/content/data/interactions.json';
+import minigamesJson from '@wdi/content/data/minigames.json';
+import { STATION_KINDS, type StationKind } from '@wdi/shared/rules';
+import { Line3, Vector3, type Object3D } from 'three';
+import type { Collider } from '../physics/collider';
+import type { StationRow } from './flow';
+
+export interface SceneProp {
+  id: string;
+  kind: string;
+  x: number;
+  y: number;
+}
+export interface SceneFile {
+  id: string;
+  size: { w: number; h: number };
+  grid: string[];
+  props: SceneProp[];
+}
+export interface Placed {
+  row: StationRow;
+  kind: StationKind;
+  /** The interaction's label ("Throw darts"). */
+  label: string;
+  propId: string;
+  /** The game's foot on the floor, and the yaw that turns the frame's -Z from the player toward it. */
+  at: Vector3;
+  yaw: number;
+  source: 'empty' | 'tile' | 'spawn';
+}
+
+/** The builder's tiles: 1.5 m unless the file says otherwise (`wdi_tile_m`). */
+export const TILE_M = 1.5;
+export const STATION_PREFIX = 'Station_';
+
+type Match = { ids?: string[]; kinds?: string[]; stems?: string[] };
+const INTER = interactionsJson as unknown as {
+  classes: Record<string, { match: Match }>;
+  interactions: Record<string, { target: string; label: string; modes: { minigame?: string | null }[] }>;
+};
+export const ROWS = (minigamesJson as unknown as { stations: Record<string, StationRow> }).stations;
+const STEM_KINDS = new Set(['dressing', 'decor']);
+const stem = (id: string): string => (id.split('.')[1] ?? id).replace(/_?\d+$/, '');
+
+/** The station a prop opens (as `interactions.json` classes match props), or null. */
+export function stationOfProp(prop: {
+  id: string;
+  kind: string;
+}): Omit<Placed, 'propId' | 'at' | 'yaw' | 'source'> | null {
+  for (const i of Object.values(INTER.interactions)) {
+    const m = INTER.classes[i.target]?.match;
+    if (!m) continue;
+    const hit =
+      m.ids?.includes(prop.id) ||
+      m.kinds?.includes(prop.kind) ||
+      (STEM_KINDS.has(prop.kind) && m.stems?.includes(stem(prop.id)));
+    const row = hit ? ROWS[i.modes.find((x) => x.minigame && ROWS[x.minigame])?.minigame ?? ''] : undefined;
+    if (row && (STATION_KINDS as readonly string[]).includes(row.kind))
+      return { row, kind: row.kind as StationKind, label: i.label };
+  }
+  return null;
+}
+
+/** The first station row of a kind, and its label (the dev hook's). */
+export function stationOfKind(kind: StationKind): Omit<Placed, 'propId' | 'at' | 'yaw' | 'source'> | null {
+  const row = Object.values(ROWS).find((r) => r.kind === kind);
+  const label =
+    row && Object.values(INTER.interactions).find((i) => i.modes.some((m) => m.minigame === row.id))?.label;
+  return row ? { row, kind, label: label ?? row.name } : null;
+}
+
+/** A tile's centre in glTF x and z (the builders' frame: x east, z south, the map's centre on the origin). */
+export const tileToWorld = (
+  tx: number,
+  ty: number,
+  w: number,
+  h: number,
+  s = TILE_M,
+): { x: number; z: number } => ({
+  x: (tx + 0.5 - w / 2) * s,
+  z: (ty + 0.5 - h / 2) * s,
+});
+
+/** The unit direction (world x, z) away from the wall tiles round a tile; south when no wall is near. */
+export function awayFromWalls(grid: readonly string[], tx: number, ty: number): { x: number; z: number } {
+  let x = 0;
+  let z = 0;
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const c = grid[ty + dy]?.[tx + dx];
+      if (c !== undefined && c !== '#') continue;
+      const n = Math.hypot(dx, dy);
+      x -= dx / n;
+      z -= dy / n;
+    }
+  const n = Math.hypot(x, z);
+  return n < 1e-6 ? { x: 0, z: 1 } : { x: x / n, z: z / n };
+}
+
+/** The frame's yaw whose +Z points along (x, z): the player's side. */
+export const yawFacing = (x: number, z: number): number => Math.atan2(x, z);
+
+/** The stand-in: the player one metre ahead of a spawn, facing as it faces. */
+export function standIn(
+  spawn: { position: Vector3; yaw: number },
+  stand: number,
+): { at: Vector3; yaw: number } {
+  const fx = -Math.sin(spawn.yaw);
+  const fz = -Math.cos(spawn.yaw);
+  return { at: spawn.position.clone().add(new Vector3(fx, 0, fz).multiplyScalar(1 + stand)), yaw: spawn.yaw };
+}
+
+/** Every `Station_<name>` empty: where the player stands, its -Z (or `wdi_face`) and its row, if named. */
+export function findStationEmpties(
+  root: Object3D,
+): { name: string; rowId: string | null; foot: Vector3; yaw: number }[] {
+  root.updateWorldMatrix(true, true);
+  const out: { name: string; rowId: string | null; foot: Vector3; yaw: number }[] = [];
+  const f = new Vector3();
+  root.traverse((o) => {
+    if (!o.name.startsWith(STATION_PREFIX)) return;
+    const x = o.userData as Record<string, unknown>;
+    f.set(0, 0, -1).transformDirection(o.matrixWorld);
+    out.push({
+      name: o.name.slice(STATION_PREFIX.length),
+      rowId: typeof x.wdi_station === 'string' ? x.wdi_station : null,
+      foot: new Vector3().setFromMatrixPosition(o.matrixWorld),
+      yaw: typeof x.wdi_face === 'number' ? (x.wdi_face * Math.PI) / 180 : Math.atan2(-f.x, -f.z),
+    });
+  });
+  return out;
+}
+
+/** Whether a body (a 0.3 m capsule from `y + 0.35` to `y + 1.6`) at (x, y, z) is inside collision. */
+export function blocked(c: Collider, x: number, y: number, z: number, r = 0.3): boolean {
+  const seg = new Line3(new Vector3(x, y + 0.35, z), new Vector3(x, y + 1.6, z));
+  return c.pushOut(seg, r).length() > 0.05;
+}
+
+/** The scene files, fetched on demand (the path is the workspace's: a glob cannot name a package). */
+const SCENES = import.meta.glob<SceneFile>(
+  ['../../../../packages/content/data/scenes/*.json', '!**/*.nav.json'],
+  { import: 'default' },
+);
+export async function loadScene(id: string): Promise<SceneFile | null> {
+  const key = Object.keys(SCENES).find((k) => k.endsWith(`/${id}.json`));
+  return key ? SCENES[key]!() : null;
+}
+
+export interface PlaceInput {
+  root: Object3D;
+  collider: Collider;
+  scene: SceneFile | null;
+  /** The file's frame: `village` (64 x 48 around the origin) or `room` (its own size); null computes nothing. */
+  frame: 'village' | 'room' | null;
+  spawn: { position: Vector3; yaw: number } | null;
+  /** How far from the game the player stands, by kind; a kind with no view has no station. */
+  stand: (kind: StationKind) => number | null;
+}
+
+/** Every station of an open file, by the rule at the top. */
+export function placeStations(p: PlaceInput): Placed[] {
+  const out: Placed[] = [];
+  const s = Number((p.root.userData as Record<string, unknown>).wdi_tile_m) || TILE_M;
+  const props = p.scene?.props ?? [];
+  const empties = findStationEmpties(p.root);
+  for (const e of empties) {
+    const prop = props.find((q) => q.id.replace('.', '') === e.name);
+    const st =
+      e.rowId && ROWS[e.rowId]
+        ? stationOfKind(ROWS[e.rowId]!.kind as StationKind)
+        : prop
+          ? stationOfProp(prop)
+          : null;
+    const stand = st && p.stand(st.kind);
+    if (!st || stand == null) continue;
+    const at = e.foot.clone().add(new Vector3(-Math.sin(e.yaw), 0, -Math.cos(e.yaw)).multiplyScalar(stand));
+    out.push({
+      ...st,
+      row: e.rowId ? ROWS[e.rowId]! : st.row,
+      propId: prop?.id ?? e.name,
+      at,
+      yaw: e.yaw,
+      source: 'empty',
+    });
+  }
+  if (empties.length > 0 || !p.scene || !p.frame) return out;
+  const { w, h } = p.frame === 'village' ? { w: 64, h: 48 } : p.scene.size;
+  const refY = p.spawn?.position.y ?? 0;
+  for (const prop of props) {
+    const st = stationOfProp(prop);
+    const stand = st && p.stand(st.kind);
+    if (!st || stand == null) continue;
+    const c = tileToWorld(prop.x, prop.y, w, h, s);
+    const away = awayFromWalls(p.scene.grid, prop.x, prop.y);
+    // A prop on a wall tile: the game comes out of the wall to its face.
+    let k = 0;
+    while (k < 1.5 && blocked(p.collider, c.x + away.x * k, refY + 0.3, c.z + away.z * k, 0.1)) k += 0.25;
+    const gx = c.x + away.x * k;
+    const gz = c.z + away.z * k;
+    const px = gx + away.x * stand;
+    const pz = gz + away.z * stand;
+    const ground = p.collider.groundBelow(px, refY + 2, pz, 5);
+    if (ground === null) continue; // no floor here: another section's prop
+    const yaw = yawFacing(away.x, away.z);
+    if (!blocked(p.collider, px, ground, pz)) {
+      out.push({ ...st, propId: prop.id, at: new Vector3(gx, ground, gz), yaw, source: 'tile' });
+    } else if (p.spawn && !out.some((o) => o.source === 'spawn')) {
+      const si = standIn(p.spawn, stand);
+      out.push({ ...st, propId: prop.id, ...si, source: 'spawn' });
+    }
+  }
+  return out;
+}
