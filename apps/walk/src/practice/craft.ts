@@ -23,7 +23,7 @@ type Match = { ids?: string[]; kinds?: string[]; stems?: string[] };
 const CLASSES = (interactionsJson as unknown as { classes: Record<string, { name: string; match: Match }> })
   .classes;
 
-/** Each station class's board and dress (the dress ids are the board views' `DRESS` rows). _Proposed_ (A624 (a)). */
+/** Each station class's board and dress (the dress ids are the board views' `DRESS` rows). Approved A626. */
 export const CRAFT_BOARDS: Record<string, { view: MinigameKind; dress: string }> = {
   basin: { view: 'pour', dress: 'craftBasin' },
   doughMixer: { view: 'pour', dress: 'craftDoughMixer' },
