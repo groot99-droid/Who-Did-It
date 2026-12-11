@@ -536,7 +536,7 @@ stands to play, its -Z toward the game. Its extras:
 
 **Until the files have them** the viewer (`apps/walk/src/stations/place.ts`) works the place out: the prop's tile in
 the scene file, at the builder's tile frame (tile (tx, ty) centred at ((tx + 0.5 - W/2) * S, (ty + 0.5 - H/2) * S) in
-glTF x and z; the village is 64 x 48 tiles, a room its own size; S is the file's `wdi_tile_m`, else 1.5), the game
+glTF x and z; the village is 64 x 48 tiles, a room its own size; S is the file's `wdi_tile_m`, else 1.5, or 1 in a room, whose builder writes none; a wild area is laid out on its own grid like a room), the game
 toward the wall tiles beside it, the player as far out as the kind wants, dropped onto the floor. A place with no
 floor under it (a prop of another village section) has no station; a place inside collision puts the station one
 metre ahead of the spawn. Caves and wild areas get no computed stations.
