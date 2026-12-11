@@ -57,10 +57,29 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   return n;
 };
 
+/** Whether a placed thing is where a dev hook's game is played: the game itself, the chore at the same prop (the
+ * letter at the dartboard), a recipe it offers, or the prop a chore's board is played at (its target). */
+function homeOf(q: Placed, h: Placed): boolean {
+  const id = h.game?.id;
+  if (!id) return false;
+  const targets = Object.values(TASKS)
+    .filter((t) => boardOfTask(t.id)?.id === id)
+    .flatMap((t) => (t.targets ?? []).map((x) => x.prop));
+  return (
+    q.game?.id === id ||
+    q.alt?.game?.id === id ||
+    !!(q as { crafts?: { id: string }[] }).crafts?.some((c) => c.id === id) ||
+    targets.includes(q.propId)
+  );
+}
+
 export class Stations {
   private placed: Placed[] = [];
   private flow: Flow = IDLE;
   private at: Placed | null = null;
+  /** The open file's root, and the room's own models of the prop being played, hidden while its game is drawn. */
+  private root: Object3D | null = null;
+  private hidden: Object3D[] = [];
   private view: StationView | null = null;
   private board: { public: unknown; solution: unknown } | null = null;
   private group: Group | null = null;
@@ -114,6 +133,12 @@ export class Stations {
       this.pad.append(b);
     }
     root.append(this.prompt, this.strip, this.pad, this.card, this.carry, this.note, this.choose);
+  }
+
+  /** The open game's group. The page draws it over the room in a pass of its own, so the walls, ceiling and
+   * furniture round its prop never hide it; the room stays all round it as the backdrop. */
+  get overlay(): Object3D | null {
+    return this.view ? this.group : null;
   }
 
   get busy(): boolean {
@@ -188,14 +213,35 @@ export class Stations {
     frame: 'village' | 'room' | null,
   ): Promise<void> {
     this.close();
+    this.root = world.root;
     await this.load(Object.keys(VIEWS));
     const hooked = spawn && (await this.hooked(spawn));
     const asked = ['station', 'board', 'craft', 'gather', 'chore', 'prop'].find((k) => this.params.has(k));
     if (asked) {
       if (!hooked)
         return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
-      this.placed = hooked;
-      const first = hooked[0]!;
+      // A game (?station, ?board, ?craft, ?gather) is played where the open file keeps it (its prop, in its room),
+      // else beside the spawn.
+      const home =
+        asked !== 'station' && asked !== 'board' && asked !== 'craft' && asked !== 'gather'
+          ? undefined
+          : placeStations({
+              root: world.root,
+              collider: world.collider,
+              scene: sceneId ? await loadScene(sceneId) : null,
+              frame,
+              spawn,
+              stand: this.stand,
+            }).find((q) => homeOf(q, hooked[0]!));
+      // Played at its home's place, as the hook's own game (a recipe at the station that offers it, a chore's board at
+      // its target).
+      this.placed = home
+        ? [
+            { ...hooked[0]!, at: home.at, yaw: home.yaw, propId: home.propId, source: home.source },
+            ...hooked.slice(1),
+          ]
+        : hooked;
+      const first = this.placed[0]!;
       if (
         (asked === 'station' || asked === 'board' || asked === 'craft' || asked === 'gather') &&
         first.game
@@ -232,6 +278,7 @@ export class Stations {
     const mod = p.game && this.mods.get(p.game.view);
     if (!mod || !p.game) return;
     this.at = p;
+    this.hideProp(p.propId);
     this.flow = begin(p.game, level, seed);
     this.from = {
       pos: this.camera.position.clone(),
@@ -265,7 +312,19 @@ export class Stations {
     this.pressed.clear();
   }
 
+  /** The game is the prop up close: the room's model of it (its `wdi_id`) would stand inside the game. */
+  private hideProp(id: string): void {
+    this.root?.traverse((o) => {
+      if ((o.userData as { wdi_id?: unknown }).wdi_id === id && o.visible) {
+        o.visible = false;
+        this.hidden.push(o);
+      }
+    });
+  }
+
   private leave(): void {
+    for (const o of this.hidden) o.visible = true;
+    this.hidden = [];
     if (!this.busy) return;
     this.view?.destroy();
     if (this.group) this.scene.remove(this.group);
