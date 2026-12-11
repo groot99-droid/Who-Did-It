@@ -2,11 +2,13 @@ import type { ColyseusTestServer } from '@colyseus/testing';
 import { balance, roles } from '@wdi/content';
 import { ClueKind, Phase, S2C, TICK_RATE } from '@wdi/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { applyEffect, ensureBody } from '../src/sim/body';
+import { applyEffect, ensureBody, removeBody } from '../src/sim/body';
 import { removeClue, spawnClue } from '../src/sim/Clues';
 import { matchEvents } from '../src/sim/auto/log';
 import { briefingLine, briefingsOf } from '../src/sim/law/Briefing';
-import { figuresOf } from '../src/sim/townsfolk/figures';
+import { isNpcSeat } from '../src/sim/Npc';
+import { npcMemory } from '../src/sim/npc/memory';
+import { figuresOf, returnFigure } from '../src/sim/townsfolk/figures';
 import {
   type Party,
   advance,
@@ -34,13 +36,25 @@ beforeAll(async () => ({ colyseus, release } = await bootNpcServer()));
 afterAll(async () => release());
 beforeEach(async () => colyseus.cleanup());
 
-/** Two humans by day on HollowMere, every card a Townsfolk. */
+/**
+ * Two humans by day on HollowMere, every card a Townsfolk. The room's real clock runs until `pauseClock`, so every
+ * Constable is set up here explicitly: alive (`returnFigure` is a no-op for a living one), on a fresh full-health body
+ * with no effects. A briefing needs a living Constable (`law/Briefing.ts`).
+ */
 async function world(): Promise<Party> {
   const party = await lobbyOf(colyseus, 2);
   await start(party);
   await toWorld(party);
   pauseClock(party.room);
   allTownsfolk(party.room);
+  const constables = [...figuresOf(party.room).values()].filter((f) => f.kind === 'constable');
+  expect(constables.length).toBeGreaterThan(0);
+  for (const f of constables) {
+    returnFigure(party.room, f);
+    removeBody(party.room, f.id);
+    ensureBody(party.room, f.id, true);
+  }
+  expect(constables.every((f) => !f.dead)).toBe(true);
   holdPhase(party, Phase.day, 3600);
   advance(party, 1);
   return party;
@@ -54,8 +68,19 @@ const briefings = (party: Party, i: number): string[] =>
       (m.payload as { text: string }).text.startsWith("Constables' briefing"),
   ).map((m) => (m.payload as { text: string }).text);
 
-const clue = (party: Party, kind: number, value: number, tx = 4) =>
-  spawnClue(party.room, 'bakery', { kind, value, dir: 0, tx, ty: 4 })!;
+/**
+ * A clue in the bakery that every NPC seat has already seen and passed on. A seat that sights a clue for the first
+ * time rolls `npc.react.collectChance` to collect it (`npc/world.ts`), and a clue collected before its time is never
+ * briefed (`law/Briefing.ts`): the first case saw no briefing once in CI (#635, 2026-12-07), as
+ * `constableFile.test.ts` did before x17 (`docs/SESSIONS.md`).
+ */
+function clue(party: Party, kind: number, value: number, tx = 4): string {
+  const id = spawnClue(party.room, 'bakery', { kind, value, dir: 0, tx, ty: 4 })!;
+  for (const seat of party.room.state.players.keys()) {
+    if (isNpcSeat(party.room, seat)) npcMemory(party.room).brain(seat).seenClues.add(id);
+  }
+  return id;
+}
 
 /** Steps past the briefing window and waits until its messages have reached every client. */
 async function pastWindow(party: Party): Promise<void> {
@@ -74,6 +99,7 @@ describe("the Constables' briefing (GDD 3.31)", () => {
     await flush(party);
     const line = "Constables' briefing: footprints in Crumb's Ovens, tall.";
     expect(briefingLine({ sceneId: 'bakery', kind: ClueKind.footprints, value: 2 }, true)).toBe(line);
+    expect(party.room.state.scenes.get('bakery')!.clues.get(id)!.claimed).toBe(false);
     expect(briefings(party, 0)).toEqual([line]);
     expect(briefings(party, 1)).toEqual(briefings(party, 0));
     expect(briefingsOf(party.room).map((b) => b.line)).toEqual([line]);
