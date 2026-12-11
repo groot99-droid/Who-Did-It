@@ -6,6 +6,7 @@
 import { tapMarkerAt, type CratesPublic } from '@wdi/shared/rules';
 import { CylinderGeometry, Mesh, MeshStandardMaterial, type Group } from 'three';
 import type { Action } from './actions';
+import { wear, type Wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -98,6 +99,14 @@ const DRESS: Record<string, Dress> = {
     load: 'A throws a jab: land them all, then stop the needle for the blow.',
     props: sparPost,
   },
+  // Crafting (`practice/craft.ts`): a filling made up at the cold shelves, jar by jar.
+  craftColdShelves: {
+    goal: 'Make up the filling',
+    piece: 'jar',
+    size: [0.1, 0.14, 0.1],
+    colour: 0xb7c9b0,
+    shelf: 0x7d93a6,
+  },
 };
 const PLAIN: Dress = {
   goal: 'Load the crates',
@@ -160,6 +169,15 @@ export function build(ctx: ViewCtx): StationView {
     g.add(p);
     return p;
   });
+  // The 3D planks, sacks or crates ride the drawn pieces, at the pieces' height so the stack reads the same.
+  const model: [string, Wear] | undefined = (
+    {
+      fenceCrates: ['fence_plank', { turn: [Math.PI / 2, Math.PI / 2, 0], fit: 'height' }],
+      flourCrates: ['flour_sack', { fit: 'height' }],
+      coldCrates: ['wooden_crate', { fit: 'height' }],
+    } as Record<string, [string, Wear]>
+  )[ctx.dress ?? ''];
+  if (model) for (const p of pieces) void wear(p, ...model);
   const dial = gauge(g, GAUGE, 'y');
   dial.group.position.set(-0.3, shelfY - 0.1, 0);
   d.props?.(g);

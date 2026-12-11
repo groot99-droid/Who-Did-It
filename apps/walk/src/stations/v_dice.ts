@@ -14,6 +14,8 @@ import {
 } from 'three';
 import type { DicePublic, DiceReveal, ServedStep } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
+import { PAL, RAMP, hideWorldProp, platePlane, surface } from './look';
+import { place } from './models';
 import { drawn, flat, freeGroup } from './tavern_kit';
 
 export const stand = 0.62;
@@ -127,9 +129,9 @@ const PIPS: Record<number, [number, number][]> = {
 };
 function faceMat(v: number): MeshBasicMaterial {
   return drawn(64, 64, (g) => {
-    g.fillStyle = '#efe6cf';
+    g.fillStyle = RAMP.bone[3]!;
     g.fillRect(0, 0, 64, 64);
-    g.fillStyle = v === 1 ? '#a3242d' : '#1b1a1f';
+    g.fillStyle = v === 1 ? PAL.blood : PAL.ink;
     for (const [x, y] of PIPS[v] ?? []) {
       g.beginPath();
       g.arc(14 + x * 18, 14 + y * 18, v === 1 ? 9 : 6, 0, Math.PI * 2);
@@ -143,15 +145,20 @@ export function build(ctx: ViewCtx): StationView {
   const table = new DiceTable(pub, ctx.outcome ?? (() => null));
   const g = ctx.group;
   const faces = [1, 2, 3, 4, 5, 6].map(faceMat);
-  const side = flat(0xcfc4a8);
-  const edge = flat(0xb8ad92);
+  const side = flat(RAMP.bone[2]!);
+  const edge = flat(RAMP.bone[1]!);
 
-  const top = new Mesh(new CylinderGeometry(0.55, 0.55, 0.04, 40), flat(0x5b3d26));
-  top.position.set(0, TOP - 0.02, -0.1);
-  const felt = new Mesh(new PlaneGeometry(0.5, 0.62), flat(0x2f4a3a));
+  // The tavern's own table top (its plate, look.ts), its goblets off to the right, and a baize tray for the dice.
+  const unhide = hideWorldProp(g, ['tavern_table']);
+  const top = platePlane('dice', 'top', 1.134, 0.706);
+  top.position.set(0.3, TOP, -0.08);
+  const felt = new Mesh(new PlaneGeometry(0.5, 0.62), surface('felt', 5));
   felt.rotation.x = -Math.PI / 2;
   felt.position.set(0, TOP + 0.001, -0.08);
   g.add(top, felt);
+  // The 3D cup and a coin stack beside the tray, once loaded (models.ts); the dice keep their faces to be read.
+  void place(g, 'dice_cup', [-0.36, TOP, -0.22], 0.12);
+  void place(g, 'coin_stack', [-0.36, TOP, 0.06], 0.035);
 
   const die = (x: number, z: number) => {
     const m = new Mesh(new BoxGeometry(SIZE, SIZE, SIZE), [edge, edge, faces[0]!, side, side, side]);
@@ -165,10 +172,10 @@ export function build(ctx: ViewCtx): StationView {
   const show = (d: Mesh, v: number) => ((d.material as MeshBasicMaterial[])[2] = faces[v - 1]!);
 
   // The mark under the die in hand, and a teal square under each die kept.
-  const mark = new Mesh(new RingGeometry(0.036, 0.042, 32), flat(0xf0c75e));
+  const mark = new Mesh(new RingGeometry(0.036, 0.042, 32), flat(PAL.mustard));
   mark.rotation.x = -Math.PI / 2;
   const kept = mine.map((d) => {
-    const k = new Mesh(new PlaneGeometry(SIZE * 1.4, SIZE * 1.4), flat(0x4fb3a6));
+    const k = new Mesh(new PlaneGeometry(SIZE * 1.4, SIZE * 1.4), flat(PAL.teal));
     k.rotation.x = -Math.PI / 2;
     k.position.set(d.position.x, TOP + 0.002, d.position.z);
     g.add(k);
@@ -176,7 +183,10 @@ export function build(ctx: ViewCtx): StationView {
   });
   // The stakes: a stack of coins for each, the one laid lit.
   const stacks = pub.stakes.map((n, i) => {
-    const s = new Mesh(new CylinderGeometry(0.018, 0.018, 0.004 * Math.min(8, n + 1), 16), flat(0xb08a3e));
+    const s = new Mesh(
+      new CylinderGeometry(0.018, 0.018, 0.004 * Math.min(8, n + 1), 16),
+      flat(RAMP.brass[1]!),
+    );
     s.position.set(0.17, TOP + 0.002 * Math.min(8, n + 1), 0.2 - i * 0.05);
     g.add(s);
     return s;
@@ -239,7 +249,7 @@ export function build(ctx: ViewCtx): StationView {
       mark.visible = table.phase === 'play';
       mark.position.set(at.position.x, TOP + 0.003, at.position.z);
       stacks.forEach((s, i) => {
-        (s.material as MeshBasicMaterial).color.set(i === table.stake ? 0xf0c75e : 0x7a6640);
+        (s.material as MeshBasicMaterial).color.set(i === table.stake ? PAL.mustard : RAMP.brass[0]!);
       });
     },
     record: () => ({ moves: [...table.moves] }),
@@ -278,6 +288,7 @@ export function build(ctx: ViewCtx): StationView {
       };
     },
     destroy() {
+      unhide();
       freeGroup(g);
       for (const f of faces) {
         f.map?.dispose();

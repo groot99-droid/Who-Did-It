@@ -7,16 +7,19 @@ import type { Collider } from '../physics/collider';
 import { Actions, type Action } from './actions';
 import { IDLE, again, begin, end, leave, type Flow } from './flow';
 import { TASKS, boardGame, boardOfTask, choreGame, itemName, takeOf } from './games';
+import { craftById } from '../practice/craft';
 import {
-  TAKE_STAND,
+  choices,
   findProp,
   loadScene,
-  pick,
   placeStations,
   stationOfKind,
   standIn,
   thingOfProp,
+  thingStand,
+  TAKE_STAND,
   type Placed,
+  type Thing,
 } from './place';
 import { VIEWS, type StationView, type ViewModule } from './registry';
 import './stations.css';
@@ -90,6 +93,9 @@ export class Stations {
   private timedOut = false;
   private from = { pos: new Vector3(), quat: new Quaternion(), fov: 70 };
   private wantEnter = false;
+  /** The chooser open at a place that offers more than one thing (a station, a chore, its recipes). */
+  private choosing: { at: Placed; list: Thing[]; sel: number } | null = null;
+  private readonly choose = el('div', 'st-choose');
   private readonly prompt = el('button', 'st-prompt');
   private readonly strip = el('div', 'st-strip');
   private readonly goal = el('div', 'st-goal');
@@ -113,7 +119,7 @@ export class Stations {
   ) {
     this.prompt.type = 'button';
     this.prompt.hidden = this.strip.hidden = this.pad.hidden = this.card.hidden = true;
-    this.carry.hidden = this.note.hidden = true;
+    this.carry.hidden = this.note.hidden = this.choose.hidden = true;
     this.prompt.addEventListener('click', () => (this.wantEnter = true));
     this.strip.append(this.goal, this.line, this.keys);
     for (const [a, label] of PAD) {
@@ -125,7 +131,7 @@ export class Stations {
         b.addEventListener(ev, () => this.actions.set(a, 'touch', false));
       this.pad.append(b);
     }
-    root.append(this.prompt, this.strip, this.pad, this.card, this.carry, this.note);
+    root.append(this.prompt, this.strip, this.pad, this.card, this.carry, this.note, this.choose);
   }
 
   /** The open game's group. The page draws it over the room in a pass of its own, so the walls, ceiling and
@@ -135,7 +141,7 @@ export class Stations {
   }
 
   get busy(): boolean {
-    return this.flow.phase !== 'idle';
+    return this.flow.phase !== 'idle' || this.choosing !== null;
   }
 
   private async load(views: Iterable<string>): Promise<void> {
@@ -147,8 +153,9 @@ export class Stations {
 
   /**
    * The dev hooks: `?station=<kind>`, `?board=<row id>` (a station or chore board, a jail game, `lockpick`, played at
-   * once), `?chore=<task id>` (its source and its target side by side) and `?prop=<prop id>` (what that prop of any
-   * scene offers, to the right of the spawn, to walk up to). Null when none is asked.
+   * once), `?craft=<recipe id>` (a station recipe's board, played at once), `?chore=<task id>` (its source and its
+   * target side by side) and `?prop=<prop id>` (what that prop of any scene offers, to the right of the spawn, to walk
+   * up to). Null when none is asked.
    */
   private async hooked(spawn: { position: Vector3; yaw: number }): Promise<Placed[] | null> {
     const at = (stand: number, side = 0) => {
@@ -162,9 +169,9 @@ export class Stations {
       const stand = t?.game && this.stand(t.game.view);
       return t && stand != null ? [{ ...t, ...at(stand) }] : null;
     }
-    const board = this.params.get('board');
+    const board = this.params.get('board') ?? this.params.get('craft');
     if (board) {
-      const game = boardGame(board);
+      const game = this.params.has('craft') ? craftById(board) : boardGame(board);
       const stand = game && this.stand(game.view);
       return game && stand != null ? [{ game, take: null, label: game.label, ...at(stand) }] : null;
     }
@@ -172,8 +179,7 @@ export class Stations {
     if (propId) {
       const found = await findProp(propId);
       const t = found && thingOfProp(found.prop);
-      const view = t?.game?.view;
-      const stand = t && (view ? this.stand(view) : TAKE_STAND);
+      const stand = t && thingStand(t, this.stand);
       return t && stand != null ? [{ ...t, ...at(stand, 1.6), propId }] : null;
     }
     const chore = this.params.get('chore');
@@ -202,13 +208,14 @@ export class Stations {
     this.root = world.root;
     await this.load(Object.keys(VIEWS));
     const hooked = spawn && (await this.hooked(spawn));
-    const asked = ['station', 'board', 'chore', 'prop'].find((k) => this.params.has(k));
+    const asked = ['station', 'board', 'craft', 'chore', 'prop'].find((k) => this.params.has(k));
     if (asked) {
       if (!hooked)
         return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
-      // A game (?station, ?board) is played where the open file keeps it (its prop, in its room), else beside the spawn.
+      // A game (?station, ?board, ?craft) is played where the open file keeps it (its prop, in its room), else beside
+      // the spawn.
       const home =
-        asked !== 'station' && asked !== 'board'
+        asked !== 'station' && asked !== 'board' && asked !== 'craft'
           ? undefined
           : placeStations({
               root: world.root,
@@ -227,7 +234,7 @@ export class Stations {
           ]
         : hooked;
       const first = this.placed[0]!;
-      if ((asked === 'station' || asked === 'board') && first.game) {
+      if ((asked === 'station' || asked === 'board' || asked === 'craft') && first.game) {
         const level = Number(this.params.get('level')) || first.game.difficulty;
         this.enter(first, level, Number(this.params.get('seed')) || 7);
       }
@@ -246,12 +253,13 @@ export class Stations {
 
   /** Leaves any game and forgets the open file's stations. */
   close(): void {
+    this.shut();
     this.leave();
     this.placed = [];
   }
 
   private standAt(p: Placed): Vector3 {
-    const s = p.game ? (this.stand(p.game.view) ?? 0) : TAKE_STAND;
+    const s = thingStand(p, this.stand) ?? 0;
     return p.at.clone().add(new Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)).multiplyScalar(s));
   }
 
@@ -283,7 +291,7 @@ export class Stations {
     this.view = mod.build({
       group: this.group,
       pub: this.board.public,
-      dress: p.game!.id,
+      dress: p.game!.dress ?? p.game!.id,
       level: this.flow.level,
       still: this.still,
       ...(isServedKind(p.game!.view) && {
@@ -351,9 +359,50 @@ export class Stations {
     this.noteS = 3;
   }
 
-  /** E at a place: take a chore's tool, or open its game (a chore's only with its tool in the pocket). */
+  /** What a place offers now: only games whose view is loaded. */
+  private offers = (p: Placed): Thing[] => choices(p, this.pocket, (g) => this.mods.has(g.view));
+
+  /** E at a place: one offer is used at once; more open the chooser. */
   private use(here: Placed): void {
-    const p: Placed = { ...here, ...pick(here, this.pocket) };
+    const list = this.offers(here);
+    if (list.length > 1) return this.openChooser(here, list);
+    if (list[0]) this.useThing(here, list[0]);
+  }
+
+  private openChooser(at: Placed, list: Thing[]): void {
+    this.choosing = { at, list, sel: 0 };
+    this.prompt.hidden = true;
+    document.exitPointerLock?.();
+    this.drawChooser();
+  }
+
+  private drawChooser(): void {
+    const c = this.choosing!;
+    const items = c.list.map((t, i) => {
+      const b = el('button', i === c.sel ? 'st-pick st-sel' : 'st-pick', t.label);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        if (this.choosing !== c) return;
+        this.shut();
+        this.useThing(c.at, t);
+      });
+      return b;
+    });
+    this.choose.replaceChildren(...items, el('p', 'st-keys', '▲▼ choose · A: this one · B or Esc: leave'));
+    this.choose.dataset.sel = String(c.sel);
+    this.choose.hidden = false;
+  }
+
+  /** Closes the chooser without choosing. */
+  private shut(): void {
+    this.choosing = null;
+    this.choose.hidden = true;
+    this.pad.hidden = true;
+  }
+
+  /** Takes a chore's tool, or opens a game (a chore's only with its tool in the pocket). */
+  private useThing(here: Placed, t: Thing): void {
+    const p: Placed = { ...here, ...t };
     if (p.take) {
       if (this.pocket === p.take.item) return this.say(`You already carry ${itemName(p.take.item)}.`);
       if (this.pocket) this.say(`You put down ${itemName(this.pocket)} and take ${itemName(p.take.item)}.`);
@@ -380,13 +429,15 @@ export class Stations {
         const d = Math.hypot(s.x - foot!.x, s.z - foot!.z);
         if (d <= best && Math.abs(s.y - foot!.y) < 1.5) [near, best] = [p, d];
       }
-      this.prompt.hidden = near === null;
-      const label = near && pick(near, this.pocket).label;
-      if (near) this.prompt.textContent = this.touch() ? label! : `E · ${label}`;
-      if (near && (use || this.wantEnter)) this.use(near);
+      const offers = near ? this.offers(near) : [];
+      this.prompt.hidden = offers.length === 0;
+      const more = offers.length > 1 ? ` · and ${offers.length - 1} more` : '';
+      if (offers[0]) this.prompt.textContent = `${this.touch() ? '' : 'E · '}${offers[0].label}${more}`;
+      if (near && offers.length > 0 && (use || this.wantEnter)) this.use(near);
       this.wantEnter = false;
       return;
     }
+    if (this.choosing) return this.chooserFrame(events);
     this.prompt.hidden = true;
     for (const [a, down] of events) {
       // A key held from before the game (the E that opened it) is let go without effect.
@@ -447,11 +498,31 @@ export class Stations {
     this.camera.updateProjectionMatrix();
   }
 
+  /** The chooser's keys: up and down move, A uses the one chosen, B leaves. The E that opened it is let go. */
+  private chooserFrame(events: readonly (readonly [Action, boolean])[]): void {
+    const c = this.choosing!;
+    this.pad.hidden = !this.touch();
+    for (const [a, down] of events) {
+      if (!down) continue;
+      if (a === 'b') return this.shut();
+      if (a === 'up' || a === 'down') {
+        c.sel = (c.sel + (a === 'up' ? -1 : 1) + c.list.length) % c.list.length;
+        this.drawChooser();
+      } else if (a === 'a') {
+        this.shut();
+        return this.useThing(c.at, c.list[c.sel]!);
+      }
+    }
+  }
+
   /** For `?debug`: `window.__walk.station`. */
   get debug(): object {
     const f = this.flow;
     return {
       phase: f.phase,
+      choosing: this.choosing
+        ? { sel: this.choosing.sel, list: this.choosing.list.map((t) => t.label) }
+        : null,
       id: f.game?.id ?? null,
       kind: this.at?.game?.view ?? null,
       pocket: this.pocket,
