@@ -17,10 +17,12 @@ import {
   standIn,
   thingOfProp,
   thingStand,
+  walkProp,
   TAKE_STAND,
   type Placed,
   type Thing,
 } from './place';
+import { place as setModel } from './models';
 import { gatherGame, gatherSpec } from '../practice/games';
 import { VIEWS, type StationView, type ViewModule } from './registry';
 import './stations.css';
@@ -220,10 +222,10 @@ export class Stations {
     if (asked) {
       if (!hooked)
         return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
-      // A game (?station, ?board, ?craft, ?gather) is played where the open file keeps it (its prop, in its room),
-      // else beside the spawn.
+      // A game is played where the open file keeps it (its prop, in its room), else beside the spawn. `?chore=` and
+      // `?prop=` stay beside the spawn.
       const home =
-        asked !== 'station' && asked !== 'board' && asked !== 'craft' && asked !== 'gather'
+        asked === 'chore' || asked === 'prop'
           ? undefined
           : placeStations({
               root: world.root,
@@ -260,6 +262,18 @@ export class Stations {
       spawn,
       stand: this.stand,
     });
+    this.dress(world.root);
+  }
+
+  /** The stations the built map has no model of yet (`WALK_PROPS`): their models stand where they are played. */
+  private dress(root: Object3D): void {
+    for (const q of this.placed) {
+      const w = walkProp(q.propId);
+      if (w)
+        void setModel(root, w.model, [q.at.x, q.at.y, q.at.z], w.size, q.yaw).then((m) => {
+          if (m) m.userData.wdi_id = q.propId;
+        });
+    }
   }
 
   /** Leaves any game and forgets the open file's stations. */
