@@ -2082,3 +2082,26 @@ A wage is cut as any wage is while a fare is owed (3.23).
 cabinets): the opened chest gives its picker one draw from its stem's or its scene's loot table (3.14) at tier
 `stations.lootTier` (2), into the pockets, and leaves the Scratches clue; taking it is theft. Three more locked doors
 are placed: `cl.wine_door`, `wb.closet_door`, `mh.pantry_door`. A safe is never picked: it is cracked.
+
+### 3.36 Practice in the 3D walk
+
+Round 11 (A623, A624). The 3D walk (`apps/walk`) is single-player and has no server, so everything played there is
+**practice**: nothing is paid, staked, counted against a day's limit, written to the task bar or sent, and every result
+card says what the 2.5D game would give.
+
+**The same boards.** A station (3.35), a chore's board (3.5, `minigames.json` `minigames`), the jail's games (3.27) and
+the lock pick (3.29) are dealt and judged in the walk by the same rules and numbers as in 2.5D (`generateMinigame` and
+`checkMinigame`, `balance.json` `minigames`), played first person at the place their prop stands. A lost board that the
+2.5D game deals again is dealt again; anything else is new.
+
+**Chores walk the fetch.** A fetch task's tool is taken at its source prop into a practice pocket that holds one item,
+kept from area to area and lost on a reload; its target refuses without it, in the task's own words, and takes it when
+the board is won. A night-only chore is played at any hour. Shutter the windows (a co-op task) is not in the walk, which
+has one player.
+
+**Locks and containers.** A locked door and a locked chest, footlocker or cabinet offer the pick, a safe is cracked, and
+an open container is searched with the hold of 3.14 and a ring; the card lists nothing taken. No Lockpicks is asked
+and none is spent: the pick's card says what 2.5D would do with one (the lock left open with its Scratches clue and
+the chance of the trespass fine, the chest's draw, or a snapped pick spent). A locked door in the scene files is a
+prop with no way through it, so the pick is its only action. A one-round board with a time (arm wrestling, the haggle,
+the yard) is lost when its time runs out, counted in time played; the jail's games are played without being jailed.
