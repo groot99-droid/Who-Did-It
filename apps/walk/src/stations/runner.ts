@@ -7,7 +7,7 @@ import type { Collider } from '../physics/collider';
 import { Actions, type Action } from './actions';
 import { IDLE, again, begin, end, leave, type Flow } from './flow';
 import { TASKS, boardGame, boardOfTask, choreGame, itemName, takeOf } from './games';
-import { TAKE_STAND, loadScene, placeStations, stationOfKind, standIn, type Placed } from './place';
+import { TAKE_STAND, loadScene, pick, placeStations, stationOfKind, standIn, type Placed } from './place';
 import { VIEWS, type StationView, type ViewModule } from './registry';
 import './stations.css';
 
@@ -262,9 +262,7 @@ export class Stations {
 
   /** E at a place: take a chore's tool, or open its game (a chore's only with its tool in the pocket). */
   private use(here: Placed): void {
-    const alt = here.alt;
-    const p: Placed =
-      alt && this.pocket && alt.game?.needs?.item === this.pocket ? { ...here, ...alt } : here;
+    const p: Placed = { ...here, ...pick(here, this.pocket) };
     if (p.take) {
       if (this.pocket === p.take.item) return this.say(`You already carry ${itemName(p.take.item)}.`);
       if (this.pocket) this.say(`You put down ${itemName(this.pocket)} and take ${itemName(p.take.item)}.`);
@@ -292,7 +290,7 @@ export class Stations {
         if (d <= best && Math.abs(s.y - foot!.y) < 1.5) [near, best] = [p, d];
       }
       this.prompt.hidden = near === null;
-      const label = near?.alt?.game?.needs?.item === this.pocket && near?.alt ? near.alt.label : near?.label;
+      const label = near && pick(near, this.pocket).label;
       if (near) this.prompt.textContent = this.touch() ? label! : `E · ${label}`;
       if (near && (use || this.wantEnter)) this.use(near);
       this.wantEnter = false;

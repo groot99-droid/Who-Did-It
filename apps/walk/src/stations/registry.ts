@@ -62,4 +62,8 @@ export const VIEWS: Record<string, () => Promise<ViewModule>> = {
   peel: () => import('./v_peel'),
   measure: () => import('./v_measure'),
   pour: () => import('./v_pour'),
+  slide: () => import('./v_slide'),
+  tap: () => import('./v_tap'),
+  crates: () => import('./v_crates'),
+  stoke: () => import('./v_stoke'),
 };

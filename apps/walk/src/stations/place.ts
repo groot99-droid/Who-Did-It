@@ -75,16 +75,36 @@ function stationOfProp(prop: { id: string; kind: string }): Thing | null {
   return null;
 }
 
-/** A chore at a prop: the board at one of its targets, or the tool at its source (`tasks.json`). */
+/**
+ * A chore at a prop: the board at one of its targets, or the tool at its source (`tasks.json`). A prop can be both, or
+ * the source of two tools (the pump, the woodpile): the first take leads and the other rides along as its `alt`.
+ */
 export function choreOfProp(propId: string): Thing | null {
+  const found: Thing[] = [];
   for (const t of Object.values(TASKS)) {
     const board = boardOfTask(t.id);
-    if (board && t.targets?.some((x) => x.prop === propId))
-      return { game: choreGame(t, board), take: null, label: t.name };
     const take = t.source?.prop === propId ? takeOf(t) : null;
-    if (take) return { game: null, take, label: take.label };
+    if (board && t.targets?.some((x) => x.prop === propId))
+      found.push({ game: choreGame(t, board), take: null, label: t.name });
+    else if (take && !found.some((f) => f.take?.item === take.item))
+      found.push({ game: null, take, label: take.label });
   }
-  return null;
+  found.sort((a, b) => Number(!a.take) - Number(!b.take));
+  const [lead, alt] = found;
+  return lead ? { ...lead, ...(alt ? { alt } : {}) } : null;
+}
+
+/**
+ * What E does at a thing with the pocket as it is: a game whose tool is carried, else a tool not yet carried (so a
+ * second E at a source of two tools swaps them), else the thing itself.
+ */
+export function pick(t: Thing, pocket: string | null): Thing {
+  const all = t.alt ? [t, t.alt] : [t];
+  return (
+    all.find((x) => pocket && x.game?.needs?.item === pocket) ??
+    all.find((x) => x.take && x.take.item !== pocket) ??
+    t
+  );
 }
 
 /** What a prop holds: a station first, then a chore. */
