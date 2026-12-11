@@ -4706,3 +4706,11 @@ the owner's word.
 | **Walk stations** (base, then three kind branches stacked on it) | `claude/walk-stations-base`; `claude/walk-stations-tavern`, `-bakery`, `-village` | `apps/walk/src/stations/**`, `apps/walk/test/stations*`, `apps/walk/e2e/stations.spec.ts`; one-line hooks in `apps/walk/src/main.ts`, `input.ts` and `hud.ts`; the two workspace dependencies in `apps/walk/package.json`; the `Station_` section of `docs/walk-areas.md`; the walk's paragraph of `GDD.md` 3.35 |
 
 A kind branch adds `v_<kind>.ts`, its test and one registry line, and nothing shared. The rules, the boards and the numbers stay the Station games row's (`@wdi/shared`, `@wdi/content`), read and never edited.
+
+## Everyday actions in the 3D walk (started 2026-12-05, DECISIONS A624)
+
+| Session | Branch | Owned paths |
+|---|---|---|
+| **Walk practice** (base on `claude/walk-stations-base`, then branches stacked on it) | `claude/walk-practice-base`; `claude/walk-practice-chores`, `-stations`, `-gathering`, `-crafting` | the Walk stations row's paths; `apps/walk/src/practice/**`, `apps/walk/test/practice/**`, `apps/walk/e2e/practice-*.spec.ts`; a `walkPractice` block of `balance.json` (the gathering games' numbers, nothing else there); `GDD.md` 3.36 |
+
+The boards' rules and numbers (`@wdi/shared` `rules/minigames.ts`, `balance.json` `minigames`) and every rows file are read and never edited.
