@@ -602,6 +602,8 @@ reproduces the live sections: collision byte for byte, the same triangles, spawn
 lightmap byte for byte; only the tree impostor cards, the gate atlas and four ground textures re-render, under 1/255
 mean (largest 0.95/255). The live sections were already the round-4 cut of round 3b's bake, so nothing was published.
 
+**The barn's door, 2026-12-10** (51d4afbc; rented 4090, OPTIX, 384 samples): Hale_Barn at 8.9 m with front_grow 0.7 puts its facade on the game's door line, so `Spawn_overworld_barn` is 0.80 m from its tile (was 4.40 m) and arrives facing the yard. Only village_square changes (its collision and the barn's light); the other five sections walk as live. Re-swept against live at all 34 square spawns (median frame difference 0.06/255 away from the barn) and published to `walk-areas` with the index. Note: a built village base must be saved in `tools/blender/build/`, never copied there: its 21 ground textures are `//`-relative, and a copied base bakes without them (the first bake of this fix did; the job now stops when any image is missing).
+
 **The index of the whole map**: 45 areas, 26 seams, 66 doors (cave mouths and room and wild doors) all resolved,
 nothing pending. `walk_index.py` with `--decoded-collision`: 1,258 pass, 0 fail, 117 notes; `check_areas.mjs`: 1,325
 pass, 0 fail, 96 notes. 281 MB of area files in all.
