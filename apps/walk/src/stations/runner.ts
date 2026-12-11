@@ -2,7 +2,7 @@
 // rides in, the camera's glide to the view's pose, the HUD strip, the touch pad, the judging and the result card. The
 // board is dealt and judged by `@wdi/shared` only; nothing is paid or sent.
 import { Group, Quaternion, Vector3, type Object3D, type PerspectiveCamera, type Scene } from 'three';
-import { mulberry32 } from '@wdi/shared/rules';
+import { isServedKind, mulberry32, stationOutcome, type StationKind } from '@wdi/shared/rules';
 import type { Collider } from '../physics/collider';
 import { Actions, type Action } from './actions';
 import { IDLE, again, begin, end, leave, type Flow } from './flow';
@@ -294,6 +294,9 @@ export class Stations {
       dress: p.game!.dress ?? p.game!.id,
       level: this.flow.level,
       still: this.still,
+      ...(isServedKind(p.game!.view) && {
+        outcome: (m) => stationOutcome(p.game!.view as StationKind, this.board!.solution, m),
+      }),
     });
     this.hold = this.clock = 0;
     this.timedOut = false;
