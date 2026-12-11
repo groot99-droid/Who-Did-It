@@ -23,6 +23,14 @@ interface Dress {
 const DRESS: Record<string, Dress> = {
   pumpSlide: { goal: 'Fix the pump', piece: 'washer', frame: 0x4a4f55, colour: 0xb08d57, ring: true },
   proofSlide: { goal: 'Proof the loaves', piece: 'banneton', frame: 0x8a6a48, colour: 0xc9a46a, ring: false },
+  // Crafting (`practice/craft.ts`): the proofing cabinet's shelves.
+  craftProofingCabinet: {
+    goal: 'Proof the dough',
+    piece: 'tray',
+    frame: 0x6f6a62,
+    colour: 0xe2cfa4,
+    ring: false,
+  },
 };
 const PLAIN: Dress = {
   goal: 'Fill the slots',

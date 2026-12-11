@@ -5,6 +5,7 @@
 import interactionsJson from '@wdi/content/data/interactions.json';
 import { Line3, Vector3, type Object3D } from 'three';
 import type { Collider } from '../physics/collider';
+import { craftsOfProp } from '../practice/craft';
 import {
   STATION_ROWS,
   TASKS,
@@ -39,6 +40,8 @@ export interface Thing {
   label: string;
   /** A chore at the same prop (the letter at the dartboard): it is played when its tool is in the pocket. */
   alt?: Thing;
+  /** The recipes made here (`practice/craft.ts`), offered after the station and the chore. */
+  crafts?: Game[];
 }
 export interface Placed extends Thing {
   propId: string;
@@ -157,13 +160,35 @@ export function pick(t: Thing, pocket: string | null): Thing {
   );
 }
 
-/** What a prop holds: a station first, then a chore. */
+/** A recipe's game as a thing to play. */
+const craftThing = (g: Game): Thing => ({ game: g, take: null, label: g.label });
+
+/** What a prop holds: a station first, then a chore, then its recipes. */
 export function thingOfProp(prop: { id: string; kind: string }): Thing | null {
   const station = stationOfProp(prop);
   const chore = choreOfProp(prop.id);
   // A chore's source in a barrel is the chore's: the search gives way to it.
-  if (chore && station?.game?.id === 'searchContainer') return chore;
-  return station && chore ? { ...station, alt: chore } : (station ?? chore);
+  const lead =
+    chore && station?.game?.id === 'searchContainer'
+      ? chore
+      : station && chore
+        ? { ...station, alt: chore }
+        : (station ?? chore);
+  const crafts = craftsOfProp(prop);
+  if (crafts.length === 0) return lead;
+  return { ...(lead ?? craftThing(crafts[0]!)), crafts };
+}
+
+/**
+ * What E offers at a thing, in order: what `pick` chooses (the station's game, the pick or the search, or the chore),
+ * then each recipe made there; only what `can` play (a view loaded). More than one opens the chooser.
+ */
+export function choices(t: Thing, pocket: string | null, can: (g: Game) => boolean = () => true): Thing[] {
+  const first = pick(t, pocket);
+  const out: Thing[] = first.take || (first.game && can(first.game)) ? [first] : [];
+  for (const g of t.crafts ?? [])
+    if (can(g) && !out.some((o) => o.game?.id === g.id)) out.push(craftThing(g));
+  return out;
 }
 
 /** The first station row of a kind, and its label (the dev hook's). */
@@ -274,9 +299,15 @@ export interface PlaceInput {
   stand: (view: string) => number | null;
 }
 
-/** How far from a thing the player stands, or null when it cannot be played here. */
-const standOf = (p: PlaceInput, t: Thing): number | null =>
-  t.game ? p.stand(t.game.view) : t.take ? TAKE_STAND : null;
+/**
+ * How far from a thing the player stands, by `stand` (a view's stand, null when not loaded): its lead's, else its first
+ * recipe's that can be played; null when nothing there can be played.
+ */
+export const thingStand = (t: Thing, stand: (view: string) => number | null): number | null =>
+  (t.game ? stand(t.game.view) : t.take ? TAKE_STAND : null) ??
+  t.crafts?.map((g) => stand(g.view)).find((s) => s != null) ??
+  null;
+const standOf = (p: PlaceInput, t: Thing): number | null => thingStand(t, p.stand);
 
 /** A prop whose open side has no room to stand (a mixer against a bench, an oven in a corner): the game at the first
  * of sixteen headings round it, nearest that side first, with free floor for the player at about the prop's level

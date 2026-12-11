@@ -66,6 +66,11 @@ const DRESS: Record<string, Dress> = {
   ovenStoke: { goal: 'Stoke the oven', fuel: 'oak', body: 0x8a4b36, what: 'The oven' },
   temper: { goal: 'Temper your tools', fuel: 'charcoal', body: 0x3a3330, what: 'The forge', props: anvil },
   fireKiln: { goal: 'Fire the kiln', fuel: 'billets', body: 0x7a5440, what: 'The kiln', props: drum },
+  // Crafting (`practice/craft.ts`): the heat each station's recipes are made in.
+  craftOven: { goal: 'Bake it in the oven', fuel: 'wood', body: 0x5f5a55, what: 'The oven' },
+  craftBrickOven: { goal: 'Bake it in the brick oven', fuel: 'oak', body: 0x8a4b36, what: 'The brick oven' },
+  craftKiln: { goal: 'Fire the kiln', fuel: 'charcoal', body: 0x6e6258, what: 'The kiln' },
+  craftForge: { goal: 'Heat the forge', fuel: 'charcoal', body: 0x3c3633, what: 'The forge' },
 };
 const PLAIN: Dress = { goal: 'Keep the fire', fuel: 'wood', body: 0x6a6a6a, what: 'The fire' };
 

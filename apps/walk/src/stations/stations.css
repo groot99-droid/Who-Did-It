@@ -94,3 +94,39 @@
   color: var(--ink);
   text-align: center;
 }
+/* The chooser at a place that offers more than one thing (a station, a chore, its recipes). */
+.st-choose {
+  position: absolute;
+  left: 50%;
+  bottom: 112px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(88vw, 360px);
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  pointer-events: auto;
+}
+.st-pick {
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.st-pick.st-sel {
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.st-choose .st-keys {
+  margin: 4px 0 0;
+  text-align: center;
+}

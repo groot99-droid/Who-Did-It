@@ -6,6 +6,8 @@
 import { CylinderGeometry, Mesh, PlaneGeometry, type MeshBasicMaterial } from 'three';
 import type { CardsPublic, CardsReveal, ServedStep } from '@wdi/shared/rules';
 import type { StationView, ViewCtx } from './registry';
+import { PAL, RAMP, hideWorldProp, platePlane, surface } from './look';
+import { place } from './models';
 import { drawn, flat, freeGroup } from './tavern_kit';
 
 export const stand = 0.62;
@@ -102,9 +104,9 @@ function suit(g: CanvasRenderingContext2D, s: number, x: number, y: number, r: n
 function faceOf(card: number): MeshBasicMaterial {
   const rank = RANKS[card % 13]!;
   const s = Math.floor(card / 13) % 4;
-  const ink = s === 1 || s === 2 ? '#a3242d' : '#1b1a1f';
+  const ink = s === 1 || s === 2 ? PAL.blood : PAL.ink;
   return drawn(128, 180, (g) => {
-    g.fillStyle = '#f4ecd8';
+    g.fillStyle = RAMP.bone[3]!;
     g.beginPath();
     g.roundRect(2, 2, 124, 176, 12);
     g.fill();
@@ -118,11 +120,11 @@ function faceOf(card: number): MeshBasicMaterial {
 }
 const backOf = (): MeshBasicMaterial =>
   drawn(128, 180, (g) => {
-    g.fillStyle = '#f4ecd8';
+    g.fillStyle = RAMP.bone[3]!;
     g.fillRect(0, 0, 128, 180);
-    g.fillStyle = '#6b2430';
+    g.fillStyle = RAMP.blood[1]!;
     g.fillRect(10, 10, 108, 160);
-    g.strokeStyle = '#d9a63a';
+    g.strokeStyle = RAMP.brass[2]!;
     g.lineWidth = 3;
     for (let i = -180; i < 180; i += 18) {
       g.beginPath();
@@ -140,15 +142,19 @@ export function build(ctx: ViewCtx): StationView {
   const face = (c: number) => faces.get(c) ?? faces.set(c, faceOf(c)).get(c)!;
   const back = backOf();
 
-  const wood = new Mesh(new CylinderGeometry(0.58, 0.58, 0.04, 40), flat(0x5b3d26));
-  wood.position.set(0, TOP - 0.02, -0.1);
-  const baize = new Mesh(new CylinderGeometry(0.5, 0.5, 0.005, 40), flat(0x1f5a3e));
+  // The back room's own card table (its plate, look.ts), its goblets off to the right, a baize oval laid on it.
+  const unhide = hideWorldProp(g, ['card_table']);
+  const wood = platePlane('cards', 'top', 1.134, 0.706);
+  wood.position.set(0.3, TOP, -0.1);
+  const baize = new Mesh(new CylinderGeometry(0.5, 0.5, 0.005, 40), surface('felt', 9));
+  baize.scale.z = 0.68;
   baize.position.set(0, TOP + 0.0025, -0.1);
   g.add(wood, baize);
   const deck = new Mesh(new PlaneGeometry(CW, CH), back);
   deck.rotation.x = -Math.PI / 2;
   deck.position.set(0.22, TOP + 0.008, -0.3);
   g.add(deck);
+  void place(g, 'coin_stack', [-0.42, TOP, -0.3], 0.035); // 3D dressing, once loaded (models.ts)
 
   const laid: Mesh[] = [];
   /** Lays the cards of one hand in a row at `z`, faces from `cards` (null: face down). */
@@ -167,7 +173,10 @@ export function build(ctx: ViewCtx): StationView {
       m.rotation.z = (i - (cards.length - 1) / 2) * -0.04;
     });
   const stacks = pub.stakes.map((n, i) => {
-    const s = new Mesh(new CylinderGeometry(0.018, 0.018, 0.004 * Math.min(8, n + 1), 16), flat(0xb08a3e));
+    const s = new Mesh(
+      new CylinderGeometry(0.018, 0.018, 0.004 * Math.min(8, n + 1), 16),
+      flat(RAMP.brass[1]!),
+    );
     s.position.set(-0.24, TOP + 0.002 * Math.min(8, n + 1), 0.12 - i * 0.06);
     g.add(s);
     return s;
@@ -201,7 +210,7 @@ export function build(ctx: ViewCtx): StationView {
         row(house, -0.26, 10);
       }
       stacks.forEach((s, i) =>
-        (s.material as MeshBasicMaterial).color.set(i === table.stake ? 0xf0c75e : 0x7a6640),
+        (s.material as MeshBasicMaterial).color.set(i === table.stake ? PAL.mustard : RAMP.brass[0]!),
       );
     },
     record: () => ({ moves: [...table.moves] }),
@@ -240,6 +249,7 @@ export function build(ctx: ViewCtx): StationView {
       };
     },
     destroy() {
+      unhide();
       freeGroup(g);
       for (const f of faces.values()) {
         f.map?.dispose();
