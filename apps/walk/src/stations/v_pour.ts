@@ -3,10 +3,11 @@
 // above the band, the vessel empties; let go below it and the level stays. The record is the hold of each pour that
 // landed (`holdsS`), as the 2.5D widget's. The row that opened it dresses it: a lantern's oil, a bowl's water, wax into
 // the votive at the rack, water into the jail's scrub pail.
-import { CylinderGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Group, type Material } from 'three';
+import { CylinderGeometry, DoubleSide, Mesh, MeshBasicMaterial, type Group } from 'three';
 import type { PourPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
-import { ink, nearest } from './look';
+import { RAMP, disposeGroup, hideWorldProp, ink, nearest, platePlane, surface } from './look';
+import { place as setModel, wear } from './models';
 import { box } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -139,27 +140,53 @@ export function build(ctx: ViewCtx): StationView {
   const d = dressOf(ctx.dress ?? '');
   const hand = new PourHand(pub);
   const g: Group = ctx.group;
-  const glass = new Mesh(
-    new CylinderGeometry(R, R * 0.9, H, 24, 1, true),
-    Object.assign(ink(nearest(d.vessel), 0.35), { side: DoubleSide }),
-  );
+  // Painted with tone mapping off in the game palette (look.ts, A625); the vessel's glass, the post's wood.
+  const glassMat = ink(nearest(d.vessel), 0.35);
+  glassMat.side = DoubleSide;
+  const glass = new Mesh(new CylinderGeometry(R, R * 0.9, H, 24, 1, true), glassMat);
   glass.position.set(0, d.y + H / 2, 0);
   const base = new Mesh(new CylinderGeometry(R * 1.1, R * 1.1, 0.03, 24), ink(nearest(d.vessel)));
   base.position.set(0, d.y - 0.015, 0);
-  const post = new Mesh(new CylinderGeometry(0.03, 0.04, d.y, 8), ink(nearest(0x3a2f26)));
+  const post = new Mesh(new CylinderGeometry(0.03, 0.04, d.y, 8), surface('wood', 61));
   post.position.set(0, d.y / 2, 0);
   const fill = new Mesh(new CylinderGeometry(R * 0.92, R * 0.86, 1, 24), ink(nearest(d.liquid)));
   const bandMesh = new Mesh(
     new CylinderGeometry(R * 1.04, R * 1.04, 1, 24, 1, true),
-    new MeshBasicMaterial({ color: 0x5fb36a, transparent: true, opacity: 0.55, side: DoubleSide }),
+    new MeshBasicMaterial({
+      color: RAMP.moss[4]!,
+      transparent: true,
+      opacity: 0.5,
+      side: DoubleSide,
+      toneMapped: false,
+    }),
   );
   // The can that pours: it tips while A is held, and a stream runs from its spout.
-  const can = new Mesh(new CylinderGeometry(0.05, 0.06, 0.16, 12), ink(nearest(0x6d5132)));
-  const stream = new Mesh(
-    new CylinderGeometry(0.008, 0.008, 1, 6),
-    new MeshBasicMaterial({ color: d.liquid }),
-  );
+  const can = new Mesh(new CylinderGeometry(0.05, 0.06, 0.16, 12), ink(RAMP.brass[1]!));
+  const stream = new Mesh(new CylinderGeometry(0.008, 0.008, 1, 6), ink(nearest(d.liquid)));
   g.add(glass, base, post, fill, bandMesh, can, stream);
+  // The dress's own place: the chapel's votive rack behind an offering (its plate), a lantern's brass rim.
+  const unhide = hideWorldProp(g, ctx.dress === 'altarOffering' ? ['votive_rack'] : []);
+  if (ctx.dress === 'altarOffering') {
+    const rack = platePlane('pour', 'front', 0.9, 1.082);
+    rack.position.set(0, 0.541, -0.35);
+    // The chapel is dim: the plate takes its gloom.
+    (rack.material as MeshBasicMaterial).color.set(RAMP.bone[0]!);
+    g.add(rack);
+  }
+  if (ctx.dress === 'lanternPour') {
+    // The lantern's brass rim, as the square's lanterns are trimmed.
+    const ring = new Mesh(
+      new CylinderGeometry(R * 1.12, R * 1.12, 0.025, 20, 1, true),
+      ink(RAMP.lantern[1]!),
+    );
+    ring.position.set(0, d.y + H - 0.0125, 0);
+    g.add(ring);
+  }
+  // The 3D pourer rides the drawn can; the vessel stays drawn, its level to be read (models.ts, once loaded).
+  const oil = ctx.dress === 'lanternPour' || ctx.dress === 'altarOffering';
+  void wear(can, oil ? 'oil_can' : 'water_jug', { fit: 'height', scale: 1.1 });
+  if (ctx.dress === 'lanternPour') void setModel(g, 'storm_lantern', [0.42, 0, 0.05], 0.35, 0.4);
+  if (ctx.dress === 'jailScrub') void setModel(g, 'scrub_brush', [0.36, 0, 0.18], 0.2, 0.9);
   const props = d.props?.(g);
   let tilt = 0;
 
@@ -222,12 +249,8 @@ export function build(ctx: ViewCtx): StationView {
       };
     },
     destroy() {
-      g.traverse((o) => {
-        const m = o as Mesh;
-        if (!m.isMesh) return;
-        m.geometry.dispose();
-        (m.material as Material).dispose();
-      });
+      unhide();
+      disposeGroup(g);
     },
   };
 }

@@ -2,7 +2,7 @@
 // rides in, the camera's glide to the view's pose, the HUD strip, the touch pad, the judging and the result card. The
 // board is dealt and judged by `@wdi/shared` only; nothing is paid or sent.
 import { Group, Quaternion, Vector3, type Object3D, type PerspectiveCamera, type Scene } from 'three';
-import { mulberry32 } from '@wdi/shared/rules';
+import { isServedKind, mulberry32, stationOutcome, type StationKind } from '@wdi/shared/rules';
 import type { Collider } from '../physics/collider';
 import { Actions, type Action } from './actions';
 import { IDLE, again, begin, end, leave, type Flow } from './flow';
@@ -208,9 +208,9 @@ export class Stations {
     if (asked) {
       if (!hooked)
         return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
-      // A game is played where the open file keeps it (its prop, in its room), else beside the spawn.
+      // A game (?station, ?board) is played where the open file keeps it (its prop, in its room), else beside the spawn.
       const home =
-        asked === 'chore'
+        asked !== 'station' && asked !== 'board'
           ? undefined
           : placeStations({
               root: world.root,
@@ -228,7 +228,6 @@ export class Stations {
             ...hooked.slice(1),
           ]
         : hooked;
-      this.dress(world.root);
       const first = this.placed[0]!;
       if ((asked === 'station' || asked === 'board') && first.game) {
         const level = Number(this.params.get('level')) || first.game.difficulty;
@@ -301,6 +300,9 @@ export class Stations {
       dress: p.game!.id,
       level: this.flow.level,
       still: this.still,
+      ...(isServedKind(p.game!.view) && {
+        outcome: (m) => stationOutcome(p.game!.view as StationKind, this.board!.solution, m),
+      }),
     });
     this.hold = this.clock = 0;
     this.timedOut = false;
