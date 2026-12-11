@@ -93,7 +93,6 @@ FINAL_LOOK = os.path.join(HERE, "meshy_looks", "final.json")
 FP_LOOK = os.path.join(HERE, "meshy_looks", "interior_fp.json")
 sys.path.insert(0, HERE)
 import meshy_interior_build as mib  # noqa: E402  (the scene parser, the prop table, the Poly Haven piece builders)
-import meshy_room_file as rf  # noqa: E402  (the room files' loader and rules: plain Python)
 
 ATTR = "wdi_light"          # the baked light: a POINT-domain FLOAT_COLOR attribute, exported as COLOR_0
 INK = (0x12, 0x14, 0x1C)    # palette ink: the darkest value of any pixel (never black)
@@ -127,21 +126,106 @@ DRACO = dict(export_draco_mesh_compression_enable=True, export_draco_mesh_compre
 # degrees (the viewer's EYE and VFOV as numbers). `layout` names the arrangement that `pieces` and `views` hold;
 # `layouts` holds the others as overrides by piece id and by view name (apply_layout). A key named `note`, or
 # `<key>_note` beside `<key>`, is a comment: it never reaches the builder.
-ROOMS_DIR = rf.ROOMS_DIR    # tests rebind it: the wrappers below read it at call time
-ROOM_KEYS = rf.ROOM_KEYS    # what the builder reads without a default (door, window, outside, moon: legacy path only)
-is_note, apply_layout, from_root = rf.is_note, rf.apply_layout, rf.from_root
-_room_object, _room_value = rf._room_object, rf._room_value
-SPEC: dict = {}             # the room's derived reading (meshy_room_file.derive): never written into CFG
+ROOMS_DIR = os.path.join(HERE, "meshy_rooms")
+ROOM_KEYS = ("district", "spawn_labels", "height", "wall_t", "floor", "wall_colour", "ceiling_colour", "paint_colour",
+             "wood_colour", "skirting", "picture_rail", "cornice", "door", "window", "outside", "moon", "pieces",
+             "views")       # what the builder reads without a default
 
 
 def room_path(scene_id: str) -> str:
-    return rf.room_path(scene_id, ROOMS_DIR)
+    return os.path.join(ROOMS_DIR, f"{scene_id}.json")
 
 
-def load_room(scene_id: str, path: str | None = None) -> dict:
-    """The per-room choices of `scene_id` from its file (meshy_room_file.load_room: notes dropped, arrays as tuples,
-    `pieces` a list, the keys held to the rules), from `path` or from ROOMS_DIR as it stands now."""
-    return rf.load_room(scene_id, rooms_dir=ROOMS_DIR, path=path)
+def from_root(path: str) -> str:
+    """A path as a message and the manifest give it: from the repo root, with forward slashes."""
+    try:
+        path = os.path.relpath(path, ROOT)
+    except ValueError:      # another drive
+        pass
+    return path.replace("\\", "/")
+
+
+def is_note(key: str, obj: dict) -> bool:
+    """A comment in a room file: a key named `note`, or `<key>_note` beside `<key>` in the same object."""
+    return key == "note" or (key.endswith("_note") and key[:-5] in obj)
+
+
+def _room_object(pairs: list) -> dict:
+    """A JSON object of a room file. A key that stands twice stops the load: JSON would keep the last one and say
+    nothing."""
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError(f'the key "{k}" stands twice in one object')
+        out[k] = v
+    return out
+
+
+def _room_value(x, where: str):
+    """A room file's value as the builder uses it: every note dropped, an array a tuple (as the table had them)."""
+    if isinstance(x, dict):
+        out = {}
+        for k, v in x.items():
+            if is_note(k, x):
+                if not isinstance(v, str):
+                    raise SystemExit(f"meshy_room_build: {where}: `{k}` is a comment and must be text")
+                continue
+            out[k] = _room_value(v, where)
+        return out
+    if isinstance(x, list):
+        return tuple(_room_value(v, where) for v in x)
+    return x
+
+
+def load_room(scene_id: str) -> dict:
+    """The per-room choices of `scene_id` from its file, as the table's row was: the file's own `room` and `about`
+    and every note left out, arrays as tuples, `pieces` a list. Stops with a plain message when the file is missing,
+    is not JSON, gives a key twice, names another room or lacks a key the builder reads."""
+    path = room_path(scene_id)
+    shown = from_root(path)
+    if not os.path.isfile(path):
+        raise SystemExit(f"meshy_room_build: no room file for {scene_id}: {shown} is missing (each first-person room "
+                         f"has its own file in {os.path.dirname(shown)}/)")
+    with open(path, encoding="utf-8") as fh:
+        try:
+            data = json.load(fh, object_pairs_hook=_room_object)
+        except ValueError as err:
+            raise SystemExit(f"meshy_room_build: {shown} cannot be read: {err}")
+    if not isinstance(data, dict) or data.get("room") != scene_id:
+        named = data.get("room") if isinstance(data, dict) else None
+        raise SystemExit(f"meshy_room_build: {shown} is not {scene_id}'s room file: its `room` is {named!r}")
+    row = _room_value(data, shown)
+    del row["room"]
+    row.pop("about", None)
+    missing = [k for k in ROOM_KEYS if k not in row]
+    if missing:
+        raise SystemExit(f"meshy_room_build: {shown} lacks {', '.join(missing)}")
+    row["pieces"] = list(row["pieces"])
+    return row
+
+
+def apply_layout(cfg: dict, name: str | None) -> str:
+    """Make `cfg` (a copy of a room's row, load_room) the named arrangement: the file's own when `name` is None or
+    its `layout`; otherwise that layout's piece overrides (a piece's keys replaced whole) and views. Returns the
+    name."""
+    own = cfg.get("layout", "default")
+    name = name or own
+    cfg["pieces"] = [dict(p) for p in cfg["pieces"]]
+    cfg["views"] = dict(cfg["views"])
+    if name != own:
+        lay = (cfg.get("layouts") or {}).get(name)
+        if lay is None:
+            raise SystemExit(f"meshy_room_build: no layout {name!r} (the room file has {own!r} and "
+                             f"{sorted(cfg.get('layouts') or {})})")
+        ids = {p["id"] for p in cfg["pieces"]}
+        for pid in lay.get("pieces", {}):
+            if pid not in ids:
+                raise SystemExit(f"meshy_room_build: layout {name!r} names a piece the room file has not: {pid}")
+        for p in cfg["pieces"]:
+            p.update(lay.get("pieces", {}).get(p["id"], {}))
+        cfg["views"].update(lay.get("views", {}))
+    cfg["layout"] = name
+    return name
 
 
 def lin1(c: float) -> float:
@@ -159,21 +243,33 @@ def file_md5(path: str) -> str:
         return hashlib.md5(fh.read()).hexdigest()
 
 
-BAKE_LOOK_DROP, BAKE_ROOM_DROP = rf.BAKE_LOOK_DROP, rf.BAKE_ROOM_DROP
-bake_look_md5, bake_room_md5 = rf.bake_look_md5, rf.bake_room_md5    # what a saved bake records of the data
+BAKE_LOOK_DROP = ("settings", "ink_lift", "hot", "exposure", "ink", "view", "name", "about")
 
 
-def shown_argv(argv: list) -> list:
-    """The builder's arguments as the manifest records them: every path from the repo root, a path outside the repo
-    as its file name only (a scratch folder's absolute path would carry the local user's folders)."""
-    out, take = [], False
-    for x in argv:
-        out.append(from_root(x) if take else x)
-        take = x in PATH_ARGS
-    return out
+def bake_look_md5(look: dict) -> str:
+    """The md5 of the look file's bake-relevant part: the lamps, the bake's own settings, the night outside, the
+    emitters and the cloths' colours, and the AO's distance and samples. A later --raw run tunes the rest (the light
+    settings, the ink floor, the highlights, the AO's strength) on a saved bake without changing it, so a saved bake
+    and the build made from it agree on this md5 while their whole-file md5s may differ."""
+    import hashlib
+    part = {k: v for k, v in look.items() if k not in BAKE_LOOK_DROP}
+    if isinstance(part.get("ao"), dict):
+        part["ao"] = {k: part["ao"].get(k) for k in ("distance_m", "samples")}
+    return hashlib.md5(json.dumps(part, sort_keys=True).encode()).hexdigest()
 
 
-PATH_ARGS = ("--out", "--raw", "--save-raw", "--room-file", "--look", "--rig-print")
+BAKE_ROOM_DROP = ("district", "spawn_labels", "views", "layout", "layouts", "exposure")
+
+
+def bake_room_md5(cfg: dict) -> str:
+    """The md5 of a room's bake-relevant part: its row with the layout applied (apply_layout; before the look's
+    defaults are merged into it), without the labels, the stills' views, the exposure override, the layout's name
+    (recorded and compared apart) and the table of the other layouts. It is taken from the data, not from the file:
+    a note, a view or a layout that is not built can change, and the file can be laid out anew, while a saved bake
+    and the build made from it still agree on it."""
+    import hashlib
+    part = {k: v for k, v in cfg.items() if k not in BAKE_ROOM_DROP}
+    return hashlib.md5(json.dumps(part, sort_keys=True).encode()).hexdigest()
 
 
 # ---------------------------------------------------------------- three.js r186's AgX (the viewer's tone mapping)
@@ -236,17 +332,6 @@ NOTES: list = []
 
 def nm(s: str) -> str:
     return f"{P}{s}"
-
-
-def is_v2() -> bool:
-    """A room file with `openings` (the v2 path: its node names carry the openings' ids); the legacy path (`door` and
-    `window`: the bedroom's) keeps every name, number and order it was built with."""
-    return SPEC.get("schema") == "v2"
-
-
-def sfx(oid: str) -> str:
-    """A v2 opening's node-name suffix (`_<id with . as _>`, room_file_v2 section 11)."""
-    return "_" + oid.replace(".", "_")
 
 
 def log(*a) -> None:
@@ -644,8 +729,7 @@ class RMat:
         if self.kind in ("emit", "glass"):
             em.inputs["Color"].default_value = (*[min(1.0, c * k_emit) for c in self.emit], 1.0)
             self.exported = [min(1.0, c * k_emit) for c in self.emit]
-            # (an emitter no mesh of the room uses is not under its emit cap: no note for it)
-            if any(c * k_emit > 1.0 for c in self.emit) and self.mat.users:
+            if any(c * k_emit > 1.0 for c in self.emit):
                 NOTES.append(f"{self.name}: emitted colour clamped at 1 (the glTF factor's range)")
         else:
             L.new(self._albedo_socket(nt, with_vc=True), em.inputs["Color"])
@@ -840,14 +924,6 @@ SCAN_GRADE = {
     "painted_wooden_bench": dict(toward=WALNUT, w=0.7, gain=0.8),     # its barn-red paint, a mourning brown
     # her chair's pale upholstery in the curtains' slate (it was the brightest thing in its dim corner, a pale mauve)
     "Armchair_01": dict(toward=SLATE, w=0.6, gain=0.55),
-    # the fisher's cottage: its pale pine table, stools and crates read salmon under the fire; a plain umber deal
-    "wooden_table_02": dict(toward=WALNUT, w=0.75, gain=0.7, hot=WOOD_HOT),
-    "wooden_stool_01": dict(toward=WALNUT, w=0.5, gain=0.9, hot=WOOD_HOT),
-    "wooden_crate_01": dict(toward=WALNUT, w=0.55, gain=0.85, hot=WOOD_HOT),
-    "wooden_crate_02": dict(toward=WALNUT, w=0.55, gain=0.85, hot=WOOD_HOT),
-    # the tavern's back room: the wardrobe's blue paint (teal is only ever a light) and the chest's red stripes, umber
-    "painted_wooden_cabinet_02": dict(toward=WALNUT, w=0.75, gain=0.8, hot=WOOD_HOT),
-    "treasure_chest": dict(toward=WALNUT, w=0.6, gain=0.85, hot=WOOD_HOT),
 }
 
 
@@ -921,11 +997,7 @@ class Frame:
         self.x1, self.y1 = max(b[2] for b in xs), max(b[3] for b in xs)
         self.H, self.T = cfg["height"], cfg["wall_t"]
         self.cx, self.cy = (self.x0 + self.x1) / 2, (self.y0 + self.y1) / 2
-        self.openings = []   # dict(kind, side, a, b (world along-coordinates), z0, z1, id): the holes in the walls
-        self.markers = []    # the loader's stairs, hatch and drop entries, and any opening in the floor: no hole
-        if is_v2():
-            self._v2_openings(room)
-            return
+        self.openings = []   # dict(kind, side, a, b (world along-coordinates), z0, z1, id)
         d = cfg["door"]
         for pt in room.portals:
             if pt["id"] != d["portal"]:
@@ -944,24 +1016,6 @@ class Frame:
             # 3.2 cm), so no wall edge lies in the board's top plane
             self.openings.append(dict(kind="window", side=side, a=c - w["width"] / 2, b=c + w["width"] / 2,
                                       z0=w["sill"], z1=w["head"], id=p["id"], cut_z0=w["sill"] - 0.016))
-
-    def _v2_openings(self, room) -> None:
-        """A v2 file's openings, the loader's entries in their order (room_file_v2, section 2): each door and window
-        on a wall a hole in it (its side is the loader's: the border tile's wall, or the file's on an inner tile);
-        stairs, hatches, drops and a hatch in the floor are markers with no hole (G12 builds their flights)."""
-        portals = {pt["id"]: pt for pt in room.portals}
-        for e in SPEC["openings"]:
-            if e["kind"] not in ("door", "window") or e["side"] not in ("N", "E", "S", "W"):
-                self.markers.append(e)
-                continue
-            c, w = e["at"], e["width"]
-            o = dict(kind=e["kind"], side=e["side"], a=c - w / 2, b=c + w / 2, id=e["id"], spec=e)
-            if e["kind"] == "door":
-                o.update(z0=0.0, z1=e["height"], portal=portals.get(e["portal"]) if e.get("portal") else None)
-            else:
-                # cut_z0 as the legacy window's: the wall's cut starts inside the window board's thickness
-                o.update(z0=e["sill"], z1=e["head"], cut_z0=e["sill"] - 0.016)
-            self.openings.append(o)
 
     def border_side(self, tx: int, ty: int) -> str:
         if ty == 0:
@@ -996,45 +1050,19 @@ class Frame:
         return (ox + dx * s + nx * out, oy + dy * s + ny * out, z)
 
 
-def win_cfg(o: dict, cfg: dict | None = None) -> dict:
-    """A window's own numbers (panes, rod, swag, curtains, curtain_colour): the legacy `window` block, or its v2
-    opening entry (the loader's, every default filled)."""
-    return o["spec"] if "spec" in o else (cfg or CFG)["window"]
-
-
-def moon_windows(fr: Frame) -> list:
-    """The windows the moon comes through (the openings): on the legacy path the window; on the v2 path each window
-    a moon light names, in the lights' order (none in a room with no moon light: its windows are dark glass)."""
-    wins = [o for o in fr.openings if o["kind"] == "window"]
-    if not is_v2():
-        return wins[:1]
-    ids = dict.fromkeys(r["window"] for r in SPEC.get("lights") or () if r["role"] == "moon")
-    return [o for i in ids for o in wins if o["id"] == i]
-
-
-def moon_patches(fr: Frame, cfg: dict) -> list:
-    """The moon's patches on the floor, one polygon per moon-lit window (the legacy path's one)."""
-    return [q for q in (moon_patch(fr, cfg, o) for o in moon_windows(fr)) if q is not None]
-
-
-def moon_patch(fr: Frame, cfg: dict, o: dict | None = None) -> list | None:
+def moon_patch(fr: Frame, cfg: dict) -> list | None:
     """The moon's patch on the floor as a polygon [(x, y), ...]: the window's clear opening on the wall's inner face
     (inside its frame and the curtains' edges, under the swag's belly) carried along the moon's rays to the floor.
-    Plain numbers (no Blender): the light numbers are also taken from an exported GLB. `o`: the window (default the
-    first moon-lit one)."""
-    if o is None:
-        o = next(iter(moon_windows(fr)), None)
-    if o is None:
+    Plain numbers (no Blender): the light numbers are also taken from an exported GLB."""
+    wins = [o for o in fr.openings if o["kind"] == "window"]
+    if not wins:
         return None
-    w, m = win_cfg(o, cfg), cfg["moon"]
+    o, w, m = wins[0], cfg["window"], cfg["moon"]
     side = o["side"]
     (_o, (dx, dy), (nx, ny), _L) = fr.wall_frame(side)
-    if is_v2() and m.get("bearing") is not None:      # one Sun from a compass bearing (R-L9)
-        d = np.array(rf.bearing_dir(m["bearing"], m["elevation"]))
-    else:
-        a, e = math.radians(m["azimuth"]), math.radians(m["elevation"])
-        d = np.array([(-nx * math.cos(a) - dx * math.sin(a)) * math.cos(e),
-                      (-ny * math.cos(a) - dy * math.sin(a)) * math.cos(e), math.sin(e)])     # toward the moon
+    a, e = math.radians(m["azimuth"]), math.radians(m["elevation"])
+    d = np.array([(-nx * math.cos(a) - dx * math.sin(a)) * math.cos(e),
+                  (-ny * math.cos(a) - dy * math.sin(a)) * math.cos(e), math.sin(e)])     # toward the moon
     sa, sb = sorted((fr.to_s(side, o["a"]), fr.to_s(side, o["b"])))
     z0 = o["z0"] + 0.03
     z1 = min(o["z1"] - 0.05, (w["rod"] + 0.03 - 0.40) if w.get("swag") else 1e9)
@@ -1051,12 +1079,12 @@ def curtain_boxes(fr: Frame, cfg: dict) -> list:
     out with the wall behind the pieces)."""
     out = []
     for o in fr.openings:
-        if o["kind"] != "window" or not win_cfg(o, cfg).get("curtains", True):
+        if o["kind"] != "window":
             continue
         side = o["side"]
         sa, sb = sorted((fr.to_s(side, o["a"]), fr.to_s(side, o["b"])))
         for s0, s1 in ((sa - 0.50, sa + 0.05), (sb - 0.05, sb + 0.50)):
-            pts = [fr.point(side, s, d, z) for s in (s0, s1) for d in (-0.02, 0.16) for z in (0.0, win_cfg(o, cfg)["rod"])]
+            pts = [fr.point(side, s, d, z) for s in (s0, s1) for d in (-0.02, 0.16) for z in (0.0, cfg["window"]["rod"])]
             out.append(tuple(float(v) for v in (*np.min(pts, 0), *np.max(pts, 0))))
     return out
 
@@ -1078,58 +1106,11 @@ def _poly_signed(poly: list, xy: np.ndarray) -> np.ndarray:
     return np.where(inside, dist, -dist)
 
 
-def _points(flames) -> list:
-    """The pool lights' points as arrays: a list of points, or one point, or None."""
-    if flames is None:
-        return []
-    if len(flames) == 3 and all(isinstance(v, (int, float, np.floating)) for v in flames):
-        flames = [flames]
-    return [np.asarray(f, float) for f in flames]
-
-
-def near_dist(co: np.ndarray, points: list) -> np.ndarray:
-    """Each point's distance to the nearest of `points` (arrays); one point gives np.linalg.norm(co - f, axis=1)
-    itself, so a room with one pool light measures as it always has."""
-    if len(points) == 1:
-        return np.linalg.norm(co - points[0], axis=1)
-    return np.minimum.reduce([np.linalg.norm(co - f, axis=1) for f in points])
-
-
-def patch_signed(patches, xy: np.ndarray) -> np.ndarray:
-    """The signed distance to the union of the moon's patches: the maximum of the per-patch distances (positive
-    inside one); one patch gives _poly_signed's array, none -1e9 everywhere."""
-    if patches and len(patches[0]) and isinstance(patches[0][0], (int, float, np.floating)):
-        patches = [patches]         # one polygon given as [(x, y), ...]
-    patches = [q for q in (patches or ()) if q]
-    if not patches:
-        return np.full(len(xy), -1e9)
-    if len(patches) == 1:
-        return _poly_signed(patches[0], xy)
-    return np.maximum.reduce([_poly_signed(q, xy) for q in patches])
-
-
-def pool_level(pools: list, pct: float) -> float:
-    """The exposure's pool: each pool light's shell vertices within the pool radius (a list of arrays a light), their
-    `pct` percentile, the largest over the lights (the strongest pool sets E); one light gives the percentile of its
-    pool as it always has, none the 0.05 the builder has always fallen back on."""
-    best = None
-    for arrs in pools:
-        if not arrs:
-            continue
-        a_ = np.concatenate(arrs)
-        if not a_.size:
-            continue
-        v = float(np.percentile(a_, pct))
-        best = v if best is None else max(best, v)
-    return best if best is not None else float(np.percentile(np.array([0.05]), pct))
-
-
 def light_numbers(surf: dict, flame, boxes: list, patch: list | None) -> dict:
     """The room's light in a few numbers, from its shell's vertices as the viewer shows them. `surf`: {"Floor",
     "Wall_N", "Wall_E", "Wall_S", "Wall_W"} -> (positions N x 3, display luminance 0..255 of each vertex with its
     material's mean colour); `boxes`: the pieces' body boxes (a vertex behind or under one is left out); `patch`:
-    the moon's patches (moon_patches; one polygon is read as one patch); `flame`: the pool lights' points (one point
-    is read as one light). With several, "the flame" is the nearest of them and the patch their union.
+    the moon's patch (moon_patch).
 
     - candle_wall: the walls within 2 m of the flame, between 0.8 and 2.3 m: their median;
     - far_wall: the wall farthest from the flame, between 1.0 and 2.3 m: its median;
@@ -1137,7 +1118,7 @@ def light_numbers(surf: dict, flame, boxes: list, patch: list | None) -> dict:
       glazing bars' shadows); floor_round: the floor 0.25 to 0.9 m outside the patch: its median;
     - dim_floor: the open floor more than 3 m from the flame and 0.9 m from the patch: its median.
     The same definitions measure every build (the first, the last and this one), whatever its arrangement."""
-    fs = _points(flame)
+    f = np.asarray(flame, float) if flame is not None else None
 
     def clear(co):
         keep = np.ones(len(co), bool)
@@ -1148,13 +1129,13 @@ def light_numbers(surf: dict, flame, boxes: list, patch: list | None) -> dict:
 
     out = {}
     walls = {k: v for k, v in surf.items() if k.startswith("Wall_")}
-    if fs and walls:
+    if f is not None and walls:
         near, far = [], None
         for k, (co, y) in walls.items():
             ok = clear(co) & (co[:, 2] < 2.3)
-            d = near_dist(co, fs)
+            d = np.linalg.norm(co - f, axis=1)
             near.append(y[ok & (co[:, 2] > 0.8) & (d < 2.0)])
-            dist_wall = float(np.median(near_dist(co[:, :2], [f[:2] for f in fs])))
+            dist_wall = float(np.median(np.linalg.norm(co[:, :2] - f[:2], axis=1)))
             if far is None or dist_wall > far[0]:
                 far = (dist_wall, k, y[ok & (co[:, 2] > 1.0)])
         near = np.concatenate(near)
@@ -1167,15 +1148,15 @@ def light_numbers(surf: dict, flame, boxes: list, patch: list | None) -> dict:
     if "Floor" in surf:
         co, y = surf["Floor"]
         ok = clear(co)
-        sd = patch_signed(patch, co[:, :2])
+        sd = _poly_signed(patch, co[:, :2]) if patch else np.full(len(co), -1e9)
         inner, ring = ok & (sd > 0.06), ok & (sd < -0.25) & (sd > -0.9)
         if inner.any() and ring.any():
             out["moon_patch"] = round(float(np.percentile(y[inner], 75)), 1)
             out["floor_round"] = round(float(np.median(y[ring])), 1)
             out["moon_over_floor"] = round(out["moon_patch"] / max(out["floor_round"], 1e-6), 3)
         dim = ok & (sd < -0.9)
-        if fs:
-            dim &= near_dist(co[:, :2], [f[:2] for f in fs]) > 3.0
+        if f is not None:
+            dim &= np.linalg.norm(co[:, :2] - f[:2], axis=1) > 3.0
         if dim.any():
             out["dim_floor"] = round(float(np.median(y[dim])), 1)
     return out
@@ -1235,15 +1216,9 @@ def make_materials(fr: Frame) -> dict:
     out["linen"] = RMat("M_linen", linen, tuple(v / 0.86 for v in hex_lin(lc)), rough=0.9, kind="cloth",
                         albedo=hex_lin(lc))
     wool = detail_image("T_wool", mib.mr.texture_path("wool", "diff", res="1k"), 256, gain=0.6, mean=0.8)
-    if not is_v2():
-        cc = hex_lin(cfg["window"]["curtain_colour"])
-        out["curtain"] = RMat("M_curtain", wool, tuple(min(1.0, v / 0.8) for v in cc), rough=0.95, kind="cloth",
-                              albedo=cc)
-    else:   # one curtain material a colour, the first window's M_curtain; none in a room with no curtains
-        out["wool"] = wool
-        for o in fr.openings:
-            if o["kind"] == "window" and o["spec"].get("curtains"):
-                curtain_mat(out, o["spec"]["curtain_colour"])
+    cc = hex_lin(cfg["window"]["curtain_colour"])
+    out["curtain"] = RMat("M_curtain", wool, tuple(min(1.0, v / 0.8) for v in cc), rough=0.95, kind="cloth",
+                          albedo=cc)
     cov_img = scan_image("T_coverlet", mib.mr.texture_path("coverlet", "diff", res="1k"), 512)
     cf = (1.0, 0.97, 0.9)
     out["coverlet"] = RMat("M_coverlet", cov_img, cf, rough=0.85, kind="cloth",
@@ -1263,18 +1238,6 @@ def make_materials(fr: Frame) -> dict:
     out["litwin"] = RMat("M_lit_window", None, (1, 1, 1), kind="emit")
     out["sky"] = RMat("M_sky", None, (1.0, 1.0, 1.0), kind="sky")
     return out
-
-
-def curtain_mat(mt: dict, hexc: str):
-    """A v2 window's curtain material by its colour: the first colour is M_curtain (the legacy name), each other
-    M_curtain_<n>, made once."""
-    tab = mt.setdefault("curtains", {})
-    if hexc not in tab:
-        cc = hex_lin(hexc)
-        name = "M_curtain" if not tab else f"M_curtain_{len(tab) + 1}"
-        tab[hexc] = RMat(name, mt["wool"], tuple(min(1.0, v / 0.8) for v in cc), rough=0.95, kind="cloth", albedo=cc)
-        mt.setdefault("curtain", tab[hexc])
-    return tab[hexc]
 
 
 def grid_count(L: float, step: float) -> int:
@@ -1298,38 +1261,12 @@ def build_shell(fr: Frame, mt: dict) -> None:
     x0, x1, y0, y1 = fr.x0, fr.x1, fr.y0, fr.y1
     rep = 3.0 * CFG["floor"]["zoom"]      # old_wood_floor is a 3 m scan: the boards enlarged to about 16 cm
     b = Builder()
-    wells = [m["flight"]["well"] for m in fr.markers if m.get("flight") and not m["flight"].get("up")]
-    holes = [m["flight"]["well"] for m in fr.markers if m.get("flight") and m["flight"].get("up")]
-    if not wells:
-        b.quad_grid((x0, y0, 0.0), (x1 - x0, 0, 0), (0, y1 - y0, 0), grid_count(x1 - x0, step),
-                    grid_count(y1 - y0, step), mt["floor"], uv_fn=lambda p: (p[1] / rep, p[0] / rep))
-    else:
-        # a stairs well (G12): the grid's lines run through its edges and its quads are left out
-        us = grid_levels(x1 - x0, step, [v - x0 for w in wells for v in (w[0], w[2])])
-        vs = grid_levels(y1 - y0, step, [v - y0 for w in wells for v in (w[1], w[3])])
-
-        def in_well(i, j, us=us, vs=vs):
-            xm, ym = x0 + (us[i] + us[i + 1]) / 2 * (x1 - x0), y0 + (vs[j] + vs[j + 1]) / 2 * (y1 - y0)
-            return any(w[0] < xm < w[2] and w[1] < ym < w[3] for w in wells)
-
-        b.quad_grid((x0, y0, 0.0), (x1 - x0, 0, 0), (0, y1 - y0, 0), 0, 0, mt["floor"],
-                    uv_fn=lambda p: (p[1] / rep, p[0] / rep), skip=in_well, us=us, vs=vs)
+    b.quad_grid((x0, y0, 0.0), (x1 - x0, 0, 0), (0, y1 - y0, 0), grid_count(x1 - x0, step), grid_count(y1 - y0, step),
+                mt["floor"], uv_fn=lambda p: (p[1] / rep, p[0] / rep))
     register(b.build(nm("Floor")), "shell", "floor")
     b = Builder()
-    if not holes:
-        b.quad_grid((x0, y0, H), (0, y1 - y0, 0), (x1 - x0, 0, 0), grid_count(y1 - y0, 0.1),
-                    grid_count(x1 - x0, 0.1), mt["ceiling"], uv_fn=lambda p: (p[0] / 3.0, p[1] / 3.0))
-    else:
-        # a flight up's hole (G12): the ceiling grid's lines (y first, then x) run through its edges, its quads left out
-        cu = grid_levels(y1 - y0, 0.1, [v - y0 for w in holes for v in (w[1], w[3])])
-        cv = grid_levels(x1 - x0, 0.1, [v - x0 for w in holes for v in (w[0], w[2])])
-
-        def in_hole(i, j, cu=cu, cv=cv):
-            ym, xm = y0 + (cu[i] + cu[i + 1]) / 2 * (y1 - y0), x0 + (cv[j] + cv[j + 1]) / 2 * (x1 - x0)
-            return any(w[0] < xm < w[2] and w[1] < ym < w[3] for w in holes)
-
-        b.quad_grid((x0, y0, H), (0, y1 - y0, 0), (x1 - x0, 0, 0), 0, 0, mt["ceiling"],
-                    uv_fn=lambda p: (p[0] / 3.0, p[1] / 3.0), skip=in_hole, us=cu, vs=cv)
+    b.quad_grid((x0, y0, H), (0, y1 - y0, 0), (x1 - x0, 0, 0), grid_count(y1 - y0, 0.1), grid_count(x1 - x0, 0.1),
+                mt["ceiling"], uv_fn=lambda p: (p[0] / 3.0, p[1] / 3.0))
     register(b.build(nm("Ceiling")), "shell", "ceiling")
     for side in ("S", "E", "N", "W"):
         (ox, oy), (dx, dy), _n, L = fr.wall_frame(side)
@@ -1343,10 +1280,8 @@ def build_shell(fr: Frame, mt: dict) -> None:
         us = grid_levels(L, step, [v for sa, sb, _a, _b in spans for v in (sa, sb)])
         # ... and just clear of the trims: the wall's row behind the skirting, the picture rail or the cornice bakes
         # dark (it is covered), and at 10 cm rows that dark ran on as a band 10 cm wide into the wall beside the trim
-        # (a trim given as null is not built, and its rows are not cut: R-S2)
-        sk_, pr_, co_ = CFG.get("skirting"), CFG.get("picture_rail"), CFG.get("cornice")
-        trim_z = ([sk_ + 0.006] if sk_ is not None else []) + \
-            ([pr_ - 0.026, pr_ + 0.026] if pr_ is not None else []) + ([H - co_ - 0.008] if co_ is not None else [])
+        trim_z = [CFG["skirting"] + 0.006, CFG["picture_rail"] - 0.026, CFG["picture_rail"] + 0.026,
+                  H - CFG["cornice"] - 0.008]
         vs = grid_levels(H, 0.1, [v for _a, _b, z0, z1 in spans for v in (z0, z1)] + trim_z)
 
         def skip(i, j, spans=spans, L=L, us=us, vs=vs):
@@ -1360,423 +1295,48 @@ def build_shell(fr: Frame, mt: dict) -> None:
     trims(fr, mt)
 
 
-def _quad(b: Builder, pts, normal, mat, uv_axes) -> None:
-    """One quad with its normal along `normal` (the points' order turned if it is not), UVs in metres on two axes."""
-    P = [np.asarray(p, float) for p in pts]
-    if float(np.dot(np.cross(P[1] - P[0], P[2] - P[0]), np.asarray(normal, float))) < 0:
-        pts = pts[::-1]
-    b.face([tuple(map(float, p)) for p in pts], [(p[uv_axes[0]], p[uv_axes[1]]) for p in pts], mat)
-
-
-def build_flights(fr: Frame, mt: dict) -> list:
-    """Every stairs opening's visible flight (G12, first part): its rows for the manifest."""
-    return [build_flight(fr, mt, m, m["flight"]) for m in fr.markers if m.get("flight")]
-
-
-def build_flight(fr: Frame, mt: dict, e: dict, fl: dict) -> dict:
-    """A flight down from a well in the floor (the loader's flight_values): a tread and a riser a step from the well's
-    head edge toward `dir`, on under the floor for `under` metres into the dark; the shaft lined in the wall's plaster
-    with the floor's thickness (rf.FLOOR_T) in the joinery's wood at its edges and over the run under the floor; a
-    balustrade on the well's open edges (a string on the boards, newels, balusters, a handrail). Two objects,
-    `Stairs_<id>` and `StairRail_<id>`, of kind `stairs` (baked like a piece, out of the shell's exposure measures);
-    the collision is the loader's one box over the well and the rail (collision()). A flight up is build_flight_up's."""
-    if fl.get("up"):
-        return build_flight_up(fr, mt, e, fl)
-    x0, y0, x1, y1 = fl["well"]
-    d, head, L = fl["dir"], fl["head"], fl["length"]
-    steps, zb, FT = fl["steps"], fl["bottom"], rf.FLOOR_T
-    run = steps[-1][1]
-    LT, TOP = 0.03, -0.002          # the lining's thickness; its top just under the boards (never in their plane)
-    along_x = d in ("E", "W")
-    sg = 1.0 if d in ("N", "E") else -1.0
-    a0, a1 = (y0, y1) if along_x else (x0, x1)
-    wood, plaster = mt["wood"], mt["wall"]
-
-    def W(u, c, z):                 # (u from the head edge, across, z) -> world
-        return (head + sg * u, c, z) if along_x else (c, head + sg * u, z)
-
-    def box(b, u0, u1, c0, c1, z0, z1, mat, vgrain=False):
-        p, q = W(u0, c0, z0), W(u1, c1, z1)
-        b.box(tuple(min(v) for v in zip(p, q)), tuple(max(v) for v in zip(p, q)), mat, vgrain=vgrain)
-
-    fwd = W(1.0, 0.0, 0.0)
-    nu = (fwd[0] - W(0.0, 0.0, 0.0)[0], fwd[1] - W(0.0, 0.0, 0.0)[1], 0.0)     # +u in the world
-    uv_t = (0, 1)
-    uv_r = (1, 2) if along_x else (0, 2)
-    b = Builder()
-    for i, (u0, u1, top) in enumerate(steps):
-        _quad(b, [W(u0, a0, top), W(u1, a0, top), W(u1, a1, top), W(u0, a1, top)], (0, 0, 1), wood, uv_t)
-        low = steps[i + 1][2] if i + 1 < len(steps) else zb
-        _quad(b, [W(u1, a0, low), W(u1, a1, low), W(u1, a1, top), W(u1, a0, top)], nu, wood, uv_r)
-    box(b, -LT, 0.0, a0 - LT, a1 + LT, zb, -FT, plaster)            # the head wall
-    box(b, -LT, 0.0, a0 - LT, a1 + LT, -FT, TOP, wood)
-    for c0, c1 in ((a0 - LT, a0), (a1, a1 + LT)):                   # the two side walls, on under the floor
-        box(b, -LT, run + LT, c0, c1, zb, -FT, plaster)
-        box(b, 0.0, L, c0, c1, -FT, TOP, wood)
-    box(b, L, run + LT, a0, a1, -FT, TOP, wood)                     # the header and the floor's underside
-    box(b, run, run + LT, a0, a1, zb, -FT, plaster)                 # the end of the run, in the dark
-    box(b, -LT, run + LT, a0 - LT, a1 + LT, zb - 0.03, zb, plaster)  # the shaft's floor
-    ob = b.build(nm("Stairs" + sfx(e["id"])))
-    register(ob, "stairs", e["id"] + ":flight")
-    # the balustrade: a string on the boards, a newel at each end and corner, balusters, a handrail
-    r = Builder()
-    rh, c, RO = fl["rail_h"], rf.RAIL_OUT / 2, rf.RAIL_OUT
-    newels = {}
-    for side in fl["rail"]:
-        ew = side in ("E", "W")
-        lo_side, hi_side = ("S", "N") if ew else ("W", "E")
-        e0, e1 = (y0, y1) if ew else (x0, x1)
-        off = {"E": x1 + c, "W": x0 - c, "N": y1 + c, "S": y0 - c}[side]
-
-        def at(s_, off=off, ew=ew):
-            return (off, s_) if ew else (s_, off)
-
-        # each end: on to the outer face where another rail meets it (their newel on the corner), else a newel
-        # inside the end (at a wall, or an open end)
-        s0, n0 = (e0 - RO, e0 - c) if lo_side in fl["rail"] else (e0, e0 + c)
-        s1, n1 = (e1 + RO, e1 + c) if hi_side in fl["rail"] else (e1, e1 - c)
-        wx, wy = (c, 0.0) if ew else (0.0, c)
-        for z0_, z1_ in ((0.0, 0.08), (rh - 0.05, rh)):           # the string on the boards, the handrail
-            (ax, ay), (bx, by) = at(s0), at(s1)
-            r.box((min(ax, bx) - wx, min(ay, by) - wy, z0_), (max(ax, bx) + wx, max(ay, by) + wy, z1_), wood)
-        for s_ in (n0, n1):
-            newels[tuple(round(v, 4) for v in at(s_))] = None
-        n_b = max(1, int(round((n1 - n0) / 0.12)))
-        for k in range(1, n_b):
-            mx, my = at(n0 + (n1 - n0) * k / n_b)
-            r.box((mx - 0.0175, my - 0.0175, 0.08), (mx + 0.0175, my + 0.0175, rh - 0.05), wood, vgrain=True)
-    for (nx, ny) in newels:
-        # a newel as wide as the rail (RAIL_OUT): the collision box's edge is its outer face
-        r.box((nx - c, ny - c, 0.0), (nx + c, ny + c, rh + 0.06), wood, vgrain=True)
-    rail = r.build(nm("StairRail" + sfx(e["id"]))) if fl["rail"] else None
-    if rail is not None:
-        register(rail, "stairs", e["id"] + ":rail")
-    return dict(id=e["id"], steps=len(steps), bottom=zb, newels=len(newels), rail=list(fl["rail"]),
-                box=list(fl["box"]))
-
-
-def build_hatches(fr: Frame, mt: dict) -> list:
-    """Every floor hatch's visible trap (G12, third part): its rows for the manifest (none in most rooms)."""
-    return [build_hatch(fr, mt, m, m["hatch"]) for m in fr.markers if m.get("hatch")]
-
-
-def build_hatch(fr: Frame, mt: dict, e: dict, hv: dict) -> dict:
-    """A boarded trap hatch lying on the boards (the loader's hatch_values): a frame of the joinery's wood round the
-    leaf, the leaf's planks laid along the hinge edge with dark gaps between them (an iron-dark underlay shows through),
-    two iron strap hinges from the hinge edge across the planks with their knuckles on the frame, and an iron ring pull
-    on its plate at the middle of the far edge. No hole: the floor runs on under it, and the walker steps on it to meet
-    the portal (no collision of its own: its 3.4 cm stand under the capsule's foot). One object, `Hatch_<id>`, of kind
-    `stairs` (baked like a piece)."""
-    x0, y0, x1, y1 = hv["box"]
-    F, h = hv["frame"], hv["hinge"]
-    wood, iron = mt["wood"], mt["iron"]
-    ZF, ZU, ZL, ZS = 0.016, 0.004, 0.024, 0.029      # the frame's top, the underlay's, the planks', the straps'
-    GAP, KN = 0.008, 0.034                           # a gap between planks; a knuckle's top
-    along_x = h in ("N", "S")                       # the hinge edge runs along x: the planks lie along x
-    b = Builder()
-    bb = b.box
-
-    def box(lo, hi, mat, vgrain=False):      # nothing of the hatch is seen from below: no bottom faces
-        bb(lo, hi, mat, vgrain=vgrain, skip=("bottom",))
-
-    # the frame round the leaf
-    box((x0 - F, y0 - F, 0.0), (x1 + F, y0, ZF), wood)
-    box((x0 - F, y1, 0.0), (x1 + F, y1 + F, ZF), wood)
-    box((x0 - F, y0, 0.0), (x0, y1, ZF), wood, vgrain=True)
-    box((x1, y0, 0.0), (x1 + F, y1, ZF), wood, vgrain=True)
-    # the underlay, then the planks along the hinge edge
-    box((x0, y0, 0.0), (x1, y1, ZU), iron)
-    c0, c1 = (y0, y1) if along_x else (x0, x1)       # across the planks
-    n = max(2, int(round((c1 - c0) / 0.15)))
-    pw = (c1 - c0 - (n - 1) * GAP) / n
-    for k in range(n):
-        a = c0 + k * (pw + GAP)
-        if along_x:
-            box((x0, a, ZU), (x1, a + pw, ZL), wood)
-        else:
-            box((a, y0, ZU), (a + pw, y1, ZL), wood, vgrain=True)
-    # the strap hinges: across the planks from the hinge edge, at a fifth of the edge from each end
-    e0, e1 = (x0, x1) if along_x else (y0, y1)       # along the hinge edge
-    depth = 0.45 * (c1 - c0)
-    SW = 0.05
-    for t in (0.2, 0.8):
-        m_ = e0 + t * (e1 - e0)
-        if h == "E":
-            box((x1 - depth, m_ - SW / 2, ZL), (x1, m_ + SW / 2, ZS), iron)
-            box((x1 - 0.02, m_ - 0.04, 0.0), (x1 + F, m_ + 0.04, KN), iron)
-        elif h == "W":
-            box((x0, m_ - SW / 2, ZL), (x0 + depth, m_ + SW / 2, ZS), iron)
-            box((x0 - F, m_ - 0.04, 0.0), (x0 + 0.02, m_ + 0.04, KN), iron)
-        elif h == "N":
-            box((m_ - SW / 2, y1 - depth, ZL), (m_ + SW / 2, y1, ZS), iron)
-            box((m_ - 0.04, y1 - 0.02, 0.0), (m_ + 0.04, y1 + F, KN), iron)
-        else:
-            box((m_ - SW / 2, y0, ZL), (m_ + SW / 2, y0 + depth, ZS), iron)
-            box((m_ - 0.04, y0 - F, 0.0), (m_ + 0.04, y0 + 0.02, KN), iron)
-    # the ring pull at the middle of the far edge, 0.1 m in: its plate and a square ring lying flat
-    mid = (e0 + e1) / 2
-    far = {"E": (x0 + 0.1, mid), "W": (x1 - 0.1, mid), "N": (mid, y0 + 0.1), "S": (mid, y1 - 0.1)}[h]
-    rx, ry = far
-    box((rx - 0.03, ry - 0.03, ZL), (rx + 0.03, ry + 0.03, ZL + 0.004), iron)
-    R, T_ = 0.05, 0.01
-    for (ax, ay, bx, by) in ((-R, -R, R, -R + T_), (-R, R - T_, R, R), (-R, -R + T_, -R + T_, R - T_),
-                             (R - T_, -R + T_, R, R - T_)):
-        box((rx + ax, ry + ay, ZL), (rx + bx, ry + by, ZL + 0.008), iron)
-    ob = b.build(nm("Hatch" + sfx(e["id"])))
-    register(ob, "stairs", e["id"] + ":hatch")
-    return dict(id=e["id"], state=hv["state"], planks=n, box=list(hv["box"]), outer=list(hv["outer"]))
-
-
-CEIL_T = 0.2        # a flight up's hole: the ceiling's depth at its edges, in the joinery's wood (its joists)
-
-
-def build_flight_up(fr: Frame, mt: dict, e: dict, fl: dict) -> dict:
-    """A flight up into a hole in the ceiling (G12, second part; the loader's _flight_up): a tread and a riser a step
-    from the base toward `dir`, under the ceiling, through the hole and on above it for `over` metres into the dark;
-    each open side closed down to the floor by a stepped string in the joinery's wood, and the flight's end under the
-    hole's far edge by a plaster panel (the space under the stairs is shut); above the ceiling a shaft lined in the
-    wall's plaster with the ceiling's depth (CEIL_T) in wood at the hole's edges, a floor over the ceiling past the
-    hole and a cap at `top`. One object, `Stairs_<id>`, of kind `stairs`; the collision is the loader's one box over
-    the flight's run under the ceiling, floor to ceiling (collision())."""
-    x0, y0, x1, y1 = fl["well"]
-    d, base, near, far = fl["dir"], fl["base"], fl["near"], fl["far"]
-    steps, H, zt = fl["steps"], fr.H, fl["top"]
-    run = steps[-1][1]
-    LT, e_ = 0.03, 1e-6
-    along_x = d in ("E", "W")
-    sg = 1.0 if d in ("N", "E") else -1.0
-    a0, a1 = (y0, y1) if along_x else (x0, x1)
-    lo_side, hi_side = ("S", "N") if along_x else ("W", "E")
-    wood, plaster = mt["wood"], mt["wall"]
-
-    def W(u, c, z):                 # (u from the base, across, z) -> world
-        return (base + sg * u, c, z) if along_x else (c, base + sg * u, z)
-
-    def box(b, u0, u1, c0, c1, z0, z1, mat, vgrain=False):
-        p_, q_ = W(u0, c0, z0), W(u1, c1, z1)
-        b.box(tuple(min(v) for v in zip(p_, q_)), tuple(max(v) for v in zip(p_, q_)), mat, vgrain=vgrain)
-
-    o_ = W(0.0, 0.0, 0.0)
-    f_ = W(1.0, 0.0, 0.0)
-    nu = (f_[0] - o_[0], f_[1] - o_[1], 0.0)                         # +u in the world
-    back = (-nu[0], -nu[1], 0.0)
-    across = (0.0, 1.0, 0.0) if along_x else (1.0, 0.0, 0.0)
-    uv_t = (0, 1)
-    uv_r = (1, 2) if along_x else (0, 2)
-    uv_s = (0, 2) if along_x else (1, 2)
-    base_wall = {"N": fr.y0, "S": fr.y1, "E": fr.x0, "W": fr.x1}[d]
-    b = Builder()
-    prev = 0.0
-    for i, (u0, u1, top) in enumerate(steps):
-        _quad(b, [W(u0, a0, top), W(u1, a0, top), W(u1, a1, top), W(u0, a1, top)], (0, 0, 1), wood, uv_t)
-        if not (i == 0 and abs(base - base_wall) < e_):             # the first riser on a wall is the wall
-            _quad(b, [W(u0, a0, prev), W(u0, a1, prev), W(u0, a1, top), W(u0, a0, top)], back, wood, uv_r)
-        prev = top
-        if u0 < far - e_:           # the strings: each open side shut from the floor to the tread, under the ceiling
-            ua, zb_ = min(u1, far), min(top, H)
-            for c, side, sgn in ((a0, lo_side, -1.0), (a1, hi_side, 1.0)):
-                if side in fl["on_wall"]:
-                    continue
-                out = (sgn * across[0], sgn * across[1], 0.0)
-                _quad(b, [W(u0, c, 0.0), W(ua, c, 0.0), W(ua, c, zb_), W(u0, c, zb_)], out, wood, uv_s)
-    # the end of the run under the ceiling: from the floor to the tread that ends at the hole's far edge
-    under_top = max([t for (u0, u1, t) in steps if u1 <= far + e_] or [0.0])
-    _quad(b, [W(far, a0, 0.0), W(far, a1, 0.0), W(far, a1, under_top), W(far, a0, under_top)], nu, plaster, uv_r)
-    # the shaft above the ceiling
-    box(b, near - LT, near, a0 - LT, a1 + LT, H, H + CEIL_T, wood)                # the hole's head edge, its joists
-    box(b, near - LT, near, a0 - LT, a1 + LT, H + CEIL_T, zt, plaster)
-    for c0, c1 in ((a0 - LT, a0), (a1, a1 + LT)):                                 # the two side walls
-        box(b, near, far, c0, c1, H, H + CEIL_T, wood)
-        box(b, near, run + LT, c0, c1, H + CEIL_T, zt, plaster)
-        box(b, far, run + LT, c0, c1, H, H + CEIL_T, plaster)
-    box(b, run, run + LT, a0, a1, H, zt, plaster)                                 # the end of the run, in the dark
-    box(b, far, run, a0, a1, H + 0.005, H + 0.035, plaster)                       # the floor over the ceiling
-    box(b, near - LT, run + LT, a0 - LT, a1 + LT, zt, zt + 0.03, plaster)         # the cap
-    ob = b.build(nm("Stairs" + sfx(e["id"])))
-    register(ob, "stairs", e["id"] + ":flight")
-    return dict(id=e["id"], up=True, steps=len(steps), top=zt, rail=[], box=list(fl["box"]))
-
-
 def trims(fr: Frame, mt: dict) -> None:
-    """Skirting (broken at every door), the picture rail and the cornice, swept round the room; a trim given as null
-    is not built."""
+    """Skirting (broken at the door), the picture rail and the cornice, swept round the room."""
     H = fr.H
     x0, x1, y0, y1 = fr.x0, fr.x1, fr.y0, fr.y1
     loop = [(x0, y0, 0.0), (x1, y0, 0.0), (x1, y1, 0.0), (x0, y1, 0.0)]
-    sk = CFG.get("skirting")
+    sk = CFG["skirting"]
+    skirting = [(0.0, 0.0), (0.022, 0.0), (0.022, sk - 0.05), (0.018, sk - 0.03), (0.013, sk - 0.012),
+                (0.006, sk - 0.002), (0.0, sk)]
     doors = [o for o in fr.openings if o["kind"] == "door"]
-    if sk is not None:
-        skirting = skirting_profile(sk)
-        b = Builder()
-        if doors:
-            for path in skirting_runs(fr, doors):
-                b.sweep(skirting, path, mt["wood"], uv_scale=2.0, step=0.08)
-        else:
-            b.sweep(skirting, loop, mt["wood"], closed=True, uv_scale=2.0, step=0.05)
-        register(b.build(nm("Skirting")), "trim", "skirting")
-    pr = CFG.get("picture_rail")
-    if pr is not None:
-        rail = rail_profile(pr)
-        b = Builder()
-        b.sweep(rail, loop, mt["wood"], closed=True, uv_scale=2.0, step=0.2)
-        register(b.build(nm("PictureRail")), "trim", "picture_rail")
-    c = CFG.get("cornice")
-    if c is None:
-        return
-    prof = cornice_profile(c, H)
     b = Builder()
-    b.sweep(prof, loop, mt["ceiling"], closed=True, uv_scale=3.0, step=0.2)
-    register(b.build(nm("Cornice")), "trim", "cornice")
-
-
-SKIRT_BREAK = 0.115     # the skirting stops this far beyond a door's opening (its architrave, 0.095 m, and 2 cm)
-
-
-def skirting_profile(sk: float) -> list:
-    """The skirting's profile [(out, up), ...], `sk` metres high (trims, wall_trims)."""
-    return [(0.0, 0.0), (0.022, 0.0), (0.022, sk - 0.05), (0.018, sk - 0.03), (0.013, sk - 0.012),
-            (0.006, sk - 0.002), (0.0, sk)]
-
-
-def rail_profile(pr: float) -> list:
-    """The picture rail's profile, centred `pr` metres up."""
-    return [(0.0, pr - 0.02), (0.010, pr - 0.02), (0.016, pr - 0.012), (0.021, pr), (0.018, pr + 0.012),
+    if doors:
+        o = doors[0]
+        side = o["side"]
+        order = ["S", "E", "N", "W"]
+        ends = {"S": (x1, y0), "E": (x1, y1), "N": (x0, y1), "W": (x0, y0)}   # each wall's far corner along du
+        k = order.index(side)
+        sa, sb = sorted((fr.to_s(side, o["a"]), fr.to_s(side, o["b"])))
+        path = [fr.point(side, sb + 0.115, 0.0, 0.0)]
+        for j in range(4):
+            cx, cy = ends[order[(k + j) % 4]]
+            path.append((cx, cy, 0.0))
+        path.append(fr.point(side, sa - 0.115, 0.0, 0.0))
+        b.sweep(skirting, path, mt["wood"], uv_scale=2.0, step=0.08)
+    else:
+        b.sweep(skirting, loop, mt["wood"], closed=True, uv_scale=2.0, step=0.05)
+    register(b.build(nm("Skirting")), "trim", "skirting")
+    pr = CFG["picture_rail"]
+    rail = [(0.0, pr - 0.02), (0.010, pr - 0.02), (0.016, pr - 0.012), (0.021, pr), (0.018, pr + 0.012),
             (0.010, pr + 0.018), (0.0, pr + 0.02)]
-
-
-def cornice_profile(c: float, H: float) -> list:
-    """The cornice's profile, `c` metres deep and down from the ceiling at H."""
+    b = Builder()
+    b.sweep(rail, loop, mt["wood"], closed=True, uv_scale=2.0, step=0.2)
+    register(b.build(nm("PictureRail")), "trim", "picture_rail")
+    c = CFG["cornice"]
     prof = [(0.0, H - c), (0.012, H - c), (0.016, H - c + 0.012), (0.028, H - c + 0.022)]
     r = c - 0.05
     for i in range(1, 6):
         a = math.pi / 2 * i / 5
         prof.append((0.028 + r * math.sin(a), H - c + 0.022 + r * (1.0 - math.cos(a))))
     prof += [(c - 0.012, H - 0.012), (c, H - 0.012), (c, H)]
-    return prof
-
-
-def skirting_runs(fr: Frame, doors: list) -> list:
-    """The skirting's runs: the loop round the room's walls (S, E, N, W, the room on the left) cut at every door, each
-    run from one door's far end to the next door's near end with the corners it passes. One door gives the one path
-    the builder has always swept (its end, the four corners from its own wall's far corner, its start)."""
-    x0, x1, y0, y1 = fr.x0, fr.x1, fr.y0, fr.y1
-    order = ["S", "E", "N", "W"]
-    ends = {"S": (x1, y0), "E": (x1, y1), "N": (x0, y1), "W": (x0, y0)}   # each wall's far corner along du
-    length = {"S": x1 - x0, "E": y1 - y0, "N": x1 - x0, "W": y1 - y0}
-    off, acc = {}, 0.0
-    for side in order:
-        off[side], acc = acc, acc + length[side]
-    perim = acc
-    breaks = []
-    for o in doors:
-        sa, sb = sorted((fr.to_s(o["side"], o["a"]), fr.to_s(o["side"], o["b"])))
-        breaks.append((off[o["side"]] + sa, o["side"], sa, sb))
-    breaks.sort()
-    runs = []
-    for i, (_p, side, _sa, sb) in enumerate(breaks):
-        _q, side_n, sa_n, _sb = breaks[(i + 1) % len(breaks)]
-        ps = off[side] + sb + SKIRT_BREAK
-        pe = off[side_n] + sa_n - SKIRT_BREAK
-        if i == len(breaks) - 1:    # the last door's run goes round to the first door (the one door's, to itself)
-            pe += perim
-        if pe - ps < 0.05:          # two doors' architraves all but meet: no run between them
-            continue
-        path = [fr.point(side, sb + SKIRT_BREAK, 0.0, 0.0)]
-        for m in range(8):
-            w = order[m % 4]
-            c = off[w] + length[w] + perim * (m // 4)
-            if ps < c < pe:
-                cx, cy = ends[w]
-                path.append((cx, cy, 0.0))
-        path.append(fr.point(side_n, sa_n - SKIRT_BREAK, 0.0, 0.0))
-        runs.append(path)
-    return runs
-
-
-# a barred window (G14, the cell's): the grate's square iron bars in the reveal's room end, the glass's plane into the
-# wall and its iron frame
-BARRED_BAR = 0.024          # an upright's square section
-BARRED_FLAT = (0.05, 0.012)  # a cross bar's height and thickness
-BARRED_GRATE_O = (-0.05, -0.074)   # the uprights' room and far faces into the wall (the cross bars on their room
-# side, 3.8 cm in: nothing of the grate stands out of the wall face)
-BARRED_GLASS_O = -0.2       # the glass's plane, into the wall
-BARRED_FRAME = 0.03         # the light's iron frame on the glass, each side
-
-
-def barred_cuts(a0: float, a1: float, n: int) -> list:
-    """The centres of n bars spaced evenly across a0..a1 (n + 1 equal gaps)."""
-    return [a0 + (a1 - a0) * (i + 1) / (n + 1) for i in range(n)]
-
-
-def barred_one(fr: Frame, mt: dict, o: dict, w: dict, suffix: str) -> dict:
-    """A barred window (G14): a dressed stone surround proud of the wall face round the rectangular cut (its foot over
-    the capsule's top, R-O16), the cut lined in stone from the surround's face back past the glass (the jambs, the
-    soffit, the sill), a grate of square iron uprights and flat cross bars set into the lining at its room end, and a
-    fixed light of glass in an iron frame further in. No sashes, curtains or swag. Names Window_<id> and
-    WindowGlass_<id> as any v2 window; returns the same opening row (the moon comes through it)."""
-    side = o["side"]
-    sa, sb = sorted((fr.to_s(side, o["a"]), fr.to_s(side, o["b"])))
-    s, h = o["z0"], o["z1"]
-    stone, iron = mt["stone"], mt["iron"]
-    go = BARRED_GLASS_O
-    (_o, (dx, dy), (nx, ny), _L) = fr.wall_frame(side)
-    inward = np.array((nx, ny, 0.0))
-    along = np.array((dx, dy, 0.0))
-    up = np.array((0.0, 0.0, 1.0))
-    fw, ft, fb, pr = (rf.BARRED_SURROUND[k] for k in ("side", "head", "sill", "proud"))
     b = Builder()
-
-    def F(q, want):                    # q: [(s, z)...] on the surround's face, facing `want`
-        pts = [fr.point(side, a, pr, z) for a, z in q]
-        _face_toward(b, pts, [(a / 0.5, z / 0.5) for a, z in q], stone, want)
-
-    # the surround's face: the band under the sill, the band over the head, the two jambs' strips
-    F([(sa - fw, s - fb), (sb + fw, s - fb), (sb + fw, s), (sa - fw, s)], inward)
-    F([(sa - fw, h), (sb + fw, h), (sb + fw, h + ft), (sa - fw, h + ft)], inward)
-    F([(sa - fw, s), (sa, s), (sa, h), (sa - fw, h)], inward)
-    F([(sb, s), (sb + fw, s), (sb + fw, h), (sb, h)], inward)
-    # its outer edges, from the wall face to its face
-    for q, want in (([(sa - fw, s - fb), (sb + fw, s - fb)], -up), ([(sa - fw, h + ft), (sb + fw, h + ft)], up),
-                    ([(sa - fw, s - fb), (sa - fw, h + ft)], -along), ([(sb + fw, s - fb), (sb + fw, h + ft)], along)):
-        (a0, z0), (a1, z1) = q
-        pts = [fr.point(side, a0, 0.0, z0), fr.point(side, a1, 0.0, z1), fr.point(side, a1, pr, z1),
-               fr.point(side, a0, pr, z0)]
-        _face_toward(b, pts, [(0, 0), (1, 0), (1, 0.04), (0, 0.04)], stone, want)
-    # the stone lining round the cut (its foot the wall cut's, 1.6 cm under the sill), from the surround's face back
-    # past the glass, facing the opening's middle
-    sl = o.get("cut_z0", s)
-    line = [(sa, sl), (sb, sl), (sb, h), (sa, h)]
-    mid = ((sa + sb) / 2, (s + h) / 2)
-    for k in range(4):
-        (a0, z0), (a1, z1) = line[k], line[(k + 1) % 4]
-        want = along * (mid[0] - (a0 + a1) / 2) + up * (mid[1] - (z0 + z1) / 2)
-        L = math.hypot(a1 - a0, z1 - z0)
-        pts = [fr.point(side, a0, pr, z0), fr.point(side, a1, pr, z1), fr.point(side, a1, go - 0.04, z1),
-               fr.point(side, a0, go - 0.04, z0)]
-        _face_toward(b, pts, [(0, 0), (L / 0.5, 0), (L / 0.5, 0.5), (0, 0.5)], stone, want)
-    # the grate: the uprights from the sill to the soffit, the flat cross bars across them on the room side
-    nu, nc = w["bars"]
-    g0, g1 = BARRED_GRATE_O
-    hb = BARRED_BAR / 2
-    for c in barred_cuts(sa, sb, nu):
-        wall_box(b, fr, side, c - hb, c + hb, g1, g1 + BARRED_BAR, sl, h, iron)
-    fh, ft = BARRED_FLAT
-    for z in barred_cuts(s, h, nc):
-        wall_box(b, fr, side, sa, sb, g0, g0 + ft, z - fh / 2, z + fh / 2, iron)
-    # the light's iron frame on the glass's room side
-    f = BARRED_FRAME
-    for a0, a1, z0, z1 in ((sa, sb, sl, s + f), (sa, sb, h - f, h), (sa, sa + f, s + f, h - f),
-                           (sb - f, sb, s + f, h - f)):
-        wall_box(b, fr, side, a0, a1, go, go + 0.02, z0, z1, iron)
-    register(b.build(nm("Window" + suffix)), "window", o["id"])
-    g = Builder()
-    pts = [fr.point(side, sa + f, go, s + f), fr.point(side, sb - f, go, s + f), fr.point(side, sb - f, go, h - f),
-           fr.point(side, sa + f, go, h - f)]
-    _face_toward(g, pts, [(0, 0), (1, 0), (1, 1), (0, 1)], mt["glass"], inward)
-    gl = g.build(nm("WindowGlass" + suffix))
-    register(gl, "glass", o["id"] + ":glass")
-    return dict(id=o["id"], side=side, sa=sa, sb=sb, sill=s, head=h, glass_o=go,
-                centre=fr.point(side, (sa + sb) / 2, go, (s + h) / 2), outside=w.get("outside", "sky"))
+    b.sweep(prof, loop, mt["ceiling"], closed=True, uv_scale=3.0, step=0.2)
+    register(b.build(nm("Cornice")), "trim", "cornice")
 
 
 def wall_box(b: Builder, fr: Frame, side: str, s0: float, s1: float, o0: float, o1: float, z0: float, z1: float,
@@ -1811,29 +1371,12 @@ def architrave(b: Builder, fr: Frame, side: str, sa: float, sb: float, z0: float
 
 
 def build_door(fr: Frame, mt: dict) -> dict | None:
-    """The legacy path's door (the file's `door`): its knob toward +s for E or N, as the builder has always read it;
-    node names Door and DoorKnob."""
+    """The door: lining, stops, threshold, architrave and a closed four-panel leaf with a brass knob, a key escutcheon
+    and hinges; returns where the portal goes (the doorway's foot on the wall face)."""
     doors = [o for o in fr.openings if o["kind"] == "door"]
     if not doors:
         return None
-    return door_one(fr, mt, doors[0], CFG["door"].get("knob", "E") in ("E", "N"), "")
-
-
-def build_doors(fr: Frame, mt: dict) -> list:
-    """Every door of a v2 file, in the file's order: node names Door_<id> and DoorKnob_<id>; the knob at the end its
-    `knob` letter names, seen from inside (the wall coordinate s runs E, N, W, S round the S, E, N, W walls, so the
-    letter is the end at the higher s when it is that wall's: coupling 19 of the implementation plan)."""
-    return [door_one(fr, mt, o, o["spec"]["knob"] == rf.KNOB_DEFAULT[o["side"]], sfx(o["id"]))
-            for o in fr.openings if o["kind"] == "door"]
-
-
-def door_one(fr: Frame, mt: dict, o: dict, knob_right: bool, suffix: str, what: str = "door") -> dict:
-    """A door: lining, stops, threshold, architrave and a closed four-panel leaf with a brass knob, a key escutcheon
-    and hinges; returns where the portal goes (the doorway's foot on the wall face). A door of style `steel` is
-    steel_door's. With `what` "piece" (a door set into a wall-piece, G21: `fr` is then that face's FaceFrame) the two
-    objects are not registered here and come back as `objs` (door, knob): the piece's builder registers them."""
-    if (o.get("spec") or {}).get("style", "panel") == "steel":
-        return steel_door(fr, mt, o, knob_right, suffix)
+    o = doors[0]
     side, T = o["side"], fr.T
     sa, sb = sorted((fr.to_s(side, o["a"]), fr.to_s(side, o["b"])))
     z1 = o["z1"]
@@ -1879,6 +1422,7 @@ def door_one(fr: Frame, mt: dict, o: dict, knob_right: bool, suffix: str, what: 
             b.face([a0[i], a1[i], a1[j], a0[j]], [(0, 0), (0, 0.03), (0.5, 0.03), (0.5, 0)], wood)
         wall_box(b, fr, side, s0 + bev + 0.018, s1 - bev - 0.018, o_low, f_room - rec * 0.4, za + bev + 0.018,
                  zb - bev - 0.018, wood)
+    knob_right = CFG["door"].get("knob", "E") in ("E", "N")
     ks = (lb - 0.07) if knob_right else (la + 0.07)
     hs = la if knob_right else lb
     kz = lock_z + lock / 2
@@ -1893,14 +1437,12 @@ def door_one(fr: Frame, mt: dict, o: dict, knob_right: bool, suffix: str, what: 
     for hz in (lz0 + 0.24, lz1 - 0.25):
         p = fr.point(side, hs + (0.004 if hs == la else -0.004), f_room + 0.002, hz)
         mb.box(0.010, 0.006, 0.10, M=Matrix.Translation(Vector(p)) @ upright_rot(side), mat=iron.mat)
-    door = b.build(nm("Door" + suffix))
-    if what == "door":
-        register(door, "door", o["id"])
-    hw = mb.build(nm("DoorKnob" + suffix), col="room")
+    door = b.build(nm("Door"))
+    register(door, "door", o["id"])
+    hw = mb.build(nm("DoorKnob"), col="room")
     if hw is not None:
         uv_box(hw, 0.2)
-        if what == "door":
-            register(hw, "door", o["id"] + ":furniture")
+        register(hw, "door", o["id"] + ":furniture")
 
     # what of the door stands proud of the wall's face, for the collision (the wall's own slab is flat across the
     # doorway, and the capsule walked 6.4 cm into the brass knob): the architrave's two legs and the knob. Each box
@@ -1914,317 +1456,23 @@ def door_one(fr: Frame, mt: dict, o: dict, knob_right: bool, suffix: str, what: 
     coll = [cbox(sa - aw, sa + 0.008, -0.05, proud + 0.004, 0.0, z1 + aw),
             cbox(sb - 0.008, sb + aw, -0.05, proud + 0.004, 0.0, z1 + aw),
             cbox(ks - 0.029, ks + 0.029, -0.05, f_room + 0.07 + 0.024 + 0.002, kz - 0.029, kz + 0.029)]
-    out = dict(id=o["id"], side=side, sa=sa, sb=sb, foot=fr.point(side, (sa + sb) / 2, 0.0, 0.0), portal=o["portal"],
-               knob=fr.point(side, ks, f_room + 0.09, kz), collision=coll)
-    if what != "door":
-        out["objs"] = (door, hw)
-    return out
-
-
-STEEL = "#74767A"   # a steel door's sheet (G13, crumb_cold): galvanised grey, green above red, so never lilac
-
-
-def steel_door(fr: Frame, mt: dict, o: dict, knob_right: bool, suffix: str) -> dict:
-    """A cold-room door (G13, crumb_cold): a pressed-steel lining, stops and sill plate, a flat steel face frame in
-    place of the architrave, and a thick insulated leaf clad in sheet steel: a riveted border band 4 mm proud, a tall
-    kick plate and a middle rib, two iron strap hinges with their knuckles at the hinge edge, and a lever latch on a
-    back plate with its keeper on the frame. Node names as door_one's (Door_<id>, DoorKnob_<id>); M_steel is made on
-    first use, so a room without a steel door builds exactly as before."""
-    side, T = o["side"], fr.T
-    sa, sb = sorted((fr.to_s(side, o["a"]), fr.to_s(side, o["b"])))
-    z1 = o["z1"]
-    iron = mt["iron"]
-    steel = MATS[nm("M_steel")] if nm("M_steel") in MATS else \
-        RMat("M_steel", None, hex_lin(STEEL), rough=0.45, albedo=hex_lin(STEEL))
-    b = Builder()
-    lt, fw, fp = 0.03, 0.07, 0.012     # the lining; the face frame's width and projection
-    wall_box(b, fr, side, sa, sa + lt, -T, 0.0, 0.0, z1, steel)
-    wall_box(b, fr, side, sb - lt, sb, -T, 0.0, 0.0, z1, steel)
-    wall_box(b, fr, side, sa, sb, -T, 0.0, z1 - lt, z1, steel)
-    so0, so1 = -0.12, -0.10       # the stops, behind the leaf
-    wall_box(b, fr, side, sa + lt, sa + lt + 0.02, so0, so1, 0.0, z1 - lt, steel)
-    wall_box(b, fr, side, sb - lt - 0.02, sb - lt, so0, so1, 0.0, z1 - lt, steel)
-    wall_box(b, fr, side, sa + lt, sb - lt, so0, so1, z1 - lt - 0.02, z1 - lt, steel)
-    wall_box(b, fr, side, sa + lt, sb - lt, -T, 0.0, -0.03, 0.008, steel)      # the sill plate under the leaf
-    wall_box(b, fr, side, sa - fw, sa + 0.004, 0.0, fp, 0.0, z1 + fw, steel)    # the face frame: two legs, a head
-    wall_box(b, fr, side, sb - 0.004, sb + fw, 0.0, fp, 0.0, z1 + fw, steel)
-    wall_box(b, fr, side, sa + 0.004, sb - 0.004, 0.0, fp, z1 - 0.004, z1 + fw, steel)
-    # the leaf: 9 cm thick, its room face 1 cm back from the wall face, 2 mm clear of the lining
-    la, lb = sa + lt + 0.002, sb - lt - 0.002
-    lz0, lz1 = 0.010, z1 - lt - 0.002
-    f_room, f_back, band = -0.01, -0.10, 0.004
-    wall_box(b, fr, side, la, lb, f_back, f_room, lz0, lz1, steel)
-    bw, kick = 0.06, 0.25
-    mid = lz0 + 1.30
-    for s0, s1, za, zb in ((la, lb, lz1 - bw, lz1), (la, lb, lz0, lz0 + kick), (la, la + bw, lz0 + kick, lz1 - bw),
-                           (lb - bw, lb, lz0 + kick, lz1 - bw), (la + bw, lb - bw, mid - 0.03, mid + 0.03)):
-        wall_box(b, fr, side, s0, s1, f_room, f_room + band, za, zb, steel)
-    mb = wb.MB()
-    # rivets along the border band, every 20 cm or so
-    rv = []
-    n_s = max(2, int(round((lb - la - bw) / 0.2)))
-    n_z = max(2, int(round((lz1 - bw / 2 - lz0 - kick) / 0.2)))
-    for i in range(n_s + 1):
-        s_ = la + bw / 2 + (lb - la - bw) * i / n_s
-        rv += [(s_, lz1 - bw / 2), (s_, lz0 + kick - bw / 2)]
-    for j in range(1, n_z):
-        z_ = lz0 + kick - bw / 2 + (lz1 - bw / 2 - (lz0 + kick - bw / 2)) * j / n_z
-        rv += [(la + bw / 2, z_), (lb - bw / 2, z_)]
-    for s_, z_ in rv:
-        M = Matrix.Translation(Vector(fr.point(side, s_, f_room + band, z_))) @ face_rot(side)
-        mb.box(0.014, 0.014, 0.005, M=M, mat=steel.mat, base=True)
-    # two iron strap hinges from the hinge edge across the leaf, their knuckles at the edge
-    hs, dir_ = (la, 1.0) if knob_right else (lb, -1.0)
-    for hz in (lz0 + 0.40, lz1 - 0.40):
-        s_c = hs + dir_ * 0.24
-        M = Matrix.Translation(Vector(fr.point(side, s_c, f_room, hz))) @ face_rot(side)   # on the leaf, over the band
-        mb.box(0.46, 0.065, 0.012, M=M, mat=iron.mat, base=True) if side in ("N", "S") else \
-            mb.box(0.065, 0.46, 0.012, M=M, mat=iron.mat, base=True)
-        kn = Matrix.Translation(Vector(fr.point(side, hs - dir_ * 0.004, f_room + 0.006, hz - 0.08)))
-        mb.cyl(0.018, 0.018, 0.16, n=12, M=kn, mat=iron.mat)
-    # the lever latch: a back plate, a boss and a lever toward the hinge side; the keeper on the frame
-    ks = (lb - 0.09) if knob_right else (la + 0.09)
-    kz = lz0 + 1.0
-    M = Matrix.Translation(Vector(fr.point(side, ks, f_room + band, kz))) @ face_rot(side)
-    pz0, pz1 = kz - 0.13, kz + 0.13
-    wall_box(b, fr, side, ks - 0.035, ks + 0.035, f_room + band, f_room + band + 0.012, pz0, pz1, iron)
-    mb.cyl(0.022, 0.022, 0.05, n=14, M=M @ Matrix.Translation((0.0, 0.0, 0.012)), mat=iron.mat)
-    o_l = f_room + band + 0.012 + 0.05
-    pa_, pb_ = Vector(fr.point(side, ks, o_l, kz)), Vector(fr.point(side, ks - dir_ * 0.22, o_l, kz))
-    mb.tube([pa_, pb_], 0.014, n=10, mat=iron.mat)
-    ke = sb + 0.035 if knob_right else sa - 0.035
-    wall_box(b, fr, side, ke - 0.025, ke + 0.025, fp, fp + 0.035, kz - 0.07, kz + 0.07, iron)
-    door = b.build(nm("Door" + suffix))
-    register(door, "door", o["id"])
-    hw = mb.build(nm("DoorKnob" + suffix), col="room")
-    if hw is not None:
-        uv_box(hw, 0.2)
-        register(hw, "door", o["id"] + ":furniture")
-
-    def cbox(s0, s1, o0, o1, z0, z1_):
-        pts = [np.array(fr.point(side, s_, o_, z_)) for s_ in (s0, s1) for o_ in (o0, o1) for z_ in (z0, z1_)]
-        return tuple(round(float(v), 4) for v in (*np.min(pts, 0), *np.max(pts, 0)))
-
-    # what stands proud of the wall's face, for the collision (as door_one's): the face frame's legs with the keeper,
-    # and the latch with its lever (the capsule's side meets it, nothing can be stepped on)
-    lo_s, hi_s = sorted((ks, ks - dir_ * 0.22))
-    coll = [cbox(sa - fw, sa + 0.008, -0.05, fp + 0.04, 0.0, z1 + fw),
-            cbox(sb - 0.008, sb + fw, -0.05, fp + 0.04, 0.0, z1 + fw),
-            cbox(lo_s - 0.036, hi_s + 0.036, -0.05, o_l + 0.016, pz0, pz1)]
     return dict(id=o["id"], side=side, sa=sa, sb=sb, foot=fr.point(side, (sa + sb) / 2, 0.0, 0.0), portal=o["portal"],
-                knob=fr.point(side, ks, o_l, kz), collision=coll)
+                knob=fr.point(side, ks, f_room + 0.09, kz), collision=coll)
 
 
 # ---------------------------------------------------------------- the window
 
 
 def build_window(fr: Frame, mt: dict) -> dict | None:
-    """The legacy path's window (the file's `window`): node names Window, WindowGlass, SillSnow, WindowArchitrave,
-    Curtains, CurtainRod, Swag."""
+    """The window: plaster reveals, a painted box frame, two sashes with glazing bars and glass, a window board and
+    apron, an architrave, a stone sill outside with snow on it, and the round-3 curtains, rod and black swag at first
+    person's scale. Returns the opening (the moon comes through it)."""
     wins = [o for o in fr.openings if o["kind"] == "window"]
     if not wins:
         return None
-    return window_one(fr, mt, wins[0], CFG["window"], "", mt["curtain"])
-
-
-def build_windows(fr: Frame, mt: dict) -> list:
-    """Every window of a v2 file, in the file's order, each with its own numbers and curtains: node names
-    Window_<id> and the rest with the same suffix; ids <part>_<opening id>."""
-    out = []
-    lit = {o["id"] for o in moon_windows(fr)}       # a lancet's glass is brighter where the moon comes through it
-    for o in fr.openings:
-        if o["kind"] != "window":
-            continue
-        w = o["spec"]
-        if w.get("style") == "lancet":
-            out.append(lancet_one(fr, mt, o, w, sfx(o["id"]), o["id"] in lit))
-            continue
-        if w.get("style") == "barred":
-            out.append(barred_one(fr, mt, o, w, sfx(o["id"])))
-            continue
-        cm = curtain_mat(mt, w["curtain_colour"]) if w.get("curtains") else None
-        out.append(window_one(fr, mt, o, w, sfx(o["id"]), cm))
-    return out
-
-
-# a lancet's stained glass (G14, the chapel): each colour shown at its linear value times this level (scene-linear
-# display, as emit_display), brighter in a window a moon light names; and the glass's alpha (stained glass at night
-# lets little of the sky through)
-LANCET_LEVEL = {True: 0.45, False: 0.18}
-LANCET_ALPHA = 0.9
-LANCET_SURROUND = dict(side=0.1, head=0.11, sill=0.2, proud=0.02)   # the dressed stone round it on the wall face
-LANCET_GLASS_O = -0.2       # the glass's plane, into the wall
-
-
-def lancet_glass_mat(mt: dict, hexc: str, lit: bool):
-    """A lancet's glass of one colour, lit by the moon or dark: M_glass_lancet_<n>, made once each."""
-    tab = mt.setdefault("lancet_glass", {})
-    key = (hexc.upper(), bool(lit))
-    if key not in tab:
-        emit = tuple(v * LANCET_LEVEL[bool(lit)] for v in hex_lin(hexc))
-        tab[key] = RMat(f"M_glass_lancet_{len(tab) + 1}", None, (1, 1, 1), kind="glass", alpha=LANCET_ALPHA, emit=emit)
-    return tab[key]
-
-
-def lancet_outline(sa: float, sb: float, s: float, zs: float, h: float, n: int = 12) -> list:
-    """A lancet's outline in its wall's (s, z), anticlockwise in (s, z): the sill, the right jamb, the right arc
-    (centred on the left springing) up to the apex, the left arc (centred on the right springing) down to the left
-    springing. Convex. The apex is (the middle, h) and the arcs spring at zs."""
-    W, c = sb - sa, (sa + sb) / 2
-    a1 = math.acos(min(1.0, (c - sa) / W))          # the apex's angle at either springing (60 degrees, equilateral)
-    right = [(sa + W * math.cos(a1 * k / n), zs + W * math.sin(a1 * k / n)) for k in range(n + 1)]
-    left = [(sb - W * math.cos(a1 * k / n), zs + W * math.sin(a1 * k / n)) for k in range(n, -1, -1)]
-    right[-1] = left[0] = (c, h)
-    return [(sa, s), (sb, s)] + right + left[1:]
-
-
-def clip_convex(poly: list, clip: list) -> list:
-    """Sutherland-Hodgman: a polygon in the plane clipped to a convex anticlockwise one."""
-    out = list(poly)
-    for i in range(len(clip)):
-        (ax, ay), (bx, by) = clip[i], clip[(i + 1) % len(clip)]
-        inp, out = out, []
-        if not inp:
-            break
-
-        def inside(p, ax=ax, ay=ay, bx=bx, by=by):
-            return (bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax) >= -1e-12
-
-        def cross(p, q, ax=ax, ay=ay, bx=bx, by=by):
-            dx, dy = q[0] - p[0], q[1] - p[1]
-            den = (bx - ax) * dy - (by - ay) * dx
-            t = ((bx - ax) * (ay - p[1]) - (by - ay) * (ax - p[0])) / den if abs(den) > 1e-15 else 0.0
-            return (p[0] + t * dx, p[1] + t * dy)
-
-        for k in range(len(inp)):
-            p, q = inp[k], inp[(k + 1) % len(inp)]
-            if inside(q):
-                if not inside(p):
-                    out.append(cross(p, q))
-                out.append(q)
-            elif inside(p):
-                out.append(cross(p, q))
-    return out
-
-
-def _face_toward(b: Builder, pts: list, uvs: list, mat, want) -> None:
-    """A face whose normal points along `want` (its winding reversed when it does not)."""
-    P = [np.array(p, float) for p in pts]
-    n = np.zeros(3)
-    for i in range(1, len(P) - 1):
-        n += np.cross(P[i] - P[0], P[i + 1] - P[0])
-    if float(np.dot(n, want)) < 0:
-        pts, uvs = pts[::-1], uvs[::-1]
-    b.face(pts, uvs, mat)
-
-
-def lancet_one(fr: Frame, mt: dict, o: dict, w: dict, suffix: str, lit: bool) -> dict:
-    """A lancet (G14): the rectangular cut in the wall closed round a pointed outline by a dressed stone surround proud
-    of the wall face (its spandrels fill the cut's top corners), a stone soffit from the surround's face back past the
-    glass round the whole outline (the jambs, the arch, the sill), the leaded stained glass a grid of quarries clipped
-    to the outline, each quarry a colour of `glass` (the border, the field colours in turn by row, the head's tracery
-    over the springing), the lead cames across it on the room side. No sashes, curtains or swag. Names Window_<id> and
-    WindowGlass_<id> as any v2 window; returns the same opening row (the moon comes through it)."""
-    side = o["side"]
-    sa, sb = sorted((fr.to_s(side, o["a"]), fr.to_s(side, o["b"])))
-    s, h, zs = o["z0"], o["z1"], w["spring"]
-    stone = mt["stone"]
-    fw, ft, fb, pr = (LANCET_SURROUND[k] for k in ("side", "head", "sill", "proud"))
-    go = LANCET_GLASS_O
-    (_o, (dx, dy), (nx, ny), _L) = fr.wall_frame(side)
-    inward = np.array((nx, ny, 0.0))
-    along = np.array((dx, dy, 0.0))
-    up = np.array((0.0, 0.0, 1.0))
-    line = lancet_outline(sa, sb, s, zs, h)
-    n_arc = (len(line) - 2) // 2
-    right = line[2:3 + n_arc]                          # the right springing up to the apex
-    left = line[2 + n_arc:]                            # the apex down to the left springing
-    b = Builder()
-
-    def F(q, want):                    # q: [(s, z)...] on the surround's face, facing `want`
-        pts = [fr.point(side, a, pr, z) for a, z in q]
-        _face_toward(b, pts, [(a / 0.5, z / 0.5) for a, z in q], stone, want)
-
-    # the surround's face: the band under the sill, the band over the head, the jambs' strips, the arch's strips
-    F([(sa - fw, s - fb), (sb + fw, s - fb), (sb + fw, s), (sa - fw, s)], inward)
-    F([(sa - fw, h), (sb + fw, h), (sb + fw, h + ft), (sa - fw, h + ft)], inward)
-    F([(sa - fw, s), (sa, s), (sa, zs), (sa - fw, zs)], inward)
-    F([(sb, s), (sb + fw, s), (sb + fw, zs), (sb, zs)], inward)
-    for (a0, z0), (a1, z1) in zip(right, right[1:]):
-        F([(a0, z0), (sb + fw, z0), (sb + fw, z1), (a1, z1)], inward)
-    for (a0, z0), (a1, z1) in zip(left, left[1:]):     # from the apex down: z falls
-        F([(sa - fw, z1), (a1, z1), (a0, z0), (sa - fw, z0)], inward)
-    # its outer edges, from the wall face to its face
-    for q, want in (([(sa - fw, s - fb), (sb + fw, s - fb)], -up), ([(sa - fw, h + ft), (sb + fw, h + ft)], up),
-                    ([(sa - fw, s - fb), (sa - fw, h + ft)], -along), ([(sb + fw, s - fb), (sb + fw, h + ft)], along)):
-        (a0, z0), (a1, z1) = q
-        pts = [fr.point(side, a0, 0.0, z0), fr.point(side, a1, 0.0, z1), fr.point(side, a1, pr, z1),
-               fr.point(side, a0, pr, z0)]
-        _face_toward(b, pts, [(0, 0), (1, 0), (1, 0.04), (0, 0.04)], stone, want)
-    # the soffit round the outline, from the surround's face back past the glass, facing the opening's middle
-    mid = ((sa + sb) / 2, (s + h) / 2)
-    for k in range(len(line)):
-        (a0, z0), (a1, z1) = line[k], line[(k + 1) % len(line)]
-        want = along * (mid[0] - (a0 + a1) / 2) + up * (mid[1] - (z0 + z1) / 2)
-        L = math.hypot(a1 - a0, z1 - z0)
-        pts = [fr.point(side, a0, pr, z0), fr.point(side, a1, pr, z1), fr.point(side, a1, go - 0.04, z1),
-               fr.point(side, a0, go - 0.04, z0)]
-        _face_toward(b, pts, [(0, 0), (L / 0.5, 0), (L / 0.5, 0.5), (0, 0.5)], stone, want)
-    # the lead cames on the room side of the glass: the grid's lines inside the outline
-    nxg, nyg = w["panes"]
-    iron = mt["iron"]
-    W_ = sb - sa
-    cw, c0, c1 = 0.014, go + 0.004, go + 0.014
-
-    def span_z(a):                     # the outline's top over a point along the wall
-        return min(h, zs + math.sqrt(max(0.0, W_ ** 2 - (a - sa) ** 2)), zs + math.sqrt(max(0.0, W_ ** 2 - (sb - a) ** 2)))
-
-    def span_s(z):                     # the outline's two sides at a height
-        if z <= zs:
-            return sa, sb
-        r = math.sqrt(max(0.0, W_ ** 2 - (z - zs) ** 2))
-        return sb - r, sa + r
-
-    for i in range(1, nxg):
-        a = sa + W_ * i / nxg
-        wall_box(b, fr, side, a - cw / 2, a + cw / 2, c0, c1, s, span_z(a) - 0.01, iron)
-    for j in range(1, nyg):
-        z = s + (h - s) * j / nyg
-        l_, r_ = span_s(z + cw / 2)
-        if r_ - l_ > 0.04:
-            wall_box(b, fr, side, l_ + 0.01, r_ - 0.01, c0, c1, z - cw / 2, z + cw / 2, iron)
-    register(b.build(nm("Window" + suffix)), "window", o["id"])
-    # the stained glass: the quarries clipped to the outline, each its colour
-    cols = w["glass"]
-    g = Builder()
-    for j in range(nyg):
-        for i in range(nxg):
-            q0, q1 = sa + W_ * i / nxg, sa + W_ * (i + 1) / nxg
-            z0, z1 = s + (h - s) * j / nyg, s + (h - s) * (j + 1) / nyg
-            cell = clip_convex([(q0, z0), (q1, z0), (q1, z1), (q0, z1)], line)
-            if len(cell) < 3:
-                continue
-            if i in (0, nxg - 1) or j == 0:
-                hexc = cols[0]
-            elif (z0 + z1) / 2 > zs:
-                hexc = cols[-1]
-            else:
-                hexc = cols[1 + (j - 1) % max(1, len(cols) - 2)]
-            pts = [fr.point(side, a, go, z) for a, z in cell]
-            _face_toward(g, pts, [((a - sa) / W_, (z - s) / (h - s)) for a, z in cell],
-                         lancet_glass_mat(mt, hexc, lit), inward)
-    gl = g.build(nm("WindowGlass" + suffix))
-    register(gl, "glass", o["id"] + ":glass")
-    return dict(id=o["id"], side=side, sa=sa, sb=sb, sill=s, head=h, glass_o=go,
-                centre=fr.point(side, (sa + sb) / 2, go, (s + h) / 2), outside=w.get("outside", "sky"))
-
-
-def window_one(fr: Frame, mt: dict, o: dict, w: dict, suffix: str, curtain) -> dict:
-    """A window: plaster reveals, a painted box frame, two sashes with glazing bars and glass, a window board and
-    apron, an architrave, a stone sill outside with snow on it, and the round-3 curtains, rod and black swag at first
-    person's scale. Returns the opening (the moon comes through it)."""
+    o = wins[0]
+    w = CFG["window"]
     side, T = o["side"], fr.T
-    tag = (lambda k: f"{k}_{o['id']}") if suffix else (lambda k: k)     # the parts' ids: v2 carries the opening's
     sa, sb = sorted((fr.to_s(side, o["a"]), fr.to_s(side, o["b"])))
     s, h = o["z0"], o["z1"]
     paint, wall, glass = mt["paint"], mt["wall"], mt["glass"]
@@ -2281,13 +1529,13 @@ def window_one(fr: Frame, mt: dict, o: dict, w: dict, suffix: str, curtain) -> d
             panes.append((c0, c1, gz0, gz1, tc))
     # outside: the outer reveal round the frame, the stone sill with snow on it
     wall_box(b, fr, side, sa - 0.09, sb + 0.09, -T - 0.13, fo1, s - 0.07, s - 0.012, mt["stone"])
-    register(b.build(nm("Window" + suffix)), "window", o["id"])
+    register(b.build(nm("Window")), "window", o["id"])
     g = Builder()
     for c0, c1, z0, z1, tc in panes:
         p = [fr.point(side, c0, tc, z0), fr.point(side, c1, tc, z0), fr.point(side, c1, tc, z1),
              fr.point(side, c0, tc, z1)]
         g.face(p, [(0, 0), (1, 0), (1, 1), (0, 1)], glass)
-    gl = g.build(nm("WindowGlass" + suffix))
+    gl = g.build(nm("WindowGlass"))
     register(gl, "glass", o["id"] + ":glass")
     # snow on the outer sill: a rounded ridge
     sn = Builder()
@@ -2304,14 +1552,14 @@ def window_one(fr: Frame, mt: dict, o: dict, w: dict, suffix: str, curtain) -> d
                 pts = [fr.point(side, sa_, oa, s - 0.012 + za + wob), fr.point(side, sb_, oa, s - 0.012 + za + wob),
                        fr.point(side, sb_, ob, s - 0.012 + zb + wob), fr.point(side, sa_, ob, s - 0.012 + zb + wob)]
                 sn.face(pts, [(ua, k / 4), (ub, k / 4), (ub, (k + 1) / 4), (ua, (k + 1) / 4)], mt["snow"])
-    register(sn.build(nm("SillSnow" + suffix), smooth=True), "outside", tag("sill_snow"))
+    register(sn.build(nm("SillSnow"), smooth=True), "outside", "sill_snow")
     # the architrave, the curtains on their rod, the black swag
     a = Builder()
     architrave(a, fr, side, sa, sb, s, h, paint, plinth=False, foot=s - 0.032)
-    register(a.build(nm("WindowArchitrave" + suffix)), "trim", tag("window_architrave"))
-    curtains(fr, mt, side, sa, sb, s, h, w, curtain, suffix, tag)
+    register(a.build(nm("WindowArchitrave")), "trim", "window_architrave")
+    curtains(fr, mt, side, sa, sb, s, h, w)
     return dict(id=o["id"], side=side, sa=sa, sb=sb, sill=s, head=h, glass_o=-0.21,
-                centre=fr.point(side, (sa + sb) / 2, -0.21, (s + h) / 2), outside=w.get("outside", "snow"))
+                centre=fr.point(side, (sa + sb) / 2, -0.21, (s + h) / 2))
 
 
 def pleat_sheet(b: Builder, fr: Frame, side: str, s0: float, s1: float, out: float, z0: float, z1: float, mat,
@@ -2337,18 +1585,12 @@ def pleat_sheet(b: Builder, fr: Frame, side: str, s0: float, s1: float, out: flo
             b.face([p for p, _s, _z in q], [(sv / 0.27, z / 0.27) for _p, sv, z in q], mat)
 
 
-def curtains(fr: Frame, mt: dict, side: str, sa: float, sb: float, s: float, h: float, w: dict, curtain=None,
-             suffix: str = "", tag=lambda k: k) -> None:
-    """A window's curtains (when it has them: `curtains`, the legacy window always), the rod and the black swag
-    (`swag`); a window with neither has no rod."""
+def curtains(fr: Frame, mt: dict, side: str, sa: float, sb: float, s: float, h: float, w: dict) -> None:
     rod_z, rod_o = w["rod"], 0.10
-    if w.get("curtains", True):
-        c = Builder()
-        pleat_sheet(c, fr, side, sa - 0.10 - 0.36, sa + 0.03, rod_o - 0.01, 0.012, rod_z - 0.035, curtain, seed=0.4)
-        pleat_sheet(c, fr, side, sb - 0.03, sb + 0.10 + 0.36, rod_o - 0.01, 0.012, rod_z - 0.035, curtain, seed=2.2)
-        register(c.build(nm("Curtains" + suffix), smooth=True), "cloth", tag("curtains"))
-    elif not w.get("swag"):
-        return
+    c = Builder()
+    pleat_sheet(c, fr, side, sa - 0.10 - 0.36, sa + 0.03, rod_o - 0.01, 0.012, rod_z - 0.035, mt["curtain"], seed=0.4)
+    pleat_sheet(c, fr, side, sb - 0.03, sb + 0.10 + 0.36, rod_o - 0.01, 0.012, rod_z - 0.035, mt["curtain"], seed=2.2)
+    register(c.build(nm("Curtains"), smooth=True), "cloth", "curtains")
     # the rod: a wooden pole on two brackets with ball finials
     mb = wb.MB()
     pa = Vector(fr.point(side, sa - 0.52, rod_o, rod_z))
@@ -2360,9 +1602,9 @@ def curtains(fr: Frame, mt: dict, side: str, sa: float, sb: float, s: float, h: 
         q0 = Vector(fr.point(side, sv, 0.0, rod_z))
         q1 = Vector(fr.point(side, sv, rod_o, rod_z))
         mb.tube([q0, q1], 0.010, n=8, mat=mt["brass"].mat)
-    rod = mb.build(nm("CurtainRod" + suffix), col="room", smooth=True)
+    rod = mb.build(nm("CurtainRod"), col="room", smooth=True)
     uv_box(rod, 0.5)
-    register(rod, "trim", tag("curtain_rod"))
+    register(rod, "trim", "curtain_rod")
     if not w.get("swag"):
         return
     # the swag: plain matte black cloth across the top, hung from both ends, sagging in the middle, bellied out
@@ -2385,7 +1627,7 @@ def curtains(fr: Frame, mt: dict, side: str, sa: float, sb: float, s: float, h: 
         for i in range(cols):
             q = [grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]]     # along, then down: inward
             sw.face([p for p, _u, _v in q], [(u * 2.0, v) for _p, u, v in q], mt["black"])
-    register(sw.build(nm("Swag" + suffix), smooth=True), "cloth", tag("swag"))
+    register(sw.build(nm("Swag"), smooth=True), "cloth", "swag")
 
 
 # ---------------------------------------------------------------- the night outside
@@ -2398,9 +1640,7 @@ def look_sky() -> dict:
 
 def moon_dir(cfg: dict, fr: Frame, side: str) -> Vector:
     """The unit vector toward the moon: `azimuth` degrees from straight out of the window wall toward the wall's
-    +s side, at `elevation`; in a v2 file `bearing` (a compass angle) in its place: one Sun for the room."""
-    if is_v2() and cfg.get("bearing") is not None:
-        return Vector(rf.bearing_dir(cfg["bearing"], cfg["elevation"])).normalized()
+    +s side, at `elevation`."""
     nx, ny = _NORMALS[side]
     out = Vector((-nx, -ny, 0.0))
     (_o, (dx, dy), _n, _L) = fr.wall_frame(side)
@@ -2616,40 +1856,8 @@ def meshy_outside(fr: Frame, mt: dict, win: dict, P, ground_z, oc: dict, rng) ->
     return made
 
 
-def build_backdrop(fr: Frame, mt: dict, win: dict, moon: Vector) -> dict:
-    """What a window that says `sky` shows (a v2 file's window off the village view's wall): a level snow plain out to
-    the horizon and the sky dome round it, no village, no moon disc (G14 gives each window its own view). Names
-    Outside_Ground_<wall> and Outside_Sky_<wall>: one backdrop a wall."""
-    side = win["side"]
-    s0 = (win["sa"] + win["sb"]) / 2
-    T = fr.T
-    oc = CFG.get("outside") or {}
-    gz = float(oc.get("ground", -0.3))
-
-    def P(u, d, z):
-        return fr.point(side, s0 + u, -T - d, z)
-
-    ds = [0.0]
-    while ds[-1] < 200.0:
-        ds.append(ds[-1] + max(1.0, 0.1 * ds[-1]))
-    us = np.linspace(-120.0, 120.0, 25)
-    b = Builder()
-    for j in range(len(ds) - 1):
-        for i in range(len(us) - 1):
-            q = [(us[i], ds[j]), (us[i], ds[j + 1]), (us[i + 1], ds[j + 1]), (us[i + 1], ds[j])]
-            pts = [P(u, d, gz) for u, d in q]
-            if side in ("N", "W"):
-                pts, q = pts[::-1], q[::-1]
-            b.face(pts, [(u / 2.0, d / 2.0) for u, d in q], mt["snow"])
-    g = b.build(nm(f"Outside_Ground_{side}"))
-    _fix_up(g)
-    made = {"ground": register(g, "outside", f"ground_{side}")}
-    return outside_sky(fr, mt, win, moon, P, made, suffix=f"_{side}", disc=False)
-
-
-def outside_sky(fr: Frame, mt: dict, win: dict, moon: Vector, P, made: dict, suffix: str = "",
-                disc: bool = True) -> dict:
-    """The sky dome round the window (the half that can be seen through it) and the moon's disc (`disc`)."""
+def outside_sky(fr: Frame, mt: dict, win: dict, moon: Vector, P, made: dict) -> dict:
+    """The sky dome round the window (the half that can be seen through it) and the moon's disc."""
     side = win["side"]
     look = look_sky()
     R = 190.0
@@ -2671,8 +1879,8 @@ def outside_sky(fr: Frame, mt: dict, win: dict, moon: Vector, P, made: dict, suf
         for i in range(nu_):
             q = [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)]
             db.face([tuple(c0 + dirs[k] * R) for k in q], [(k[0] / nu_, k[1] / nv_) for k in q], mt["sky"])
-    dome = db.build(nm("Outside_Sky" + suffix))
-    made["sky"] = register(dome, "sky", "sky" + suffix.lower())
+    dome = db.build(nm("Outside_Sky"))
+    made["sky"] = register(dome, "sky", "sky")
     me = dome.data
     a = me.color_attributes.new(ATTR, "FLOAT_COLOR", "POINT")
     cols = np.zeros((len(me.vertices), 4), np.float32)
@@ -2682,8 +1890,6 @@ def outside_sky(fr: Frame, mt: dict, win: dict, moon: Vector, P, made: dict, suf
         cols[vi, 3] = 1.0
     a.data.foreach_set("color", cols.ravel())
     dome["wdi_sky_raw"] = True
-    if not disc:
-        return made
     mb = wb.MB()
     mpos = c0 + moon * (R - 5.0)
     mb.disc(R * math.tan(math.radians(0.55)), n=24, M=Matrix.Translation(mpos) @
@@ -2730,10 +1936,6 @@ def _cone(b: Builder, P, u, d, z0, r0, r1, h, mat, n=10) -> None:
 # ---------------------------------------------------------------- furniture (the round-3 kit at real size)
 
 PIECES: dict = {}           # id -> dict(obj, body box in world, ...)
-MODEL_OF: dict = {}         # id -> the model its builder is building (place_piece: `rise` for all but the photos)
-MADE: dict = {}             # id -> what a hearth or a day bed built (the manifest's `made`: a v2 piece's numbers)
-WALLS: dict = {}            # id -> a wall-piece's numbers (G21: meshy_room_file.wall_values), for its collision
-GREY = "#808080"            # a grey box's flat mid-grey (M_grey, made the first time a box is built)
 
 
 def spec_for(piece: dict) -> dict:
@@ -2813,29 +2015,8 @@ def place_piece(fr: Frame, piece: dict, ob, lo: Vector, hi: Vector) -> tuple:
         else:
             tx = ob_box[3] + gap - bx0
             ty = along - (by0 + by1) / 2
-    rise = float(piece.get("rise") or 0.0) if MODEL_OF.get(piece.get("id")) != "photos" else 0.0
-    # the piece's frame (its anchors, offsets and glows): the footprint's centre on the floor before the turn
-    PLACE_M[piece.get("id")] = (Matrix.Translation((tx, ty, rise)) @ R,
-                                Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z)))
-    if rise:    # a wall-hung piece (a letter box, a frame): lifted off the floor
-        ob.matrix_world = Matrix.Translation((tx, ty, rise)) @ R @ ob.matrix_world
-        return (bx0 + tx, by0 + ty, lo.z + rise, bx1 + tx, by1 + ty, hi.z + rise)
     ob.matrix_world = Matrix.Translation((tx, ty, 0.0)) @ R @ ob.matrix_world
     return (bx0 + tx, by0 + ty, lo.z, bx1 + tx, by1 + ty, hi.z)
-
-
-# A Poly Haven model's own material names become the room's datablock names (M_<name>, T_<name>), and none may carry a
-# banned word (the owner's rule, D7; room_checks/roomcfg.py BANNED scans every name in the file): the crumb rooms' and
-# the cellar's wall bulbs are Poly Haven's industrial_wall_sconce, whose materials become ..._wall_bracket. The scans
-# are still read and graded under their own names (SCAN_PX, SCAN_GRADE and the file paths are untouched).
-NAME_SWAP = (("sconce", "bracket"),)
-
-
-def clean_name(base: str) -> str:
-    """A datablock name with each banned word of NAME_SWAP replaced by its plain word, in lower case."""
-    for word, plain in NAME_SWAP:
-        base = re.sub(word, plain, base, flags=re.I)
-    return base
 
 
 SCAN_PX = {"GothicBed_01": 1024, "GothicCabinet_01": 1024, "ClassicConsole_01": 1024, "GothicCommode_01": 512,
@@ -2861,7 +2042,7 @@ def swap_ph_materials(ob, size: int = 512, tag: str | None = None, meshy_pct: fl
         base = re.sub(r"\.\d{3}$", "", mat.name)
         if tag:
             base = f"{tag}_{base}"
-        key = f"M_{clean_name(base)}"
+        key = f"M_{base}"
         if nm(key) in MATS:
             ob.data.materials[i] = MATS[nm(key)].mat
             continue
@@ -2890,8 +2071,7 @@ def swap_ph_materials(ob, size: int = 512, tag: str | None = None, meshy_pct: fl
             meshy = not os.path.exists(path)
             grade = None if meshy else SCAN_GRADE.get(base)
             if not meshy:
-                sim = scan_image(f"T_{clean_name(base)}", path, px, ao_path=ao, grade=grade,
-                                 contrast=il.get("scan_contrast"))
+                sim = scan_image(f"T_{base}", path, px, ao_path=ao, grade=grade, contrast=il.get("scan_contrast"))
             else:   # a packed or generated image (a Meshy model's): its own pixels, as Meshy made them
                 a = _srgb_to_lin(_pixels(img)[..., :3])
                 W, H = img.size
@@ -2902,7 +2082,7 @@ def swap_ph_materials(ob, size: int = 512, tag: str | None = None, meshy_pct: fl
                     # lighter texel kept), so the ink floor needs no extra light on the piece (the chest glowed in
                     # the bed's shadow) and no texel shows under ink
                     a = lift_dark(a, meshy_lift)
-                sim = save_image(f"T_{clean_name(base)}", np.clip(a, 0.0, 1.0))
+                sim = save_image(f"T_{base}", np.clip(a, 0.0, 1.0))
             rm = RMat(key, sim, (1.0, 1.0, 1.0), rough=0.6, albedo=tuple(scan_mean(sim)))
             if grade and grade.get("hot"):
                 rm.hot = tuple(float(v) for v in grade["hot"])
@@ -2915,228 +2095,20 @@ def swap_ph_materials(ob, size: int = 512, tag: str | None = None, meshy_pct: fl
     return used
 
 
-LIGHTS: list = []           # the room's night lights as built (resolve_lights): the rig's, the export's, the manifest's
-PLACE_M: dict = {}          # piece id -> (its placement matrix, its footprint's centre on the floor before the turn)
-
-
-def piece_point(pid: str, v) -> tuple:
-    """A point given in a piece's frame (the centre of its footprint on the floor, +x along its width, +y toward its
-    back, z up, before its face turn) in the world."""
-    M, c = PLACE_M[pid]
-    return tuple(M @ (c + Vector(tuple(float(x) for x in v))))
-
-
-def anchor_point(fr: Frame, r: dict, anchors: dict) -> tuple:
-    """A light's anchor in the world (R-L2, R-L3): a piece's named anchor, a point in a piece's frame (`offset`), a
-    world point (`at`), or a point against a wall's inner face (`wall`, `along`, `out`, `z`)."""
-    a = r["anchor"]
-    if "at" in a:
-        at = [float(v) for v in a["at"]]
-        return (at[0], at[1], at[2] if len(at) > 2 else float(a.get("z", 1.0)))
-    if "wall" in a:
-        side = a["wall"]
-        return tuple(float(v) for v in fr.point(side, fr.to_s(side, float(a["along"])), float(a.get("out", 0.12)),
-                                                 float(a["z"])))
-    if "offset" in a:
-        return piece_point(a["piece"], a["offset"])
-    key = f"{a['piece']}:{a.get('name') or 'flame'}"
-    if key not in anchors:
-        raise SystemExit(f"meshy_room_build: light {r['id']}: piece {a['piece']} built no anchor "
-                         f"{a.get('name') or 'flame'!r} (it built: {sorted(k for k in anchors if ':' in k) or 'none'})")
-    return anchors[key]
-
-
-def resolve_lights(fr: Frame, anchors: dict, flame, shown: str = "") -> list:
-    """The night lights the room builds (LIGHTS): each with its world point `at` (the flame anchor; a moon light has
-    none, it shines through its `window`), power, colour, radius, group, glow and the name it exports as. The legacy
-    path keeps its rig: the flame and the window, the look's lamp as CFG["candle"], Light_candle and Light_moon."""
-    rows = SPEC.get("lights") or []
-    if not is_v2():
-        out = []
-        lamp = next((r for r in rows if r["role"] != "moon"), None)
-        moon = next((r for r in rows if r["role"] == "moon"), None)
-        wins = [o for o in fr.openings if o["kind"] == "window"]
-        c = CFG["candle"]
-        if lamp is not None and flame is not None:
-            out.append(dict(lamp, at=flame, power=c["power"], color=c["color"], radius=c["radius"], glow=None,
-                            host=(lamp.get("anchor") or {}).get("piece"), export="Light_candle"))
-        if moon is not None and wins:
-            out.append(dict(moon, window=wins[0]["id"], at=None, glow=None, host=None, export="Light_moon"))
-        return out
-    vals = rf.light_values(rows, CFG["look"], CFG.get("candle"), shown=shown)
-    out = []
-    for r, v in zip(rows, vals):
-        L = dict(r, **v)
-        L["at"] = None if r["role"] == "moon" else anchor_point(fr, r, anchors)
-        L["host"] = (r.get("anchor") or {}).get("piece")
-        L["export"] = "Light_" + r["name"].replace(".", "_")
-        L["glowDefault"] = "glow" not in r      # the flame cone a `flame` anchor gets unless the entry says
-        out.append(L)
-        for pid, p_ in PIECES.items():          # a grey box is closed: a light inside one lights nothing
-            b_ = p_["box"]
-            if L["at"] is not None and p_["spec"].get("model") == "box" and all(
-                    b_[i] + 0.01 < L["at"][i] < b_[i + 3] - 0.01 for i in range(3)):
-                NOTES.append(f"light {r['id']} stands inside the grey box {pid}: it lights nothing outside it (give "
-                             f"its anchor a point outside the box)")
-                log("WARNING", NOTES[-1])
-    return out
-
-
-def pool_points(lights: list) -> list:
-    """The points of the lights whose pools set the exposure (the loader's exposureFrom)."""
-    want = set(SPEC.get("exposureFrom") or ())
-    return [L["at"] for L in lights if L["id"] in want and L["at"] is not None]
-
-
-# the glows (5e): an emissive mesh, unlit at its emit_display colour, hidden in the bake, exported unlit
-def glow_mat(mt: dict, material: str):
-    """A glow's material: M_flame (the candles'), or M_bulb, M_coal, M_teal made on first use."""
-    if material == "flame":
-        return mt["flame"]
-    key = nm(rf.emit_key(material))
-    return MATS[key] if key in MATS else RMat(rf.emit_key(material), None, (1, 1, 1), kind="emit")
-
-
-def glow_shape(b: Builder, c, shape: str, size, mat, R: Matrix) -> None:
-    """One glow at the world point `c`: a cone or a box standing on it, a sphere round it, a card (a flat quad)
-    upright on it facing the frame's front (-y turned by R)."""
-    c = Vector(c)
-    if shape == "box":
-        w, d, h = (float(v) for v in size)
-        b.box((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h), mat, M=Matrix.Translation(c) @ R)
-    elif shape == "cone":
-        r_, h = float(size[0]), float(size[1])
-        n = 10
-        for k in range(n):
-            a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
-            p0 = c + Vector((r_ * math.cos(a0), r_ * math.sin(a0), 0.0))
-            p1 = c + Vector((r_ * math.cos(a1), r_ * math.sin(a1), 0.0))
-            b.face([p0, p1, c + Vector((0.0, 0.0, h))], [(k / n, 0), ((k + 1) / n, 0), ((k + 0.5) / n, 1)], mat)
-            b.face([p1, p0, c], [((k + 1) / n, 0), (k / n, 0), ((k + 0.5) / n, 0.5)], mat)
-    elif shape == "sphere":
-        r_ = float(size[0])
-        nu, nv = 10, 6
-        ring = [[c + Vector((r_ * math.sin(math.pi * j / nv) * math.cos(2 * math.pi * i / nu),
-                             r_ * math.sin(math.pi * j / nv) * math.sin(2 * math.pi * i / nu),
-                             r_ * math.cos(math.pi * j / nv))) for i in range(nu)] for j in range(nv + 1)]
-        for j in range(nv):
-            for i in range(nu):
-                i1 = (i + 1) % nu
-                uv = [(i / nu, j / nv), (i / nu, (j + 1) / nv), ((i + 1) / nu, (j + 1) / nv), ((i + 1) / nu, j / nv)]
-                q = [ring[j][i], ring[j + 1][i], ring[j + 1][i1], ring[j][i1]]
-                if j == 0:              # the poles are triangles
-                    b.face(q[:3], uv[:3], mat)
-                elif j == nv - 1:
-                    b.face([q[0], q[1], q[3]], [uv[0], uv[1], uv[3]], mat)
-                else:
-                    b.face(q, uv, mat)
-    else:   # card
-        w, h = float(size[0]), float(size[1])
-        q = [c + R @ Vector(v) for v in ((-w / 2, 0.0, 0.0), (w / 2, 0.0, 0.0), (w / 2, 0.0, h), (-w / 2, 0.0, h))]
-        b.face(q, [(0, 0), (1, 0), (1, 1), (0, 1)], mat)
-
-
-def face_turn(pid: str | None) -> Matrix:
-    """A piece's face turn (identity for none)."""
-    if pid is None or pid not in PIECES:
-        return Matrix.Identity(4)
-    return face_matrix(PIECES[pid]["piece"].get("face", "S"))
-
-
-def build_glows(mt: dict, lights: list) -> list:
-    """The lights' glows (`glow`, the flame cone for a `flame` anchor whose piece built no flame of its own) and the
-    pieces' light-less glows (`spec.glow`), each one mesh named <piece>_glow (or <light>_glow), registered `emit`:
-    left out of the bake and of the exposure's hot set (`wdi_split_of` the host's name), exported unlit at its
-    emit_display colour. Returns the rows for the manifest."""
-    rows = []
-    own_flame = {r["id"].split(":", 1)[0] for r in OBJS if r["what"] == "emit" and r["id"].endswith(":flame")}
-    todo = []
-    for L in lights:
-        g = L.get("glow")
-        if not g or L["at"] is None:
-            continue
-        if L["host"] in own_flame and L.get("glowDefault"):
-            continue    # the candle kit's own flame stands there already
-        R = face_turn(L["host"])
-        pts = [tuple(Vector(L["at"]) + R @ Vector(tuple(float(v) for v in q))) for q in (g.get("at") or [(0, 0, 0)])]
-        todo.append((L["host"], L["host"] or L["name"], L["id"], g, pts, R))
-    for pid, g in rf.piece_glows(CFG, CFG["look"]).items():
-        todo.append((pid, pid, None, g, [piece_point(pid, q) for q in g["at"]], face_turn(pid)))
-    seen = {}
-    for host, base, lid, g, pts, R in todo:
-        b = Builder()
-        mat = glow_mat(mt, g["material"])
-        for c in pts:
-            glow_shape(b, c, g["shape"], g["size"], mat, R)
-        stem = base.replace(".", "_") + "_glow"
-        seen[stem] = seen.get(stem, 0) + 1
-        if seen[stem] > 1:
-            stem += f"_{seen[stem]}"
-        ob = b.build(nm(stem))
-        if ob is None:
-            continue
-        if host is not None and host in PIECES:
-            ob["wdi_split_of"] = PIECES[host]["obj"].name
-        register(ob, "emit", (host or base) + ":glow" + (f":{lid}" if lid else ""))
-        rows.append(dict(name=ob.name, light=lid, piece=host, shape=g["shape"], material=rf.emit_key(g["material"]),
-                         points=[[round(float(v), 3) for v in c] for c in pts]))
-    return rows
-
-
-TEXTURE_MATS = (("wall_plaster", ("M_wall", "M_ceiling", "M_paint")), ("joinery", ("M_wood", "M_outside_wall")),
-                ("linen", ("M_linen",)), ("coverlet", ("M_coverlet",)), ("snow", ("M_snow",)),
-                ("stone_wall", ("M_stone_wall",)))
-
-
-def texture_roles(used: set, floor_role: str, rug: bool) -> list:
-    """The texture roles a room used, from the room materials its meshes keep (`used`: names without the room's
-    prefix): the floor's, the plaster, the joinery, the linen, the curtains' and a day bed's blanket's wool
-    (M_curtain, M_curtain_<n>, M_blanket), the coverlet, the snow, a stone hearth's stone, and the rug's carpet."""
-    out = [floor_role]
-    out += [role for role, mats in TEXTURE_MATS if any(m in used for m in mats)]
-    if any(m in ("M_curtain", "M_blanket") or m.startswith("M_curtain_") for m in used):
-        out.append("wool")
-    if rug:
-        out.append("carpet")
-    return out
-
-
 def build_furniture(fr: Frame, mt: dict) -> dict:
     """Every piece of the room's file, at real size, against its wall; returns the light anchors (the flame)."""
     anchors = {}
     for piece in CFG["pieces"]:
         pid = piece["id"]
-        res = (SPEC.get("pieces") or {}).get(pid) or {}
-        if res.get("fromScene"):    # a run's or a footprint prop's null, taken from the scene (R-P6): CFG keeps it
-            piece = dict(piece, place=tuple(res["place"]))
-            if res.get("size"):
-                piece["spec"] = dict(piece["spec"], size=tuple(res["size"]))
         spec = spec_for(piece)
         model = spec.get("model")
         name = nm(pid.replace(".", "_"))
-        MODEL_OF[pid] = model
-        if model == "box":
-            ob, box, info = build_box(fr, piece, spec, name)
-            for k_, v_ in info.items():
-                anchors.setdefault(f"{pid}:{k_}", v_)
-        elif model == "wall":
-            ob, box = build_wall(fr, piece, spec, name, mt)     # a wall-piece (G21)
-        elif model == "door":
-            ob, box = build_wall_door(fr, piece, name, mt)      # a door set into a wall-piece (G21)
-        elif model == "rug":
+        if model == "rug":
             ob, box = build_rug(fr, piece, spec, name)
         elif model == "photos":
             ob, box = build_photos(fr, piece, name)
         elif model == "meshy":
             ob, box = build_meshy(fr, piece, spec, name)
-        elif model == "hearth":
-            ob, box, info, made = build_hearth(fr, piece, spec, name, mt)
-            for k_, v_ in info.items():
-                anchors.setdefault(f"{pid}:{k_}", v_)
-            MADE[pid] = made
-        elif model == "ph" and isinstance(spec.get("bed"), dict) and spec["bed"].get("kind", "gothic") != "gothic":
-            ob, box, made = build_day_bed(fr, piece, spec, name, mt)     # a bed object (G7): {"kind": "day", ...}
-            MADE[pid] = made
         elif model == "ph" and spec.get("bed"):
             ob, box, extra = build_bed(fr, piece, spec, name, mt)
             anchors.update(extra)
@@ -3146,15 +2118,9 @@ def build_furniture(fr: Frame, mt: dict) -> dict:
             ob, box, info = build_ph_kit(fr, piece, spec, name, mt)
             if "flame" in info:
                 anchors["flame"] = info["flame"]
-            for k_, v_ in info.items():         # each piece's own anchors, for a v2 file's lights
-                anchors.setdefault(f"{pid}:{k_}", v_)
         else:
             raise SystemExit(f"meshy_room_build: no first-person builder for {pid} (model {model})")
         PIECES[pid] = dict(obj=ob, box=box, spec=spec, piece=piece)
-        if pid in PLACE_M:      # any model's `spec.anchors` (a box's are its own already), in the piece's frame
-            for k_, v_ in (spec.get("anchors") or {}).items():
-                anchors.setdefault(f"{pid}:{k_}", piece_point(pid, v_))
-        piece_rules(fr, pid, box)
         tile = next(((p["x"], p["y"]) for p in fr.room.props if p["id"] == pid), None) or \
             next(((s["x"], s["y"]) for s in fr.room.spots if s["id"] == pid), None)
         register(ob, "piece", pid, tile=tile, model=model, slug=spec.get("slug") or spec.get("name"), box=box)
@@ -3162,479 +2128,6 @@ def build_furniture(fr: Frame, mt: dict) -> dict:
             f"[{', '.join(f'{v:.2f}' for v in box)}] size {box[3] - box[0]:.2f} x {box[4] - box[1]:.2f} x "
             f"{box[5] - box[2]:.2f}")
     return anchors
-
-
-def build_box(fr: Frame, piece: dict, spec: dict, name: str):
-    """A grey box (room file v2, G5): a piece with no model yet, at its real size ([w, d, h]: w along its front, d
-    deep, h high), in one flat mid-grey (M_grey), labelled (`wdi_label`, `wdi_grey`), baked and split like any piece;
-    its collision comes from the same raster. Returns the box and its anchors in the world (an oven's fire, a bar's
-    lamp: `spec.anchors`, in the piece's frame before its face turn)."""
-    w, d, h = (float(v) for v in spec["size"])
-    wood = spec.get("finish", "grey") == "wood"     # a beam or a rafter in the room's joinery (G11's first part)
-    key = nm("M_wood" if wood else "M_grey")
-    mat = MATS[key] if key in MATS else RMat("M_grey", None, hex_lin(GREY), rough=0.8, albedo=hex_lin(GREY),
-                                             note="grey boxes: pieces with no model yet")
-    b = Builder()
-    b.box((-w / 2, -d / 2, 0.0), (w / 2, d / 2, h), mat)
-    ob = b.build(name)
-    ob["wdi_grey"] = not wood
-    ob["wdi_label"] = str(spec["label"])
-    box = place_piece(fr, piece, ob, Vector((-w / 2, -d / 2, 0.0)), Vector((w / 2, d / 2, h)))
-    info = {k: tuple(ob.matrix_world @ Vector(tuple(v))) for k, v in (spec.get("anchors") or {}).items()}
-    return ob, box, info
-
-
-class FaceFrame:
-    """A wall-piece's face as the shell door's joinery reads a wall (G21): `wall_frame` gives the face's own origin, its
-    direction along (the room on its left), its outward normal and its length whatever side letter is asked, and
-    `to_s` and `point` are Frame's; `T` the depth the door's lining runs into the block."""
-
-    def __init__(self, origin, du, normal, length: float, T: float):
-        self._f = (tuple(origin), tuple(du), tuple(normal), float(length))
-        self.T = float(T)
-
-    def wall_frame(self, side: str):
-        return self._f
-
-    to_s = Frame.to_s
-    point = Frame.point
-
-
-def wall_doors(pid: str) -> list:
-    """The door pieces set into wall-piece `pid` (G21), each (piece, the loader's numbers), in the file's order."""
-    fr = FRAME[0]
-    out = []
-    for i, q in enumerate(CFG["pieces"]):
-        qs = q.get("spec") or {}
-        if qs.get("model") == "door" and qs.get("in") == pid:
-            earlier = {r["id"]: r for r in CFG["pieces"][:i]}
-            out.append((q, rf.wall_door_values(q, earlier, CFG, (fr.x0, fr.y0, fr.x1, fr.y1), f"piece {q['id']}")))
-    return out
-
-
-def polyline_cut(pts: list, drop: list) -> list:
-    """The parts of a polyline [(x, y, z), ...] outside the distance intervals `drop` [(d0, d1), ...] along it."""
-    P = [np.asarray(q, float) for q in pts]
-    acc = [0.0]
-    for a, b in zip(P, P[1:]):
-        acc.append(acc[-1] + float(np.linalg.norm(b - a)))
-    total = acc[-1]
-    keep, at = [], 0.0
-    for d0, d1 in sorted(drop):
-        if d0 > at + 1e-6:
-            keep.append((at, min(d0, total)))
-        at = max(at, d1)
-    if at < total - 1e-6:
-        keep.append((at, total))
-
-    def point(d):
-        for k in range(len(P) - 1):
-            if d <= acc[k + 1] + 1e-9:
-                t = (d - acc[k]) / max(acc[k + 1] - acc[k], 1e-12)
-                return tuple(P[k] + (P[k + 1] - P[k]) * t)
-        return tuple(P[-1])
-
-    out = []
-    for a, b in keep:
-        if b - a < 0.05:
-            continue
-        run = [point(a)] + [tuple(P[k]) for k in range(1, len(P) - 1) if a + 1e-6 < acc[k] < b - 1e-6] + [point(b)]
-        out.append(run)
-    return out
-
-
-def wall_trims(fr: Frame, mt: dict, pid: str, wv: dict, doors: list) -> None:
-    """A wall-piece's skirting (broken at its doors), picture rail and cornice, the room's own profiles swept along its
-    built faces (each run of faces between the room's walls, or the whole loop); node names <piece>_Skirting,
-    <piece>_PictureRail and <piece>_Cornice. A trim given as null is not built."""
-    H = fr.H
-    edges = wv["edges"]
-    n = len(edges)
-    runs = []
-    if all(e["built"] for e in edges):
-        runs.append((list(range(n)), True))
-    else:
-        k0 = next(k for k in range(n) if not edges[k]["built"])
-        cur = []
-        for j in range(1, n + 1):
-            k = (k0 + j) % n
-            if edges[k]["built"]:
-                cur.append(k)
-            elif cur:
-                runs.append((cur, False))
-                cur = []
-        if cur:
-            runs.append((cur, False))
-    base = pid.replace(".", "_")
-    sk, pr, co = CFG.get("skirting"), CFG.get("picture_rail"), CFG.get("cornice")
-    bs, br, bc = Builder(), Builder(), Builder()
-    for ks, closed in runs:
-        pts = [(edges[ks[0]]["start"][0], edges[ks[0]]["start"][1], 0.0)]
-        offs = {}
-        acc = 0.0
-        for k in ks:
-            e = edges[k]
-            offs[k] = acc
-            acc += e["length"]
-            pts.append((e["start"][0] + e["dir"][0] * e["length"], e["start"][1] + e["dir"][1] * e["length"], 0.0))
-        loop = pts[:-1] if closed else pts
-        if sk is not None:
-            drop = []
-            for _q, dv in doors:
-                k = next((k for k in ks if edges[k]["start"] == dv["edge"]["start"] and
-                          edges[k]["face"] == dv["face"]), None)
-                if k is not None:
-                    c = offs[k] + dv["at"]
-                    drop.append((c - dv["width"] / 2 - SKIRT_BREAK, c + dv["width"] / 2 + SKIRT_BREAK))
-            if closed and not drop:
-                bs.sweep(skirting_profile(sk), loop, mt["wood"], closed=True, uv_scale=2.0, step=0.05)
-            else:
-                path = loop + [loop[0]] if closed else loop
-                for part in polyline_cut(path, drop):
-                    bs.sweep(skirting_profile(sk), part, mt["wood"], uv_scale=2.0, step=0.08)
-        if pr is not None:
-            br.sweep(rail_profile(pr), loop, mt["wood"], closed=closed, uv_scale=2.0, step=0.2)
-        if co is not None:
-            bc.sweep(cornice_profile(co, H), loop, mt["ceiling"], closed=closed, uv_scale=3.0, step=0.2)
-    for b, stem, tag in ((bs, "Skirting", "skirting"), (br, "PictureRail", "picture_rail"), (bc, "Cornice", "cornice")):
-        ob = b.build(nm(f"{base}_{stem}"))
-        if ob is not None:
-            register(ob, "trim", f"{pid}:{tag}")
-
-
-def build_wall(fr: Frame, piece: dict, spec: dict, name: str, mt: dict):
-    """A wall-piece (G21): the block's faces from its outline in the room's wall plaster, 5 cm by 10 cm grids as the
-    shell's walls (their lines through its doors' edges and just clear of the trims), each face on the room's own wall
-    left out, no top (it stands to the ceiling), a hole in its face for each door set into it; its trims (wall_trims).
-    Its collision is the loader's boxes (collision()). Returns the object and its bounding box."""
-    pid = piece["id"]
-    wv = rf.wall_values(piece, fr.H, (fr.x0, fr.y0, fr.x1, fr.y1), f"piece {pid}")
-    H = fr.H
-    doors = wall_doors(pid)
-    sk_, pr_, co_ = CFG.get("skirting"), CFG.get("picture_rail"), CFG.get("cornice")
-    trim_z = ([sk_ + 0.006] if sk_ is not None else []) + \
-        ([pr_ - 0.026, pr_ + 0.026] if pr_ is not None else []) + ([H - co_ - 0.008] if co_ is not None else [])
-    b = Builder()
-    for e in wv["edges"]:
-        if not e["built"]:
-            continue
-        (ox, oy), (dx, dy), L = e["start"], e["dir"], e["length"]
-        spans = [(dv["at"] - dv["width"] / 2, dv["at"] + dv["width"] / 2, dv["height"]) for _q, dv in doors
-                 if dv["edge"]["start"] == e["start"] and dv["face"] == e["face"]]
-        us = grid_levels(L, 0.05, [v for a, b_, _z in spans for v in (a, b_)])
-        vs = grid_levels(H, 0.1, [z for _a, _b, z in spans] + trim_z)
-
-        def skip(i, j, spans=spans, L=L, us=us, vs=vs):
-            sm, zm = (us[i] + us[i + 1]) / 2 * L, (vs[j] + vs[j + 1]) / 2 * H
-            return any(a < sm < b_ and zm < z1 for a, b_, z1 in spans)
-
-        b.quad_grid((ox, oy, 0.0), (dx * L, dy * L, 0.0), (0.0, 0.0, H), 0, 0, mt["wall"], skip=skip, flip=True,
-                    uv_fn=lambda p, dx=dx, dy=dy: ((p[0] * dx + p[1] * dy) / 3.0, p[2] / 3.0), us=us, vs=vs)
-    ob = b.build(name)
-    WALLS[pid] = wv
-    wall_trims(fr, mt, pid, wv, doors)
-    x0, y0, x1, y1 = wv["box"]
-    return ob, (x0, y0, 0.0, x1, y1, H)
-
-
-def build_wall_door(fr: Frame, piece: dict, name: str, mt: dict):
-    """A door set into a wall-piece's face (G21: the manor's locked study door): the shell door's joinery, leaf and
-    knob (door_one) built on the face through a FaceFrame, its lining run into the block; no portal. The knob is a part
-    of the piece (<id>:knob). Returns the door and its body box (from the floor: the threshold's 3 cm under the boards
-    is joinery in the floor, as a shell door's)."""
-    pid = piece["id"]
-    i = next(k for k, q in enumerate(CFG["pieces"]) if q["id"] == pid)
-    dv = rf.wall_door_values(piece, {r["id"]: r for r in CFG["pieces"][:i]}, CFG, (fr.x0, fr.y0, fr.x1, fr.y1),
-                             f"piece {pid}")
-    e = dv["edge"]
-    (sx, sy), (dx, dy), L = e["start"], e["dir"], e["length"]
-    nx, ny = -dy, dx                                   # the edge's left: out of the block (a clockwise outline)
-    T = fr.T
-    fx, fy = sx + dx * dv["at"], sy + dy * dv["at"]
-    if not rf._in_poly(dv["wall"]["outline"], fx - nx * (T + 0.02), fy - ny * (T + 0.02)):
-        T = 0.1                                        # a thin wall-piece: the lining runs 10 cm in
-    ff = FaceFrame((sx, sy), (dx, dy), (nx, ny), L, T)
-
-    def along(s_):
-        return sx + dx * s_ if dx else sy + dy * s_
-
-    w = dv["width"]
-    o = dict(kind="door", side=dv["side"], a=along(dv["at"] - w / 2), b=along(dv["at"] + w / 2), z0=0.0,
-             z1=dv["height"], id=pid, portal=None, spec=dict(style="panel", knob=dv["knob"]))
-    res = door_one(ff, mt, o, dv["knob"] == rf.KNOB_DEFAULT[dv["side"]], sfx(pid), what="piece")
-    door, hw = res["objs"]
-    bb = [world_bbox(door)] + ([world_bbox(hw)] if hw is not None else [])
-    if hw is not None:
-        register(hw, "piece", pid + ":knob")
-    MADE[pid] = dict(wall=dv["host"], face=dv["face"], at=round(dv["at"], 4), width=w, height=dv["height"],
-                     knob=dv["knob"], foot=[round(v, 4) for v in (fx, fy)])
-    return door, (min(q[0] for q in bb), min(q[1] for q in bb), 0.0, max(q[3] for q in bb), max(q[4] for q in bb),
-                  max(q[5] for q in bb))
-
-
-def hearth_mat(mt: dict, surface: str):
-    """A hearth's surface: M_marble (the washstand's slab, made here when no washstand made it), M_stone_wall (the
-    cached `stone_wall` scan, rock_wall_08, tiled every 0.5 m) or M_iron."""
-    if surface == "iron":
-        return mt["iron"]
-    if surface == "marble":
-        key = nm("M_marble")
-        return MATS[key] if key in MATS else RMat("M_marble", None, hex_lin("#C8C2B6"), rough=0.3,
-                                                  albedo=hex_lin("#C8C2B6"))
-    key = nm("M_stone_wall")
-    if key in MATS:
-        return MATS[key]
-    img = scan_image("T_stone_wall", mib.mr.texture_path("stone_wall", "diff", res="1k"), 512)
-    f = (0.92, 0.9, 0.86)
-    return RMat("M_stone_wall", img, f, rough=0.95, albedo=tuple(scan_mean(img) * np.array(f)),
-                note="a stone hearth: the stone_wall role's scan")
-
-
-def hearth_soot():
-    """The firebox's lining: a dull sooty brown-black, lighter than the ink (#12141C)."""
-    key = nm("M_soot")
-    return MATS[key] if key in MATS else RMat("M_soot", None, hex_lin("#2B2522"), rough=0.95, albedo=hex_lin("#2B2522"),
-                                              note="a hearth's firebox lining")
-
-
-def build_hearth(fr: Frame, piece: dict, spec: dict, name: str, mt: dict):
-    """A hearth (room file v2, G6: styles `surround`, `stone` and `inglenook`), box-built in the room's own materials in
-    the piece's frame (x along its width, its back against the wall at +d/2, its front -y): the body with the firebox's
-    mouth (two jambs and the frieze over the mouth), the firebox lined in soot with an iron grate in it, the mantel
-    shelf (marble on a surround, a timber shelf and a timber lintel over the mouth on a stone hearth), the chimney
-    breast above the mantel; an inglenook's mouth runs up to its timber lintel beam (no frieze), its recess has cheeks
-    in its own surface, a sooted back and throat, and a timber seat against each cheek with the grate between them, and the `dress` over the mantel: each Poly Haven model through ph_object (a mirror with
-    "cloth" hung in plain matte black cloth by mirror_cloths and its glass blackened by mirror_glass_to_cloth, both
-    unchanged), each labelled box a grey box of its own. The coals' glow is built with the lights' glows
-    (build_glows, from meshy_room_file.piece_glows), split from this piece. Returns (object, box, its anchors in the
-    world: `fire` and any of `spec.anchors`, the manifest's `made`)."""
-    pid = piece["id"]
-    hv = rf.hearth_values(spec, fr.H, f"piece {pid}")   # the file passed these rules already (derive)
-    if hv["style"] == "oven":
-        return build_oven(fr, piece, name, mt, hv)
-    w, d, _h = hv["size"]
-    body, sh, fb, br = hv["body"], hv["shelf"], hv["firebox"], hv["breast"]
-    surf = hearth_mat(mt, hv["surface"])
-    stone = hv["style"] == "stone"
-    ingle = hv["style"] == "inglenook"
-    shelf_mat = mt["wood"] if stone or ingle else surf
-    soot = hearth_soot()
-    ow, oh = hv["opening"]
-    z0, z1 = sh["z0"], sh["z1"]
-    bx0, bx1, yf, yb = body["x0"], body["x1"], body["y0"], body["y1"]
-    fy1 = fb["y1"]
-    b = Builder()
-    # the body: two jambs, the frieze over the mouth, the block behind the firebox; no faces against the wall, the
-    # floor or a neighbour (the firebox's own faces are its lining)
-    b.box((bx0, yf, 0.0), (-ow / 2, yb, z0), surf, skip=("bottom", "N", "E"))
-    b.box((ow / 2, yf, 0.0), (bx1, yb, z0), surf, skip=("bottom", "N", "W"))
-    if not (ingle and z0 - oh < 1e-6):      # an inglenook's mouth may run up to its beam: no frieze
-        b.box((-ow / 2, yf, oh), (ow / 2, yb, z0), surf, skip=("bottom", "N", "W", "E"))
-    b.box((-ow / 2, fy1, 0.0), (ow / 2, yb, oh), surf, skip=("bottom", "N", "W", "E", "S", "top"))
-    if sh["y1"] < yb - 1e-6:    # behind a shallow shelf the body rises to its top, so no slot shows under the breast
-        b.box((bx0, sh["y1"], z0), (bx1, yb, z1), surf, skip=("bottom", "N", "S"))
-    # the firebox's lining (its normals into the recess), the hearth floor and the grate
-    xa, xb, ya, yc = -ow / 2, ow / 2, yf, fy1
-    cheek = surf if ingle else soot         # an inglenook's cheeks are its masonry; its back and throat are sooted
-    b.face([(xa, ya, 0.0), (xa, yc, 0.0), (xa, yc, oh), (xa, ya, oh)], [(0, 0), (1, 0), (1, 1), (0, 1)], cheek)
-    b.face([(xb, yc, 0.0), (xb, ya, 0.0), (xb, ya, oh), (xb, yc, oh)], [(0, 0), (1, 0), (1, 1), (0, 1)], cheek)
-    b.face([(xa, yc, 0.0), (xb, yc, 0.0), (xb, yc, oh), (xa, yc, oh)], [(0, 0), (1, 0), (1, 1), (0, 1)], soot)
-    b.face([(xa, ya, oh), (xa, yc, oh), (xb, yc, oh), (xb, ya, oh)], [(0, 0), (1, 0), (1, 1), (0, 1)], soot)
-    b.box((xa, ya, 0.0), (xb, yc, 0.012), soot, skip=("bottom",))
-    gx, gy = 0.36 * (fb["fire_w"] if ingle else ow), fb["cy"] - 0.6 * fb["depth"] / 2 - 0.02
-    for x_ in (-gx, gx):                                        # the grate's two legs and its front bar
-        b.box((x_ - 0.012, gy - 0.012, 0.012), (x_ + 0.012, gy + 0.012, 0.15), mt["iron"])
-    b.box((-gx - 0.012, gy - 0.012, 0.10), (gx + 0.012, gy + 0.012, 0.125), mt["iron"])
-    if ingle and hv["seats"] is not None:   # a timber seat against each cheek, from the mouth back to the sooted back
-        sw_, sh_ = float(hv["seats"]["width"]), float(hv["seats"]["height"])
-        b.box((xa, ya, 0.012), (xa + sw_, yc, sh_), mt["wood"], skip=("bottom", "W", "N"))
-        b.box((xb - sw_, ya, 0.012), (xb, yc, sh_), mt["wood"], skip=("bottom", "E", "N"))
-    # the mantel shelf, overhanging the body at the front and both ends
-    b.box((sh["x0"], sh["y0"], z0), (sh["x1"], sh["y1"], z1), shelf_mat, skip=("N",) if sh["y1"] >= yb - 1e-6 else ())
-    if stone:   # the timber lintel over the mouth, proud of the stone by up to 3 cm
-        lz = min(0.16, z0 - oh)
-        if lz >= 0.05:
-            b.box((-ow / 2 - 0.12, yf - min(0.03, yf - sh["y0"]), oh), (ow / 2 + 0.12, yf + 0.12, oh + lz), mt["wood"])
-    if br is not None:
-        top_skip = ("bottom", "N") + (("top",) if br["z1"] >= fr.H - 1e-6 else ())
-        b.box((br["x0"], br["y0"], z1), (br["x1"], br["y1"], br["z1"] - (0.001 if br["z1"] >= fr.H - 1e-6 else 0.0)),
-              surf, skip=top_skip)
-    ob = b.build(name)
-    # the dress over the mantel: each model's back `at[1]` in front of the breast (where it stands before the breast)
-    # or of the shelf's back, its base `at[2]` over the shelf's top, centred on `at[0]`
-    rows, parts, greys = [], [], []
-    for j, r in enumerate(hv["dress"]):
-        x, yin, zup = r["at"]
-        back = br["y0"] if br is not None and br["x0"] <= x <= br["x1"] else sh["y1"]
-        if r.get("model") == "box":
-            gw, gd, gh = r["size"]
-            gb = Builder()
-            key = nm("M_grey")
-            gm = MATS[key] if key in MATS else RMat("M_grey", None, hex_lin(GREY), rough=0.8, albedo=hex_lin(GREY),
-                                                    note="grey boxes: pieces with no model yet")
-            gb.box((x - gw / 2, back - yin - gd, z1 + zup), (x + gw / 2, back - yin, z1 + zup + gh), gm)
-            g_ob = gb.build(f"{name}_dress{j}")
-            g_ob["wdi_grey"] = True
-            g_ob["wdi_label"] = str(r["label"])
-            greys.append(g_ob)
-            continue
-        d_ob, lo_d, hi_d = ph_object(f"{name}_dress{j}", r["slug"], r["scale"], lod=r.get("lod"))
-        R = Matrix.Rotation(math.radians(r["rot"]), 4, "Z")
-        cs = [R @ Vector((cx, cy, 0.0)) for cx in (lo_d.x, hi_d.x) for cy in (lo_d.y, hi_d.y)]
-        cx0, cx1 = min(c.x for c in cs), max(c.x for c in cs)
-        cy0, cy1 = min(c.y for c in cs), max(c.y for c in cs)
-        t = Vector((x - (cx0 + cx1) / 2, back - yin - cy1, z1 + zup - lo_d.z))
-        d_ob.matrix_world = Matrix.Translation(t) @ R
-        swap_ph_materials(d_ob)
-        foot = (cx0 + t.x, cy0 + t.y, cx1 + t.x, cy1 + t.y)
-        if r["slug"] not in rf.MIRROR_H and (foot[0] < sh["x0"] - 0.01 or foot[2] > sh["x1"] + 0.01
-                                             or foot[1] < sh["y0"] - 0.01):
-            raise SystemExit(f"meshy_room_build: piece {pid}: dress[{j}] {r['slug']} stands off the mantel shelf "
-                             f"(its foot x {foot[0]:.2f}..{foot[2]:.2f}, y {foot[1]:.2f}..{foot[3]:.2f}; the shelf x "
-                             f"{sh['x0']:.2f}..{sh['x1']:.2f}, front y {sh['y0']:.2f}): move its at")
-        parts.append(d_ob)
-        rows.append(dict(slug=r["slug"], k=r["scale"], at=[round(v, 4) for v in t], rot=r["rot"], cloth=r["cloth"],
-                         dims=[round(cx1 - cx0, 3), round(cy1 - cy0, 3), round(hi_d.z - lo_d.z, 3)]))
-    if parts:
-        ob = _join([ob] + parts, name)
-    cloth, n_glass = None, 0
-    hung = [r for r in rows if r["cloth"]]
-    if hung:
-        cloth = mirror_cloths(name + "_cloth", hung, Vector((0.0, 0.0, 0.0)), mt)
-        n_glass = mirror_glass_to_cloth(ob, hung, Vector((0.0, 0.0, 0.0)), mt["black"].mat)
-        log(f"{pid}: {n_glass} mirror glass faces in the black cloth's material")
-        if not n_glass:
-            NOTES.append(f"{pid}: no mirror glass faces found to blacken")
-    zs = [v.co.z for v in ob.data.vertices]
-    lo, hi = Vector((-w / 2, -d / 2, 0.0)), Vector((w / 2, d / 2, max(zs) if zs else z1))
-    box = place_piece(fr, piece, ob, lo, hi)
-    for o_ in greys:
-        o_.matrix_world = ob.matrix_world @ o_.matrix_world
-        register(o_, "piece", pid + ":" + o_.name.rsplit("_", 1)[-1])
-    if cloth is not None:
-        cloth.matrix_world = ob.matrix_world @ cloth.matrix_world
-        register(cloth, "cloth", pid + ":cloth")
-    info = {k_: piece_point(pid, v_) for k_, v_ in hv["anchors"].items()}
-    made = dict(style=hv["style"], surface=hv["surface"], opening=hv["opening"],
-                firebox=dict(y=[round(fb["y0"], 3), round(fb["y1"], 3)], depth=fb["depth"]),
-                mantel=[round(z0, 3), round(z1, 3)], breastTop=round(br["z1"], 3) if br else None,
-                dress=[dict(slug=r["slug"], at=r["at"], dims=r["dims"], cloth=r["cloth"]) for r in rows] +
-                [dict(box=o_.get("wdi_label")) for o_ in greys], mirrorGlassFaces=n_glass,
-                fire=[round(float(v), 3) for v in info["fire"]])
-    if ingle:
-        made.update(beam=hv["beam"], seats=hv["seats"], fireWidth=fb["fire_w"])
-    log(f"hearth {pid}: {hv['style']} in {hv['surface']}, opening {ow:g} x {oh:g} m, mantel {z0:.2f}..{z1:.2f} m, "
-        f"breast to {br['z1'] if br else 'none'}, fire at {made['fire']}, dress {[r['slug'] for r in rows]}")
-    return ob, box, info, made
-
-
-def build_oven(fr: Frame, piece: dict, name: str, mt: dict, hv: dict):
-    """A bread oven (G16: hearth style `oven`, Crumb's oven room), box-built in the room's own materials in the hearth's
-    frame (x along its width, its back against the wall at +d/2, its front -y): the masonry body to its top `h` with
-    the mouth raised on its sill (a jamb each side, the block under the sill, the crown over the mouth), the chamber
-    behind the mouth lined in soot (cheeks, back, roof and deck), the stone ledge before the mouth at the sill's height,
-    a low dome on the body's top (a half ellipsoid, 24 x 6 facets, from the front to the flue) and the flue up to the
-    ceiling behind it (the hearth's `breast`). No grate, mantel or dress. The coals' glow is built with the lights'
-    glows (build_glows), split from this piece, as a hearth's. Returns what build_hearth returns."""
-    pid = piece["id"]
-    w, d, h = hv["size"]
-    surf = hearth_mat(mt, hv["surface"])
-    soot = hearth_soot()
-    ow, oh = hv["opening"]
-    ov, fb, br, sh = hv["oven"], hv["firebox"], hv["breast"], hv["shelf"]
-    sill = ov["sill"]
-    top = sill + oh
-    yf, yb, fy1 = hv["body"]["y0"], hv["body"]["y1"], fb["y1"]
-    xa, xb = -ow / 2, ow / 2
-    b = Builder()
-    # the body: no faces against the wall, the floor or a neighbour (the chamber's own faces are its lining)
-    b.box((-w / 2, yf, 0.0), (xa, yb, h), surf, skip=("bottom", "N", "E"))
-    b.box((xb, yf, 0.0), (w / 2, yb, h), surf, skip=("bottom", "N", "W"))
-    b.box((xa, yf, 0.0), (xb, yb, sill), surf, skip=("bottom", "N", "W", "E", "top"))
-    b.box((xa, yf, top), (xb, yb, h), surf, skip=("bottom", "N", "W", "E"))
-    # the chamber's lining (its normals into the chamber) and its deck
-    sq = [(0, 0), (1, 0), (1, 1), (0, 1)]
-    b.face([(xa, yf, sill), (xa, fy1, sill), (xa, fy1, top), (xa, yf, top)], sq, soot)
-    b.face([(xb, fy1, sill), (xb, yf, sill), (xb, yf, top), (xb, fy1, top)], sq, soot)
-    b.face([(xa, fy1, sill), (xb, fy1, sill), (xb, fy1, top), (xa, fy1, top)], sq, soot)
-    b.face([(xa, yf, top), (xa, fy1, top), (xb, fy1, top), (xb, yf, top)], sq, soot)
-    b.box((xa, yf, sill), (xb, fy1, sill + 0.012), soot, skip=("bottom",))
-    # the ledge before the mouth, its top level with the deck's floor
-    b.box((sh["x0"], sh["y0"], sh["z0"]), (sh["x1"], sh["y1"], sh["z1"]), surf, skip=("N",))
-    dm = ov["dome"]
-    if dm is not None:          # the dome: rings from its foot on the body's top to a point at its crown
-        cx, cy = (dm["x0"] + dm["x1"]) / 2, (dm["y0"] + dm["y1"]) / 2
-        ax, ay, az = (dm["x1"] - dm["x0"]) / 2, (dm["y1"] - dm["y0"]) / 2, dm["z1"] - dm["z0"]
-        nu, nv = 24, 6
-        rr = (ax + ay) / 2
-
-        def pt(i, j):
-            th, ph = 2 * math.pi * i / nu, (math.pi / 2) * j / nv
-            return (cx + ax * math.cos(ph) * math.cos(th), cy + ay * math.cos(ph) * math.sin(th),
-                    dm["z0"] + az * math.sin(ph))
-
-        def uv(i, j):           # metres round the foot and up the side
-            return (2 * math.pi * rr * i / nu, (math.pi / 2) * (rr + az) / 2 * j / nv)
-
-        for j in range(nv):
-            for i in range(nu):
-                if j == nv - 1:
-                    b.face([pt(i, j), pt(i + 1, j), pt(0, nv)], [uv(i, j), uv(i + 1, j), uv(i + 0.5, nv)], surf)
-                else:
-                    b.face([pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1)],
-                           [uv(i, j), uv(i + 1, j), uv(i + 1, j + 1), uv(i, j + 1)], surf)
-    if br is not None:          # the flue behind the dome
-        top_skip = ("bottom", "N") + (("top",) if br["z1"] >= fr.H - 1e-6 else ())
-        b.box((br["x0"], br["y0"], h), (br["x1"], br["y1"], br["z1"] - (0.001 if br["z1"] >= fr.H - 1e-6 else 0.0)),
-              surf, skip=top_skip)
-    ob = b.build(name)
-    zs = [v.co.z for v in ob.data.vertices]
-    lo, hi = Vector((-w / 2, -d / 2, 0.0)), Vector((w / 2, d / 2, max(zs) if zs else h))
-    box = place_piece(fr, piece, ob, lo, hi)
-    info = {k_: piece_point(pid, v_) for k_, v_ in hv["anchors"].items()}
-    made = dict(style="oven", surface=hv["surface"], opening=hv["opening"], sill=sill,
-                ledge=[round(sh["z0"], 3), round(sh["z1"], 3)],
-                firebox=dict(y=[round(fb["y0"], 3), round(fb["y1"], 3)], depth=fb["depth"], z=[sill, round(top, 3)]),
-                domeTop=round(dm["z1"], 3) if dm is not None else None,
-                breastTop=round(br["z1"], 3) if br else None, dress=[], mirrorGlassFaces=0,
-                fire=[round(float(v), 3) for v in info["fire"]])
-    log(f"oven {pid}: in {hv['surface']}, mouth {ow:g} x {oh:g} m on a {sill:g} m sill, chamber {fb['depth']:g} m, "
-        f"dome to {made['domeTop']}, flue to {made['breastTop']}, fire at {made['fire']}")
-    return ob, box, info, made
-
-
-def piece_rules(fr: Frame, pid: str, box) -> None:
-    """The build's rules on a placed piece: inside the room (R-P8, both paths) and, on the v2 path, within 1.0 m of its
-    reference point unless its `moved` says why (R-P7, the owner's ruling D4: up to 1 m, logged)."""
-    tol = 0.001
-    p = PIECES[pid]["piece"]
-    out = [f"x {box[0]:.2f}" if box[0] < fr.x0 - tol else "", f"x {box[3]:.2f}" if box[3] > fr.x1 + tol else "",
-           f"y {box[1]:.2f}" if box[1] < fr.y0 - tol else "", f"y {box[4]:.2f}" if box[4] > fr.y1 + tol else "",
-           f"z {box[5]:.2f}" if box[5] > fr.H + tol else ""]
-    out = [o for o in out if o]
-    if out:
-        raise SystemExit(f"meshy_room_build: piece {pid} reaches {', '.join(out)}: the room is x {fr.x0:g}..{fr.x1:g}, "
-                         f"y {fr.y0:g}..{fr.y1:g}, z 0..{fr.H:g} (R-P8)")
-    ref = ((SPEC.get("pieces") or {}).get(pid) or {}).get("ref")
-    if ref is None:
-        return
-    d = math.hypot((box[0] + box[3]) / 2 - ref[0], (box[1] + box[4]) / 2 - ref[1])
-    if p.get("moved"):
-        log(f"piece {pid} stands {d:.2f} m from its reference point ({ref[0]:g}, {ref[1]:g}): moved, {p['moved']}")
-    if SPEC.get("schema") == "v2" and d > rf.MOVE_LIMIT and not p.get("moved"):
-        raise SystemExit(f"meshy_room_build: piece {pid} stands {d:.2f} m from its reference point ({ref[0]:g}, "
-                         f"{ref[1]:g}): name why in \"moved\", or stand it within {rf.MOVE_LIMIT:g} m (R-P7)")
-
-
-def from_ref(pid: str) -> dict:
-    """A piece's reference point (meshy_room_file: its footprint's centre, else the centroid of its own tile and its
-    `covers`) and its distance from it, for the manifest."""
-    ref = ((SPEC.get("pieces") or {}).get(pid) or {}).get("ref")
-    if ref is None:
-        return {}
-    b = PIECES[pid]["box"]
-    return dict(refXY=[round(ref[0], 3), round(ref[1], 3)],
-                fromRefM=round(math.hypot((b[0] + b[3]) / 2 - ref[0], (b[1] + b[4]) / 2 - ref[1]), 3))
 
 
 def build_cabinet(fr: Frame, piece: dict, spec: dict, name: str, mt: dict):
@@ -3916,13 +2409,8 @@ def build_meshy(fr: Frame, piece: dict, spec: dict, name: str):
 def build_rug(fr: Frame, piece: dict, spec: dict, name: str):
     """Round 3's worn rug (bone border, madder field, a medallion, the carpet scan's pile) baked to a texture."""
     L, W = spec.get("size", (2.6, 1.8))
-    # a second rug (the manor's two) gets its own texture and material, M_rug_2, ...: a second T_rug would replace
-    # the first rug's image under its material
-    k = 1 + sum(1 for q in PIECES.values() if q["spec"].get("model") == "rug")
-    tail = "" if k == 1 else f"_{k}"
-    img = rug_texture(L, W, "T_rug" + tail)
-    rm = MATS.get(nm("M_rug" + tail)) or RMat("M_rug" + tail, img, (1.0, 1.0, 1.0), rough=0.95,
-                                              albedo=tuple(scan_mean(img)))
+    img = rug_texture(L, W)
+    rm = MATS.get(nm("M_rug")) or RMat("M_rug", img, (1.0, 1.0, 1.0), rough=0.95, albedo=tuple(scan_mean(img)))
     b = Builder()
     n_u, n_v = grid_count(L, 0.05), grid_count(W, 0.05)
     b.quad_grid((-L / 2, -W / 2, 0.0), (L, 0, 0), (0, W, 0), n_u, n_v, rm,
@@ -3940,10 +2428,10 @@ def build_rug(fr: Frame, piece: dict, spec: dict, name: str):
     return ob, box
 
 
-def rug_texture(L: float, W: float, name: str = "T_rug"):
-    """Bake meshy_interior_build.mat_rug's albedo (its node tree over UVs 0..1) into an image named `name`."""
+def rug_texture(L: float, W: float):
+    """Bake meshy_interior_build.mat_rug's albedo (its node tree over UVs 0..1) into an image."""
     w, h = 768, int(768 * W / L)
-    img = bpy.data.images.new(nm(name), w, h, alpha=False)
+    img = bpy.data.images.new(nm("T_rug"), w, h, alpha=False)
     me = bpy.data.meshes.new("rug_tmp")
     me.from_pydata([(-L / 2, -W / 2, 0), (L / 2, -W / 2, 0), (L / 2, W / 2, 0), (-L / 2, W / 2, 0)], [], [(0, 1, 2, 3)])
     uv = me.uv_layers.new(name="UVMap")
@@ -3968,7 +2456,7 @@ def rug_texture(L: float, W: float, name: str = "T_rug"):
     bpy.data.meshes.remove(me)
     mat.node_tree.nodes.remove(tn)
     bpy.data.images.remove(img)
-    return save_image(name, lin)
+    return save_image("T_rug", lin)
 
 
 # ---------------------------------------------------------------- the bed: lifted, made up
@@ -4043,134 +2531,13 @@ def build_bed(fr: Frame, piece: dict, spec: dict, name: str, mt: dict):
     return ob, box, {}
 
 
-# a day bed's tuned numbers (G7): the pillows' depth and the half width they may take, how far under the mattress's
-# top the cover hangs, where its top run ends (nearly at the head: no turned-down sheet on a day bed) and how much
-# over the mattress a surface may stand and still be the mattress (a back rail stands higher)
-DAY_BED = dict(pillow_depth=0.40, pillow_x=0.30, hem_drop=0.22, turn=0.97, rail=0.18)
-BED_TURN = {("x", "+"): 90.0, ("x", "-"): -90.0, ("y", "+"): 0.0, ("y", "-"): 180.0}
-
-
-def blanket_mat(mt: dict, colour: str | None):
-    """A day bed's plain wool blanket, in `colour` (the look's linen by default)."""
-    key = nm("M_blanket")
-    if key in MATS:
-        return MATS[key]
-    cc = hex_lin(colour or CFG["look"]["linen"])
-    return RMat("M_blanket", mt.get("wool"), tuple(min(1.0, v / 0.8) for v in cc), rough=0.95, kind="cloth", albedo=cc,
-                note="a day bed's blanket")
-
-
-def build_day_bed(fr: Frame, piece: dict, spec: dict, name: str, mt: dict):
-    """A day bed (room file v2, G7: `spec.bed` an object of kind `day`): its Poly Haven model at its scale, made up
-    with the same cover and pillows as the Gothic bed (`coverlet`, `pillows`, their keywords set to DAY_BED), built in
-    the bed's own frame: the model turned so its long axis (`bed.axis`) is y and its head (`bed.head`) +y, which
-    those two assume, then turned back, so the piece's `face` is the model's own front. The mattress is probed by
-    ray (its top along the centre line; along y, the run under the ends' height; across, the run round the centre
-    line no higher than DAY_BED["rail"] over the top, which leaves out a back rail), or given (`bed.mattress`, in
-    the model's own metres). Returns (object, box, the manifest's `made`)."""
-    pid = piece["id"]
-    bv = rf.bed_values(piece, spec, f"piece {pid}")
-    k = float(spec.get("scale", 1.0))
-    ob, lo, hi = ph_object(name, spec["slug"], k, lod=spec.get("lod"))
-    swap_ph_materials(ob)
-    me = ob.data
-    long_x = (hi.x - lo.x) > (hi.y - lo.y)
-    if long_x != (bv["axis"] == "x"):
-        raise SystemExit(f"meshy_room_build: piece {pid}: {spec['slug']} is {hi.x - lo.x:.2f} m along x and "
-                         f"{hi.y - lo.y:.2f} m along y: its long axis is {'x' if long_x else 'y'}; say so in bed.axis")
-    T = Matrix.Rotation(math.radians(BED_TURN[(bv["axis"], bv["head"])]), 4, "Z")
-    verts = [T @ v.co for v in me.vertices]
-    bvh = BVHTree.FromPolygons(verts, [tuple(p.vertices) for p in me.polygons])
-    cs = [T @ Vector((x, y, 0.0)) for x in (lo.x, hi.x) for y in (lo.y, hi.y)]
-    X0, X1 = min(c.x for c in cs), max(c.x for c in cs)
-    Y0, Y1 = min(c.y for c in cs), max(c.y for c in cs)
-
-    def top0(x, y):
-        h_ = bvh.ray_cast(Vector((x, y, hi.z + 1.0)), Vector((0, 0, -1)))
-        return h_[0].z if h_[0] is not None else None
-
-    rail = DAY_BED["rail"]
-    if bv["mattress"] is not None:
-        mx0, mx1, my0, my1, flat = (float(v) for v in bv["mattress"])
-        mc = [T @ Vector((x, y, 0.0)) for x in (mx0, mx1) for y in (my0, my1)]
-        xa, xb = min(c.x for c in mc), max(c.x for c in mc)
-        y_foot, y_head = min(c.y for c in mc), max(c.y for c in mc)
-        how = "given"
-    else:
-        ys = np.linspace(Y0 + 0.02, Y1 - 0.02, 80)
-        tops = [top0(0.0, float(y)) for y in ys]
-        if not [t for t in tops if t is not None]:
-            raise SystemExit(f"meshy_room_build: piece {pid}: no mattress found along {spec['slug']}'s centre line: "
-                             f"give bed.mattress")
-        flat = float(np.median([t for t in tops if t is not None]))
-        inner = [y for y, t in zip(ys, tops) if t is not None and t < flat + rail]
-        y_foot, y_head = min(inner) + 0.02, max(inner) - 0.02
-        xs_ = np.linspace(X0 + 0.01, X1 - 0.01, 81)
-        ok = [t is not None and flat - 0.05 < t < flat + rail for t in (top0(float(x), (y_foot + y_head) / 2)
-                                                                        for x in xs_)]
-        i0 = int(np.argmin(np.abs(xs_)))
-        if not ok[i0]:
-            raise SystemExit(f"meshy_room_build: piece {pid}: the probe found no mattress at {spec['slug']}'s centre: "
-                             f"give bed.mattress")
-        a_, b_ = i0, i0
-        while a_ > 0 and ok[a_ - 1]:
-            a_ -= 1
-        while b_ < len(ok) - 1 and ok[b_ + 1]:
-            b_ += 1
-        xa, xb = float(xs_[a_]), float(xs_[b_])
-        how = "probed"
-    xc, half = (xa + xb) / 2, (xb - xa) / 2
-    log(f"day bed {pid}: mattress {how}: top {flat:.3f} m, x {xa:.2f}..{xb:.2f}, y {y_foot:.2f}..{y_head:.2f} in the "
-        f"bed's frame (its head +y)")
-
-    def top(x, y):
-        return top0(x + xc, y)
-
-    parts = []
-    cov = None
-    if bv["cover"] != "none":
-        cmat = mt["coverlet"] if bv["cover"] == "coverlet" else blanket_mat(mt, bv["colour"])
-        cov = coverlet(name + "_coverlet", top, flat, half, half, y_foot, y_head, 0.0, mt, mat=cmat,
-                       hem=max(flat - DAY_BED["hem_drop"], 0.08), turn=DAY_BED["turn"], sheet=False)
-        parts.append(cov)
-    # the bedding the pillows rest in: the model's own surfaces and the cover, in the bed's frame shifted by -xc
-    P_, T_ = world_tris(ob)
-    R3 = np.array(T.to_3x3())
-    P_ = P_ @ R3.T - np.array([xc, 0.0, 0.0])
-    geo = [P_[T_]] + ([world_tris(cov)[0][world_tris(cov)[1]]] if cov is not None else [])
-    bed_tris = np.concatenate(geo)
-    z_cap = flat + 0.30
-    bvh2 = BVHTree.FromPolygons([tuple(map(float, p)) for p in bed_tris.reshape(-1, 3)],
-                                [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(bed_tris))])
-
-    def bedding(x, y):
-        h_ = bvh2.ray_cast(Vector((x, y, z_cap)), Vector((0, 0, -1)))
-        return h_[0].z if h_[0] is not None else None
-
-    parts.append(pillows(name + "_pillows", bedding, bed_tris, flat, half, y_head, z_cap, mt, count=bv["pillows"],
-                         depth=DAY_BED["pillow_depth"], x_max=DAY_BED["pillow_x"]))
-    back = T.inverted() @ Matrix.Translation((xc, 0.0, 0.0))     # the bed's frame back to the model's
-    box = place_piece(fr, piece, ob, lo, hi)
-    for p in parts:
-        if p is not None:
-            p.matrix_world = ob.matrix_world @ back @ p.matrix_world
-            register(p, "cloth", pid + ":" + p.name.rsplit("_", 1)[-1])
-    made = dict(kind=bv["kind"], axis=bv["axis"], head=bv["head"], cover=bv["cover"], pillows=bv["pillows"],
-                mattress=dict(how=how, top=round(flat, 3), x=[round(xa, 3), round(xb, 3)],
-                              y=[round(y_foot, 3), round(y_head, 3)]))
-    return ob, box, made
-
-
 def coverlet(name: str, top, flat: float, x_mat: float, x_rail: float, y_foot: float, y_head: float, lift: float,
-             mt: dict, mat=None, hem: float | None = None, turn: float = 0.66, sheet: bool = True):
+             mt: dict):
     """The coverlet: over the mattress from the foot board to the turn-down, rounding the mattress edge and the side
-    rail, hanging in folds to a hem 30 cm off the floor; the sheet turned down over its head end. The keywords are
-    a day bed's (G7): its cover's material (the damask M_coverlet by default), the hem's height (`lift` + 8 cm by
-    default), the turn-down's place along the bed (0.66) and whether the sheet is turned down over it."""
+    rail, hanging in folds to a hem 30 cm off the floor; the sheet turned down over its head end."""
     b = Builder()
-    cmat = mt["coverlet"] if mat is None else mat
-    y_turn = y_foot + (y_head - y_foot) * turn
-    hem = lift + 0.08 if hem is None else hem
+    y_turn = y_foot + (y_head - y_foot) * 0.66
+    hem = lift + 0.08
     xh = x_rail + 0.028
     # the top runs from the foot to the turn-down; the sides hang on to the head board, so the candle beside the
     # head lights no floor under the bed (the under-bed hide reads dark from every side)
@@ -4211,11 +2578,9 @@ def coverlet(name: str, top, flat: float, x_mat: float, x_rail: float, y_foot: f
                 if half > 0:
                     q = q[::-1]
                 arcs = [(abs(p[0]) + max(0.0, flat - p[2])) for p in q]
-                b.face(q, [(p[1] / 0.253, a / 0.384) for p, a in zip(q, arcs)], cmat)
+                b.face(q, [(p[1] / 0.253, a / 0.384) for p, a in zip(q, arcs)], mt["coverlet"])
     cov = b.build(name, smooth=True)
     _orient_from_axis(cov, flat - 0.25)
-    if not sheet:
-        return cov
     # the turned-down sheet: a band lying over the coverlet's head end, its fold rolled toward the pillows
     s = Builder()
     y0, y1 = y_turn - 0.20, y_turn + 0.015
@@ -4528,24 +2893,15 @@ PILLOW_STATS: list = []     # each pillow's own measure of how it sits (the mani
 
 
 def pillows(name: str, bedding, bed_tris: np.ndarray, flat: float, x_mat: float, y_head: float, z_cap: float,
-            mt: dict, count: int = 2, depth: float = 0.47, x_max: float = 0.565, gap: float = 0.012):
+            mt: dict):
     """Two soft pillows side by side at the head board, each resting in the bedding (soft_pillow): over the bed
-    model's own scanned pillows and sheet, 2.5 mm clear of them everywhere they can be, nothing poking through. The
-    keywords are a day bed's (G7): how many side by side (none: no object), their depth along the bed, the half
-    width they may take and half the gap between two."""
-    if count < 1:
-        return None
+    model's own scanned pillows and sheet, 2.5 mm clear of them everywhere they can be, nothing poking through."""
     b = Builder()
-    x_in, x_out = gap, min(x_max, x_mat * 0.95)
+    x_in, x_out = 0.012, min(0.565, x_mat * 0.95)
     y_b = y_head - 0.02
-    y_f = y_b - depth
+    y_f = y_b - 0.47
     PILLOW_STATS.clear()
-    if count == 2:
-        spans = ((-x_out, -x_in), (x_in, x_out))
-    else:
-        pw = (2 * x_out - (count - 1) * 2 * x_in) / count
-        spans = tuple((-x_out + i * (pw + 2 * x_in), -x_out + i * (pw + 2 * x_in) + pw) for i in range(count))
-    for k, (xa, xb) in enumerate(spans):
+    for k, (xa, xb) in enumerate(((-x_out, -x_in), (x_in, x_out))):
         r = soft_pillow(bedding, bed_tris, xa, xb, y_f, y_b, seed=k, z_cap=z_cap)
         for f, uv in zip(r["faces"], r["uvs"]):
             b.face([r["verts"][i] for i in f], uv, mt["linen"])
@@ -4873,60 +3229,33 @@ def portrait(variant: str, w: int, h: int, seed: int = 0) -> np.ndarray:
 # ---------------------------------------------------------------- lights: the bake rig and the exported night lights
 
 
-def bake_rig(fr: Frame, holes: list, lights: list, moon: Vector) -> list:
+def bake_rig(fr: Frame, win: dict | None, flame, moon: Vector) -> list:
     """The lights the bake sees: the candle at its flame, the moon (a sun lamp) through the window, a faint fill
-    panel under the ceiling, the night sky as the world; a light-tight box round the room with a hole at each window
-    in `holes` (the moon-lit ones: a window no moon light names is dark glass), so no light reaches in through a
-    seam. Returns the rig's objects (removed after the bake).
-
-    A v2 file (G4): a point light per lamp and fire at its anchor, one Sun for the room when it has a moon light
-    (none without: a windowless room bakes no moon group and its world is at 0), the fill panel with its energy
-    scaled by its area over the bedroom's (`fill.area_ref_m2`, null for none); each light carries its bake group as
-    `wdi_group`. The legacy path builds the bedroom's three lights by name, as it always has."""
+    panel under the ceiling, the night sky as the world; a light-tight box round the room with a hole at the window
+    (so no light reaches in through a seam). Returns the rig's objects (removed after the bake)."""
     rig = []
-    if not is_v2():
-        lamp = next((L for L in lights if L["role"] != "moon"), None)
-        flame = lamp["at"] if lamp is not None else None
-        c = CFG["candle"]
-        if flame is not None:
-            ld = bpy.data.lights.new(nm("Bake_candle"), "POINT")
-            ld.energy, ld.color, ld.shadow_soft_size = c["power"], hex_lin(c["color"]), c["radius"]
-            o = bpy.data.objects.new(nm("Bake_candle"), ld)
-            o.location = (flame[0], flame[1], flame[2] + 0.012)
-            COL["rig"].objects.link(o)
-            rig.append(o)
-    else:
-        for L in lights:
-            if L["at"] is None:
-                continue
-            ld = bpy.data.lights.new(nm("Bake_" + L["export"][len("Light_"):]), "POINT")
-            ld.energy, ld.color, ld.shadow_soft_size = float(L["power"]), hex_lin(L["color"]), float(L["radius"])
-            o = bpy.data.objects.new(ld.name, ld)
-            o.location = (L["at"][0], L["at"][1], L["at"][2] + 0.012)
-            o["wdi_group"], o["wdi_light_id"] = L["group"], L["id"]
-            COL["rig"].objects.link(o)
-            rig.append(o)
-    m = CFG["moon"]
-    if not is_v2() or any(L["role"] == "moon" for L in lights):
-        ld = bpy.data.lights.new(nm("Bake_moon"), "SUN")
-        ld.energy, ld.color, ld.angle = m["strength"], hex_lin(m["color"]), math.radians(m["angle"])
-        o = bpy.data.objects.new(nm("Bake_moon"), ld)
-        o.rotation_euler = (-moon).to_track_quat("-Z", "Y").to_euler()
-        if is_v2():
-            o["wdi_group"] = "moon"
+    c = CFG["candle"]
+    if flame is not None:
+        ld = bpy.data.lights.new(nm("Bake_candle"), "POINT")
+        ld.energy, ld.color, ld.shadow_soft_size = c["power"], hex_lin(c["color"]), c["radius"]
+        o = bpy.data.objects.new(nm("Bake_candle"), ld)
+        o.location = (flame[0], flame[1], flame[2] + 0.012)
         COL["rig"].objects.link(o)
         rig.append(o)
+    m = CFG["moon"]
+    ld = bpy.data.lights.new(nm("Bake_moon"), "SUN")
+    ld.energy, ld.color, ld.angle = m["strength"], hex_lin(m["color"]), math.radians(m["angle"])
+    o = bpy.data.objects.new(nm("Bake_moon"), ld)
+    o.rotation_euler = (-moon).to_track_quat("-Z", "Y").to_euler()
+    COL["rig"].objects.link(o)
+    rig.append(o)
     f = CFG["fill"]
     ld = bpy.data.lights.new(nm("Bake_fill"), "AREA")
     ld.shape = "RECTANGLE"
     ld.size, ld.size_y = (fr.x1 - fr.x0) - 0.8, (fr.y1 - fr.y0) - 0.8
     ld.energy, ld.color = f["power"], hex_lin(f["color"])
-    if is_v2():     # a large room's panel as bright a square metre as the bedroom's (coupling 26)
-        ld.energy = rf.fill_energy(f["power"], ld.size * ld.size_y, f.get("area_ref_m2", rf.FILL_AREA_REF))
     o = bpy.data.objects.new(nm("Bake_fill"), ld)
     o.location = (fr.cx, fr.cy, fr.H - 0.03)
-    if is_v2():
-        o["wdi_group"] = "fill"
     COL["rig"].objects.link(o)
     rig.append(o)
     # the world: the look's night sky (it lights the snow outside and comes in faintly at the window)
@@ -4949,27 +3278,22 @@ def bake_rig(fr: Frame, holes: list, lights: list, moon: Vector) -> list:
     nt.links.new(mr_.outputs[0], mix.inputs[0])
     nt.links.new(mix.outputs[2], bg.inputs["Color"])
     bg.inputs["Strength"].default_value = look["sky"]["light"]
-    if is_v2() and not any(L["role"] == "moon" for L in lights):
-        bg.inputs["Strength"].default_value = 0.0       # no moon group: the sky lights no group (coupling 21)
     bpy.context.scene.world = w
     # the light-tight box
     b = Builder()
     pad, z0, z1 = fr.T + 0.04, -0.3, fr.H + 0.3
-    shafts = [m["flight"]["bottom"] for m in fr.markers if m.get("flight") and not m["flight"].get("up")]
-    if shafts:      # a stairs shaft (G12): the box's floor under its own
-        z0 = min(z0, min(shafts) - 0.3)
-    ups = [m["flight"]["top"] for m in fr.markers if m.get("flight") and m["flight"].get("up")]
-    if ups:         # a flight up's shaft: the box's lid over its cap
-        z1 = max(z1, max(ups) + 0.3)
     X0, X1, Y0, Y1 = fr.x0 - pad, fr.x1 + pad, fr.y0 - pad, fr.y1 + pad
     dark = RMat("M_bake_dark", None, (0.0, 0.0, 0.0), rough=1.0)
     b.box((X0, Y0, z0 - 0.02), (X1, Y1, z0), dark)
     b.box((X0, Y0, z1), (X1, Y1, z1 + 0.02), dark)
     for side in ("S", "E", "N", "W"):
         (_o, (dx, dy), (nx, ny), L) = fr.wall_frame(side)
+        holes = [h for h in ([win] if win else []) if h["side"] == side]
         lo_s, hi_s = -fr.T - 0.2, (fr.x1 - fr.x0 if side in ("N", "S") else fr.y1 - fr.y0) + fr.T + 0.2
-        cuts = tight_cuts(lo_s, hi_s, z0, z1, [(h["sa"], h["sb"], h["sill"], h["head"]) for h in holes
-                                               if h["side"] == side])
+        cuts = [(lo_s, hi_s, z0, z1)]
+        for h in holes:
+            cuts = [(lo_s, h["sa"], z0, z1), (h["sb"], hi_s, z0, z1), (h["sa"], h["sb"], z0, h["sill"]),
+                    (h["sa"], h["sb"], h["head"], z1)]
         for (sa, sb, za, zb) in cuts:
             wall_box(b, fr, side, sa, sb, -pad - 0.02, -pad, za, zb, dark)
     tight = b.build(nm("Bake_tight"), col="rig")
@@ -4977,50 +3301,23 @@ def bake_rig(fr: Frame, holes: list, lights: list, moon: Vector) -> list:
     return rig
 
 
-def tight_cuts(lo: float, hi: float, z0: float, z1: float, holes: list) -> list:
-    """The light-tight box's panels on one wall, (s0, s1, z0, z1) each, round its holes (s0, s1, sill, head): the
-    holes sorted along the wall, the full-height panels between them first, then each hole's panel under and over
-    it. One hole gives the four panels the box has always had, in the same order; none gives the whole wall (the
-    loop it replaces kept only the last hole of a wall: coupling 18 of the implementation plan)."""
-    if not holes:
-        return [(lo, hi, z0, z1)]
-    hs = sorted(holes)
-    cols, prev = [], lo
-    for sa, sb, _sill, _head in hs:
-        cols.append((prev, sa, z0, z1))
-        prev = sb
-    cols.append((prev, hi, z0, z1))
-    for sa, sb, sill, head in hs:
-        cols += [(sa, sb, z0, sill), (sa, sb, head, z1)]
-    return cols
-
-
-def export_lights(fr: Frame, wins: list, lights: list, moon: Vector, k: float, aw: dict) -> list:
+def export_lights(fr: Frame, win: dict | None, flame, moon: Vector, k: float) -> list:
     """The scene's night lights as Blender lights the glTF exporter writes as KHR_lights_punctual (COMPAT: W / 4 pi):
     the candle at its flame and the moon as a spot through the window (a directional light would take the village's
     own moon away: apps/walk keeps a GLB's directional light). Energies times k, like COLOR_0, so a lit object added
-    later matches the bake under wdi_exposure, and times the group's weight (`aw`: the light setting's and --mix's,
-    as the bake has them). `wins`: the built windows. A v2 file exports one light per night light, named
-    Light_<name>, with `wdi_group`; the legacy path exports Light_candle and Light_moon with their old extras and
-    products, multiplied left to right as they always were (coupling 17)."""
-    if is_v2():
-        return export_lights_v2(wins, lights, moon, k, aw)
+    later matches the bake under wdi_exposure."""
     out = []
     by_kind = {lt["kind"]: lt for lt in fr.room.lights}
-    names = {"lamp": ("Light_candle", "lamp"), "moon": ("Light_moon", "moon")}
-    lamp = next((L for L in lights if L["role"] != "moon"), None)
-    flame = lamp["at"] if lamp is not None else None
-    mw = next((L["window"] for L in lights if L["role"] == "moon"), None)
-    win = next((w for w in wins if w["id"] == mw), None)
     c = CFG["candle"]
+    aw = CFG.get("applied_weights") or {}       # the light setting's (and --mix's) weights, as the bake has them
     lt = by_kind.get("lamp")
     if flame is not None and lt is not None:
-        ld = bpy.data.lights.new(nm(names["lamp"][0]), "POINT")
+        ld = bpy.data.lights.new(nm("Light_candle"), "POINT")
         ld.energy, ld.color, ld.shadow_soft_size = c["power"] * k * float(aw.get("candle", 1.0)), \
             hex_lin(c["color"]), c["radius"]
-        o = bpy.data.objects.new(nm(names["lamp"][0]), ld)
+        o = bpy.data.objects.new(nm("Light_candle"), ld)
         o.location = (flame[0], flame[1], flame[2] + 0.012)
-        o["wdi_light"], o["wdi_light_id"] = names["lamp"][1], lt["id"]
+        o["wdi_light"], o["wdi_light_id"] = "lamp", lt["id"]
         o["wdi_radius_tiles"] = float(lt.get("radiusTiles", 2))
         o["wdi_cast_shadow"] = False
         COL["room"].objects.link(o)
@@ -5032,77 +3329,17 @@ def export_lights(fr: Frame, wins: list, lights: list, moon: Vector, k: float, a
         target.z = 0.0
         src = Vector(win["centre"]) + moon * 1.2
         d = (target - src).length
-        ld = bpy.data.lights.new(nm(names["moon"][0]), "SPOT")
+        ld = bpy.data.lights.new(nm("Light_moon"), "SPOT")
         ld.spot_size, ld.spot_blend = math.radians(50.0), 0.25
         ld.energy = 4.0 * math.pi * m["strength"] * d * d * k * float(aw.get("moon", 1.0))
         ld.color = hex_lin(m["color"])
         ld.shadow_soft_size = 0.0
-        o = bpy.data.objects.new(nm(names["moon"][0]), ld)
+        o = bpy.data.objects.new(nm("Light_moon"), ld)
         o.location = src
         o.rotation_euler = (target - src).to_track_quat("-Z", "Y").to_euler()
-        o["wdi_light"], o["wdi_light_id"] = names["moon"][1], lt["id"]
+        o["wdi_light"], o["wdi_light_id"] = "moon", lt["id"]
         o["wdi_radius_tiles"] = float(lt.get("radiusTiles", 2))
         o["wdi_note"] = "the moon through the window as a spot (a directional light would replace the village's moon)"
-        COL["room"].objects.link(o)
-        out.append(o)
-    return out
-
-
-def moon_spot(win: dict, moon: Vector) -> tuple:
-    """A moon light's spot: its source 1.2 m out along the moon's rays from the window's centre, its target where
-    the ray through the centre meets the floor, and the distance between them."""
-    target = Vector(win["centre"]) - moon * (win["centre"][2] / max(moon.z, 0.1))
-    target.z = 0.0
-    src = Vector(win["centre"]) + moon * 1.2
-    return src, target, (target - src).length
-
-
-def light_row(lid) -> dict:
-    """The manifest's facts of an exported light beyond the exporter's (role, group, the loader's anchor, where it
-    stands, its window)."""
-    L = next((x for x in LIGHTS if x["id"] == lid), None)
-    if L is None:
-        return {}
-    out = dict(role=L["role"], group=L["group"], lightName=L["name"])
-    if L.get("anchor"):
-        out["anchor"] = dict(L["anchor"])
-    if L.get("at") is not None:
-        out["at"] = [round(float(v), 4) for v in L["at"]]
-    if L.get("window"):
-        out["window"] = L["window"]
-    return out
-
-
-def export_lights_v2(wins: list, lights: list, moon: Vector, k: float, aw: dict) -> list:
-    """A v2 file's exported lights: a point light per lamp and fire at its anchor (+1.2 cm), a 50 degree spot per
-    moon light through its window; extras wdi_light (the role), wdi_light_id, wdi_group, wdi_radius_tiles."""
-    out = []
-    m = CFG["moon"]
-    by_win = {w["id"]: w for w in wins}
-    for L in lights:
-        w_ = float(aw.get(L["group"], 1.0))
-        if L["role"] == "moon":
-            win = by_win.get(L["window"])
-            if win is None:
-                continue
-            src, target, d = moon_spot(win, moon)
-            ld = bpy.data.lights.new(nm(L["export"]), "SPOT")
-            ld.spot_size, ld.spot_blend = math.radians(50.0), 0.25
-            ld.energy = 4.0 * math.pi * m["strength"] * d * d * k * w_
-            ld.color = hex_lin(m["color"])
-            ld.shadow_soft_size = 0.0
-            o = bpy.data.objects.new(nm(L["export"]), ld)
-            o.location = src
-            o.rotation_euler = (target - src).to_track_quat("-Z", "Y").to_euler()
-        else:
-            ld = bpy.data.lights.new(nm(L["export"]), "POINT")
-            ld.energy, ld.color, ld.shadow_soft_size = float(L["power"]) * k * w_, hex_lin(L["color"]), \
-                float(L["radius"])
-            o = bpy.data.objects.new(nm(L["export"]), ld)
-            o.location = (L["at"][0], L["at"][1], L["at"][2] + 0.012)
-            o["wdi_cast_shadow"] = False
-        o["wdi_light"], o["wdi_light_id"], o["wdi_group"] = L["role"], L["id"], L["group"]
-        o["wdi_radius_tiles"] = float(L.get("radiusTiles", 2))
         COL["room"].objects.link(o)
         out.append(o)
     return out
@@ -5247,33 +3484,24 @@ def run_bake(objs: list, samples: int, hide: list) -> float:
     return time.time() - t0
 
 
-BAKE_GROUPS = rf.LEGACY_GROUPS   # the bedroom's: the moon's group is the moon lamp and the night sky (the world)
+BAKE_GROUPS = ("candle", "moon", "fill")   # the moon's group is the moon lamp and the night sky (the world)
 
 
-def rig_group(o) -> str:
-    """A rig light's bake group: its `wdi_group` (a v2 file's), else its name's suffix (the legacy Bake_candle,
-    Bake_moon, Bake_fill: their names and extras stay as the rig fingerprint has them)."""
-    return o.get("wdi_group") or o.name.rsplit("Bake_", 1)[-1]
-
-
-def run_bake_groups(objs: list, samples: int, hide: list, rig: list, groups=BAKE_GROUPS) -> tuple:
-    """--bake-groups: one bake per light group (the others switched off, every light still there at energy 0), so
-    the light balance can be tuned on the saved raw bake without baking again; the groups in the room's order (the
-    loader's: candle, fire, a room's own, moon, fill). Returns ({object name: {group: light}}, {group: seconds})."""
+def run_bake_groups(objs: list, samples: int, hide: list, rig: list) -> dict:
+    """--bake-groups: one bake per light group (the others switched off), so the light balance can be tuned on
+    the saved raw bake without baking again. Returns {object name: {group: light}}."""
     sc = bpy.context.scene
     bg = sc.world.node_tree.nodes["Background"] if sc.world and sc.world.use_nodes else None
     ws = bg.inputs["Strength"].default_value if bg else 0.0
     energy = {o.name: o.data.energy for o in rig if o.type == "LIGHT"}
     out = {o.name: {} for o in objs}
-    secs = {}
-    for g in groups:
+    for g in BAKE_GROUPS:
         for o in rig:
             if o.type == "LIGHT":
-                o.data.energy = energy[o.name] if rig_group(o) == g else 0.0
+                o.data.energy = energy[o.name] if o.name.endswith(f"Bake_{g}") else 0.0
         if bg:
             bg.inputs["Strength"].default_value = ws if g == "moon" else 0.0
         t = run_bake(objs, samples, hide)
-        secs[g] = round(t, 1)
         log(f"baked group {g} in {t:.0f}s")
         for o in objs:
             out[o.name][g] = read_attr(o)
@@ -5282,7 +3510,7 @@ def run_bake_groups(objs: list, samples: int, hide: list, rig: list, groups=BAKE
             o.data.energy = energy[o.name]
     if bg:
         bg.inputs["Strength"].default_value = ws
-    return out, secs
+    return out
 
 
 def mix_groups(groups: dict, weights: dict, tints: dict | None = None) -> dict:
@@ -5382,12 +3610,11 @@ def load_raw(path: str, objs: list) -> dict:
     return out
 
 
-def quick_light(objs: list, lights: list) -> None:
-    """--no-bake: an unshadowed stand-in (each lamp's and fire's inverse square and a little ambient) for fast smoke
-    runs; a room with none takes the candle's from above the floor's centre."""
-    pts = [(Vector(L["at"]), float(L["power"]) / (4 * math.pi), np.array(hex_lin(L["color"])))
-           for L in lights if L["at"] is not None] or \
-        [(Vector((0, 0, 1)), CFG["candle"]["power"] / (4 * math.pi), np.array(hex_lin(CFG["candle"]["color"])))]
+def quick_light(objs: list, flame, moon: Vector, win: dict | None) -> None:
+    """--no-bake: an unshadowed stand-in (the candle's inverse square and a little ambient) for fast smoke runs."""
+    f = Vector(flame) if flame is not None else Vector((0, 0, 1))
+    P_ = CFG["candle"]["power"] / (4 * math.pi)
+    col = np.array(hex_lin(CFG["candle"]["color"]))
     for o in objs:
         me = o.data
         M = o.matrix_world
@@ -5398,14 +3625,10 @@ def quick_light(objs: list, lights: list) -> None:
         me.vertices.foreach_get("normal", nr)
         co = co.reshape(-1, 3) @ np.array(M.to_3x3()).T + np.array(M.translation)
         nr = nr.reshape(-1, 3) @ np.array(M.to_3x3()).T
-        L = None
-        for f, P_, col in pts:
-            d = np.array(f) - co
-            r2 = np.maximum((d * d).sum(1), 0.04)
-            cosv = np.clip((d * nr).sum(1) / np.sqrt(r2) / np.maximum(np.linalg.norm(nr, axis=1), 1e-6), 0, 1)
-            term = (P_ * cosv / r2 / math.pi)[:, None] * col[None, :]
-            L = term if L is None else L + term
-        L = L + 0.004
+        d = np.array(f) - co
+        r2 = np.maximum((d * d).sum(1), 0.04)
+        cosv = np.clip((d * nr).sum(1) / np.sqrt(r2) / np.maximum(np.linalg.norm(nr, axis=1), 1e-6), 0, 1)
+        L = (P_ * cosv / r2 / math.pi)[:, None] * col[None, :] + 0.004
         rgba = np.ones((n, 4), np.float32)
         rgba[:, :3] = L
         me.color_attributes[ATTR].data.foreach_set("color", rgba.ravel())
@@ -5471,14 +3694,12 @@ def wall_hidden_rows(name: str, co: np.ndarray, L: np.ndarray) -> int:
     the wall's nearest row clear of the trim, in its own column (`L`, N x C, is changed in place). Returns the
     vertices set."""
     H = FRAME[0].H
-    sk, pr, c = CFG.get("skirting"), CFG.get("picture_rail"), CFG.get("cornice")
+    sk, pr, c = CFG["skirting"], CFG["picture_rail"], CFG["cornice"]
     z = co[:, 2]
     col = np.round((co[:, 0] if name.endswith(("Wall_N", "Wall_S")) else co[:, 1]) / 1e-3).astype(np.int64)
     n = 0
-    rows = ([(z < sk + 0.003, (sk + 0.006,))] if sk is not None else []) + \
-        ([(np.abs(z - pr) < 0.022, (pr - 0.026, pr + 0.026))] if pr is not None else []) + \
-        ([(z > H - c - 0.004, (H - c - 0.008,))] if c is not None else [])     # a trim given as null hides no row
-    for hidden, refs in rows:
+    for hidden, refs in ((z < sk + 0.003, (sk + 0.006,)), (np.abs(z - pr) < 0.022, (pr - 0.026, pr + 0.026)),
+                         (z > H - c - 0.004, (H - c - 0.008,))):
         ref = np.zeros(len(z), bool)
         for zr in refs:
             ref |= np.abs(z - zr) < 1.5e-3
@@ -5537,18 +3758,12 @@ def obj_albedo(o) -> np.ndarray:
 
 
 OBJ_KIND: dict = {}         # object name -> what it is (register's `what`)
-FLIGHTS: list = []          # the stairs' flights as built (build_flights), for the manifest
-HATCHES: list = []          # the floor hatches as built (build_hatches), for the manifest
-NO_COLOR0: list = []        # the wdi_id of every registered mesh the bake leaves out on purpose
 
 
 def flame_hosts() -> set:
-    """The pieces a flame or a glow was split from (the candle stand with its candlestick) and every piece a light
-    anchors to (the loader's hosts: a wall bracket, an oven, a lantern hook): their surfaces a hand's breadth from the
-    flame are left out of E's hot surfaces and of k."""
-    out = {r["obj"].get("wdi_split_of") for r in OBJS if r["obj"] is not None and r["obj"].get("wdi_split_of")}
-    out |= {PIECES[h]["obj"].name for h in SPEC.get("hosts") or () if h in PIECES and PIECES[h]["obj"] is not None}
-    return out
+    """The pieces a flame was split from (the candle stand with its candlestick): their surfaces a hand's breadth from
+    the flame are left out of E's hot surfaces and of k."""
+    return {r["obj"].get("wdi_split_of") for r in OBJS if r["obj"] is not None and r["obj"].get("wdi_split_of")}
 
 
 def choose_exposure(data: dict, flame, outside: set) -> dict:
@@ -5556,14 +3771,9 @@ def choose_exposure(data: dict, flame, outside: set) -> dict:
     floor and walls within 1.8 m of the flame; its 90th percentile) at a display luminance of 0.55, warm and bright;
     capped so that the pool's hottest large surfaces (the 99th percentile of every room surface within 1.3 m of the
     flame, the candlestick and stand left out) stay under AgX's white (no clipping). Reported: the far floor and walls
-    against ink (their 2nd and 10th percentiles: the darkest corners), the moon's patch. CFG["exposure"] overrides E.
-
-    `flame`: the points of the lights whose pools set E (the loader's exposureFrom; one point is one light). With
-    several (G4): each light's pool and the largest of their percentiles, the hot surfaces near any of them, the far
-    shell farther than 3 m from all of them; one gives the arrays it always has."""
-    hot, shell = [], []
-    fs = [np.array(f) for f in _points(flame)]
-    pools = [[] for _ in fs]
+    against ink (their 2nd and 10th percentiles: the darkest corners), the moon's patch. CFG["exposure"] overrides E."""
+    pool, hot, shell = [], [], []
+    f = np.array(flame) if flame is not None else None
     patch = []
     hosts = flame_hosts()
     for name, (o, L, alb, co) in data.items():
@@ -5571,22 +3781,21 @@ def choose_exposure(data: dict, flame, outside: set) -> dict:
             continue
         D0 = lum(alb * L)
         kind = OBJ_KIND.get(name)
-        if fs:
-            each = [np.linalg.norm(co - f, axis=1) for f in fs]
-            dist = each[0] if len(each) == 1 else np.minimum.reduce(each)
+        if f is not None:
+            dist = np.linalg.norm(co - f, axis=1)
             xl = CFG["look"]["exposure"]
             if kind == "shell":
-                for i, d_ in enumerate(each):
-                    pools[i].append(D0[d_ < xl["pool_radius_m"]])
-            if name not in hosts and "flame" not in name:
+                pool.append(D0[dist < xl["pool_radius_m"]])
+            if name not in hosts and not name.endswith("wb_candle") and "flame" not in name:
                 hot.append(D0[(dist < xl["hot_radius_m"]) & (dist > 0.25)])
         if kind == "shell":
-            shell.append(D0 if not fs else D0[dist > 3.0])
+            shell.append(D0 if f is None else D0[np.linalg.norm(co - f, axis=1) > 3.0])
         if name.endswith("Floor"):
             patch.append((L, co))
+    pool = np.concatenate(pool) if pool else np.array([0.05])
     hot = np.concatenate(hot) if hot else np.array([0.1])
     shell = np.concatenate(shell) if shell else np.array([0.01])
-    p90 = pool_level(pools, CFG["look"]["exposure"]["pool_percentile"])
+    p90 = float(np.percentile(pool, CFG["look"]["exposure"]["pool_percentile"]))
     h99 = float(np.percentile(hot, 99))
 
     def solve(level, D):
@@ -5609,8 +3818,6 @@ def choose_exposure(data: dict, flame, outside: set) -> dict:
                hot_p99_display=float(lum(agx([h99 * E] * 3))[0]), far_p2=p2, far_p10=p10, ink_D=ink,
                far_p2_over_ink=p2 * E / ink, far_p10_over_ink=p10 * E / ink,
                far_p10_display=float(lum(agx([p10 * E] * 3))[0]), ink_display=float(lum(np.array(INK) / 255.0)))
-    if len(fs) > 1:     # the pools one by one (a v2 room with several pool lights)
-        out["pool_p90_each"] = [round(pool_level([p_], CFG["look"]["exposure"]["pool_percentile"]), 6) for p_ in pools]
     if patch:   # the moon's patch on the floor: the bluest bright floor vertices
         L, co = patch[0]
         blue = L[:, 2] / np.maximum(L.sum(1), 1e-9)
@@ -5734,21 +3941,6 @@ def limit_steps(o, L: np.ndarray, ratio: float, passes: int = 8) -> int:
     return int(raised.sum())
 
 
-def emitters_used() -> list:
-    """The emit and glass materials the room's meshes use, by their look key (M_flame, M_moon, ...: the name without
-    the room's prefix)."""
-    names = set()
-    for r in OBJS:
-        o = r["obj"]
-        if o is None or o.type != "MESH" or o.data is None:
-            continue
-        for m in o.data.materials:
-            rm = MATS.get(m.name) if m is not None else None
-            if rm is not None and rm.kind in ("emit", "glass"):
-                names.add(m.name[len(P):] if m.name.startswith(P) else m.name)
-    return sorted(names)
-
-
 def post_bake(objs: list, flame, outside: set, no_bake: bool, raw: dict | None = None, ao: dict | None = None) -> dict:
     """Denoise, scale the outside, choose E and k, then grade the light per vertex (palette rules) and write
     COLOR_0 = k x light:
@@ -5806,9 +3998,8 @@ def post_bake(objs: list, flame, outside: set, no_bake: bool, raw: dict | None =
     room_L = np.concatenate([lum(L) for n_, (o, L, a, c) in data.items() if n_ not in outside and n_ not in hosts])
     # k: the room's light at its 99.9th percentile becomes 1 (a normalized export would clip only the flame-side hot
     # spots; the candle stand, lit from a few centimetres, left out), and never so large that an emitter's display
-    # colour / wdi_exposure leaves the glTF factor's 0..1: the emitters this room builds (a look entry for one it has
-    # not, another room's coals, does not cap its k: coupling 11 of the implementation plan)
-    emit_max = rf.emit_cap(CFG.get("emit_display", {}), emitters_used())
+    # colour / wdi_exposure leaves the glTF factor's 0..1
+    emit_max = max([max(v) for v in CFG.get("emit_display", {}).values()] or [1.0])
     k = min(1.0 / max(float(np.percentile(room_L, 99.9)), 1e-6), E / (1.05 * emit_max))
     ink = ex["ink_D"]
     target = (lum(np.array(INK, float)) + float(il.get("margin_luma", 1.2))) / 255.0
@@ -5968,7 +4159,7 @@ def room_light_numbers(fr: Frame, objs: list, ex: dict, flame) -> dict:
         used[li] = True
         surf[m.group(1)] = (co[used], y[used])
     return light_numbers(surf, flame, [p["box"] for p in PIECES.values()] + curtain_boxes(fr, CFG),
-                         moon_patches(fr, CFG))
+                         moon_patch(fr, CFG))
 
 
 # ---------------------------------------------------------------- collision and the walk check
@@ -6099,7 +4290,7 @@ def footprint_boxes(objs: list, fr: Frame, cell: float = 0.01, tol: float = 0.02
     return boxes
 
 
-def collision(fr: Frame, doors: list) -> tuple:
+def collision(fr: Frame, door: dict | None) -> tuple:
     """HM_Collision_room_<id>: the floor and ceiling slabs, the four walls overlapping at the corners (the door shut,
     the window glazed), and every standing piece and the curtains as boxes that hug what the player can touch
     (footprint_boxes). Room coordinates, no material."""
@@ -6112,26 +4303,18 @@ def collision(fr: Frame, doors: list) -> tuple:
     boxes.append(("wall_N", (x0 - T, y1, -0.25, x1 + T, y1 + T, H + 0.25)))
     boxes.append(("wall_W", (x0 - T, y0 - T, -0.25, x0, y1 + T, H + 0.25)))
     boxes.append(("wall_E", (x1, y0 - T, -0.25, x1 + T, y1 + T, H + 0.25)))
-    for door in doors:      # each door's architrave legs and knob (door_one): door#k, a v2 door's door_<id>#k
-        tag = f"door_{door['id']}" if is_v2() else "door"
-        for k, b in enumerate(door.get("collision", ())):
-            boxes.append((f"{tag}#{k}", tuple(b)))
-    for m in fr.markers:    # a stairs well and its balustrade (G12): the walker stands at the rail, the portal fires
-        if m.get("flight"):
-            boxes.append((f"stairs_{m['id']}", tuple(float(v) for v in m["flight"]["box"])))
-    for pid, wv in WALLS.items():       # a wall-piece (G21): its outline's boxes, floor to ceiling
-        for k, b in enumerate(wv["boxes"]):
-            boxes.append((f"{pid}#{k}", (float(b[0]), float(b[1]), 0.0, float(b[2]), float(b[3]), H)))
+    for k, b in enumerate((door or {}).get("collision", ())):     # the architrave's legs and the knob (build_door)
+        boxes.append((f"door#{k}", tuple(b)))
     groups = {}
     for r in OBJS:
         o = r["obj"]
         if o is None or o.type != "MESH" or r["what"] not in ("piece", "cloth"):
             continue
         pid = r["id"].split(":")[0]
-        if pid == "swag" or pid.startswith("swag_"):     # the swag hangs overhead (a v2 window's: swag_<id>)
+        if pid in ("swag",):
             continue
         p = PIECES.get(pid)
-        if p is not None and p["spec"].get("model") in ("rug", "photos", "wall"):
+        if p is not None and p["spec"].get("model") in ("rug", "photos"):
             continue
         groups.setdefault(pid, []).append(o)
     for pid, objs in groups.items():
@@ -6155,21 +4338,10 @@ def collision(fr: Frame, doors: list) -> tuple:
     return ob, boxes
 
 
-def boxes_sha1(boxes: list) -> str:
-    """The collision boxes' sha1 (each name and its six numbers to 0.1 mm): the regression gate's manifest digest
-    compares it, as the box count alone would not see a box that moved."""
-    import hashlib
-    rows = [[n, [round(float(v), 4) for v in b]] for n, b in boxes]
-    return hashlib.sha1(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
-
-
-def walk_check(fr: Frame, boxes: list, spawns_xy: list, portals_xy: list) -> dict:
-    """Can the player (capsule r 0.3, 0.35 to 1.75 m) reach the doors and the walkable tiles from the spawns? A 2 cm
-    grid of the floor, the boxes that reach into the capsule's height grown by its radius, a flood fill from every
-    spawn (the floor any of them reaches); the same at r 0.35 and 0.4 for the walking gaps. `spawns_xy` and
-    `portals_xy` are lists of (x, y): every spawn must stand free (spawnFree), and portalNearestReachM is the
-    farthest any portal stands from the reached floor (byPortal gives each one's when there are more than one; a
-    room with no portal has None). One spawn and one portal give the numbers the check has always given."""
+def walk_check(fr: Frame, boxes: list, spawn_xy, portal_xy) -> dict:
+    """Can the player (capsule r 0.3, 0.35 to 1.75 m) reach the door and the walkable tiles from the spawn? A 2 cm
+    grid of the floor, the boxes that reach into the capsule's height grown by its radius, a flood fill from the
+    spawn; the same at r 0.35 for the 0.7 m walking gaps."""
     res = 0.02
     xs = np.arange(fr.x0 + res / 2, fr.x1, res)
     ys = np.arange(fr.y0 + res / 2, fr.y1, res)
@@ -6188,15 +4360,11 @@ def walk_check(fr: Frame, boxes: list, spawns_xy: list, portals_xy: list) -> dic
             dy = np.maximum(np.maximum(b0 - Y, 0), Y - b1)
             blocked |= (dx * dx + dy * dy) < rr * rr
         free = ~blocked
+        sj, si = int((spawn_xy[1] - ys[0]) / res + 0.5), int((spawn_xy[0] - xs[0]) / res + 0.5)
         reach = np.zeros_like(free)
-        stack, spawn_free = [], []
-        for spawn_xy in spawns_xy:
-            sj, si = int((spawn_xy[1] - ys[0]) / res + 0.5), int((spawn_xy[0] - xs[0]) / res + 0.5)
-            spawn_free.append(bool(free[sj, si]) if 0 <= sj < free.shape[0] else False)
-            if 0 <= sj < free.shape[0] and 0 <= si < free.shape[1] and free[sj, si] and not reach[sj, si]:
-                stack.append((sj, si))
-                reach[sj, si] = True
-        if stack:
+        if 0 <= sj < free.shape[0] and 0 <= si < free.shape[1] and free[sj, si]:
+            stack = [(sj, si)]
+            reach[sj, si] = True
             while stack:
                 j, i = stack.pop()
                 for dj, di in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -6213,11 +4381,8 @@ def walk_check(fr: Frame, boxes: list, spawns_xy: list, portals_xy: list) -> dic
                 d2 = (X - cx) ** 2 + (Y - cy) ** 2
                 near = reach & (d2 < 0.35 ** 2)
                 (tiles_ok if near.any() else tiles_no).append([tx, ty])
-        by_portal = []
-        for portal_xy in portals_xy:
-            pd = np.sqrt((X - portal_xy[0]) ** 2 + (Y - portal_xy[1]) ** 2)
-            by_portal.append(float(pd[reach].min()) if reach.any() else None)
-        door_d = None if not by_portal or None in by_portal else max(by_portal)
+        pd = np.sqrt((X - portal_xy[0]) ** 2 + (Y - portal_xy[1]) ** 2)
+        door_d = float(pd[reach].min()) if reach.any() else None
         # how near the body's centre comes to each standing piece's body box (r: it stands against it)
         near = {}
         for pid, p in PIECES.items():
@@ -6227,14 +4392,11 @@ def walk_check(fr: Frame, boxes: list, spawns_xy: list, portals_xy: list) -> dic
             dx = np.maximum(np.maximum(b[0] - X, 0), X - b[3])
             dy = np.maximum(np.maximum(b[1] - Y, 0), Y - b[4])
             near[pid] = round(float(np.sqrt(dx * dx + dy * dy)[reach].min()), 3)
-        out[f"r{r:.2f}"] = dict(spawnFree=bool(spawn_free) and all(spawn_free),
+        out[f"r{r:.2f}"] = dict(spawnFree=bool(free[sj, si]) if 0 <= sj < free.shape[0] else False,
                                 reachableShare=round(float(reach.sum()) / float(free.size), 3),
                                 tilesReached=len(tiles_ok), tilesNotReached=tiles_no,
                                 portalNearestReachM=None if door_d is None else round(door_d, 3),
-                                portalFires=(door_d is not None and door_d <= 1.0) if portals_xy else None,
-                                pieceNearestM=near)
-        if len(portals_xy) > 1:
-            out[f"r{r:.2f}"]["byPortal"] = [None if d_ is None else round(d_, 3) for d_ in by_portal]
+                                portalFires=door_d is not None and door_d <= 1.0, pieceNearestM=near)
         if r == CAPSULE_R:
             out["_mask"] = reach
     out["_grid"] = (float(xs[0]), float(ys[0]), res, reach.shape)
@@ -6289,12 +4451,7 @@ def spot_rows(fr: Frame, walk: dict) -> list:
     for s in fr.room.spots:
         pid = s["id"] if s["id"] in PIECES else None
         if pid is None and s.get("variant") == "underBed":
-            # the loader's map (meshy_room_file: the bed beside the spot or the bed that covers it; on the legacy path
-            # the first bed piece, as before)
-            pid = (SPEC.get("underBed") or {}).get(s["id"])
-        if pid is None:
-            pid = next((c["id"] for c in [(SPEC.get("coverage") or {}).get(s["id"]) or {}] if c.get("by") == "covers"),
-                       None)
+            pid = next((k for k, v in PIECES.items() if v["spec"].get("bed")), None)
         if pid is None:
             continue
         b = PIECES[pid]["box"]
@@ -6317,13 +4474,9 @@ def spot_rows(fr: Frame, walk: dict) -> list:
 FACING_RZ = {"n": 0.0, "e": -90.0, "s": 180.0, "w": 90.0}   # turns the empty's +Y (glTF -Z) to the scene facing
 
 
-def contract_nodes(fr: Frame, doors: list) -> dict:
+def contract_nodes(fr: Frame, door: dict | None) -> dict:
     """Spawn_<sceneId>_<spawnId> at each spawn tile's centre on the floor, looking along its facing; Portal_<portalId>
-    with {to, toSpawn, kind} at its doorway's foot on the wall face, a stairs', hatch's or drop's at its marker's foot
-    (the wall face at its `at` on a border tile, the tile's centre on an inner tile or in the floor: G12 moves it to
-    its flight), a portal with no opening (a skipped one: a scratch room) at its tile's centre. The manifest's row
-    says which (`placed`: door_foot, marker_foot, tile_centre) and copies the scene portal's noise, oneWay and
-    elevationDelta; Area_room_<sceneId> on the floor's centre."""
+    at the doorway's foot with {to, toSpawn, kind}; Area_room_<sceneId> on the floor's centre."""
     out = {"spawns": [], "portals": []}
     room = fr.room
     for s in room.spawns:
@@ -6338,16 +4491,11 @@ def contract_nodes(fr: Frame, doors: list) -> dict:
         COL["room"].objects.link(e)
         out["spawns"].append(dict(name=e.name, local=[round(x, 3), round(y, 3), 0.0], facing=s.get("facing", "n"),
                                   label=e["wdi_spawn"], district=e["wdi_district"], tile=[s["x"], s["y"]]))
-    by_portal = {d["portal"]["id"]: d for d in doors if d.get("portal")}
-    markers = {m["portal"]: m for m in fr.markers if m.get("portal")}
     for pt in room.portals:
-        door = by_portal.get(pt["id"])
-        if door is not None:
-            (x, y), placed, opening = door["foot"][:2], "door_foot", door["id"]
-        elif pt["id"] in markers:
-            (x, y), placed, opening = markers[pt["id"]]["foot"][:2], "marker_foot", markers[pt["id"]]["id"]
+        if door is not None and pt["id"] == door["id"]:
+            x, y, _z = door["foot"]
         else:
-            (x, y), placed, opening = room.centre(pt["x"], pt["y"]), "tile_centre", None
+            x, y = room.centre(pt["x"], pt["y"])
         e = bpy.data.objects.new(f"Portal_{pt['id']}", None)
         e.empty_display_type = "CIRCLE"
         e.empty_display_size = 1.0
@@ -6356,9 +4504,7 @@ def contract_nodes(fr: Frame, doors: list) -> dict:
         e["wdi_portal_id"] = pt["id"]
         COL["room"].objects.link(e)
         out["portals"].append(dict(name=e.name, id=pt["id"], local=[round(x, 3), round(y, 3), 0.0], to=pt["to"],
-                                   toSpawn=pt["toSpawn"], kind=pt["kind"], tile=[pt["x"], pt["y"]],
-                                   placed=placed, opening=opening,
-                                   **{k: pt[k] for k in ("noise", "oneWay", "elevationDelta") if k in pt}))
+                                   toSpawn=pt["toSpawn"], kind=pt["kind"], tile=[pt["x"], pt["y"]]))
     return out
 
 
@@ -6643,7 +4789,7 @@ def plan_step(scene_id: str, out_dir: str) -> str:
         font = ImageFont.load_default()
     for s in m["spawns"]:
         a, b = px(*s["local"][:2])
-        d2.text((a + 14, b - 8), s["name"], fill=(127, 168, 255), font=font)
+        d2.text((a + 14, b - 8), f"Spawn_{scene_id}_door", fill=(127, 168, 255), font=font)
     for p in m["portals"]:
         a, b = px(*p["local"][:2])
         d2.text((a + 14, b + 6), f"Portal_{p['id']} -> {p['to']}/{p['toSpawn']}", fill=(255, 255, 255), font=font)
@@ -6739,67 +4885,38 @@ def glb_facts(path: str) -> dict:
 # ================================================================ entry
 
 
-_RAN: list = []             # blender_main runs once a process: the module's tables (P, CFG, MATS, OBJS, PIECES ...)
-
-
 def blender_main(a) -> None:
-    global P, CFG, TEX_DIR, SPEC
-    if _RAN:
-        raise SystemExit("meshy_room_build: blender_main runs once a Blender process (its tables are the room's)")
-    _RAN.append(1)
+    global P, CFG, TEX_DIR
     t_start = time.time()
     _load()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     room = mib.Room(a.scene)
-    room_file = os.path.abspath(a.room_file) if a.room_file else room_path(room.id)
-    row = load_room(room.id, path=room_file)
+    row = load_room(room.id)
     CFG = dict(row)
     layout = apply_layout(CFG, a.layout)
-    # the derived reading (openings, lights, groups, coverage, the pieces' places from the scene): a separate dict,
-    # so nothing derived reaches CFG, whose md5 a saved bake records
-    SPEC = rf.derive(CFG, room.d, shown=from_root(room_file))
-    if SPEC["pending"] and not a.partial:
-        raise SystemExit(f"meshy_room_build: {from_root(room_file)} needs what this builder does not build yet:\n  "
-                         + "\n  ".join(SPEC["pending"]) + "\n(--partial builds the rest, for a scratch room)")
-    for p_ in SPEC["pending"]:    # --partial: a scratch room's proof build; never a finished room
-        NOTES.append(f"--partial: not built: {p_}")
-    look_file = os.path.abspath(a.look) if a.look else FP_LOOK
-    with open(look_file, encoding="utf-8") as fh:
-        look_whole = json.load(fh)
-    # the room's look (G9): its `look` deep-merged over the look file before anything reads it; `light` its default
-    # setting. With neither the merged look is the file's own (and so is its lookBakeMd5)
-    look, room_light, look_room = rf.room_look(look_whole, CFG, shown=from_root(room_file),
-                                               shown_look=from_root(look_file))
+    with open(FP_LOOK, encoding="utf-8") as fh:
+        look = json.load(fh)
     # What made the outputs, each input by its own md5: this script (the shared code: no room's data stands in it,
-    # so adding a room does not change it), the room's own file, the look file, the kit and the room files' loader.
-    # scriptMd5, roomMd5, lookMd5, kitMd5 and loaderMd5 are the files as saved with their line ends made LF (a
-    # Windows working tree and git then agree; a saved bake's md5 agrees with either form: rawAgrees);
-    # roomBakeMd5 and lookBakeMd5 are taken from the data that reaches the bake (bake_room_md5, bake_look_md5)
-    kit_file, loader_file = os.path.join(HERE, "meshy_interior_build.py"), os.path.abspath(rf.__file__)
-    files = dict(script=os.path.abspath(__file__), room=room_file, look=look_file, kit=kit_file)
-    forms = {k: rf.text_md5_forms(f) for k, f in files.items()}
-    src = dict(script=from_root(files["script"]), scriptMd5=forms["script"][0],
-               room=from_root(room_file), roomMd5=forms["room"][0],
+    # so adding a room does not change it), the room's own file, the look file and the kit. scriptMd5, roomMd5,
+    # lookMd5 and kitMd5 are the files as saved; roomBakeMd5 and lookBakeMd5 are taken from the data that reaches
+    # the bake (bake_room_md5, bake_look_md5)
+    src = dict(script=os.path.relpath(os.path.abspath(__file__), ROOT).replace("\\", "/"),
+               scriptMd5=file_md5(os.path.abspath(__file__)),
+               room=from_root(room_path(room.id)), roomMd5=file_md5(room_path(room.id)),
                roomBakeMd5=bake_room_md5(CFG),
-               look=from_root(look_file), lookMd5=forms["look"][0],
-               lookBakeMd5=bake_look_md5(look), lookRoomMd5=look_room,
-               kit=from_root(kit_file), kitMd5=forms["kit"][0],
-               loader=from_root(loader_file), loaderMd5=rf.text_md5(loader_file),
-               roomSchema=SPEC["schema"], layout=layout,
-               argv=shown_argv(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []),
-               blender=bpy.app.version_string)
+               look=os.path.relpath(FP_LOOK, ROOT).replace("\\", "/"), lookMd5=file_md5(FP_LOOK),
+               lookBakeMd5=bake_look_md5(look),
+               kit="tools/blender/meshy_interior_build.py", kitMd5=file_md5(os.path.join(HERE, "meshy_interior_build.py")),
+               layout=layout, argv=sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
     log("source", json.dumps(src))
     CFG["look"] = look
     # the light setting: weights on the look's candle, moon and fill (the look's `settings`)
     sets = {k: v for k, v in (look.get("settings") or {}).items() if isinstance(v, dict)}
-    light = a.light or room_light or (look.get("settings") or {}).get("default")
+    light = a.light or (look.get("settings") or {}).get("default")
     if light and light not in sets:
-        raise SystemExit(f"meshy_room_build: no light setting {light!r} in {from_root(look_file)} (it has "
-                         f"{sorted(sets)})")
-    # the room's bake groups (the loader's: the bedroom's candle, moon, fill; a v2 room's from its lights, at most 5)
-    rgroups = list(SPEC.get("groups") or BAKE_GROUPS)
-    setting_w = {g: float(((sets.get(light) or {}).get("mix") or {}).get(g, 1.0)) for g in rgroups}
+        raise SystemExit(f"meshy_room_build: no light setting {light!r} in {FP_LOOK} (it has {sorted(sets)})")
+    setting_w = {g: float(((sets.get(light) or {}).get("mix") or {}).get(g, 1.0)) for g in BAKE_GROUPS}
     CFG["light"], CFG["light_weights"] = light, dict(setting_w)
     CFG["candle"] = {**look["lights"]["lamp"], **CFG.get("candle", {})}
     CFG["moon"] = {**look["lights"]["moon"], **CFG.get("moon", {})}
@@ -6828,38 +4945,14 @@ def blender_main(a) -> None:
         + ", ".join(f"{o['kind']} {o['id']} {o['side']} {o['a']:.2f}..{o['b']:.2f}" for o in fr.openings))
     mt = make_materials(fr)
     build_shell(fr, mt)
-    if is_v2():
-        # every door and window in the file's order; the moon through the window its moon light names (none: a
-        # windowless room, or dark glass only); the village view round the first `snow` window, a sky backdrop on
-        # each other wall that has a `sky` window
-        doors, wins = build_doors(fr, mt), build_windows(fr, mt)
-        FLIGHTS[:] = build_flights(fr, mt)      # the stairs' visible flights (G12): none in most rooms
-        HATCHES[:] = build_hatches(fr, mt)      # the floor hatches (G12, third part): none in most rooms
-        mws = [w for o in moon_windows(fr) for w in wins if w["id"] == o["id"]]   # the moon-lit windows, as built
-        win = mws[0] if mws else None
-        # one Sun for the room: from moon.bearing, or moon.azimuth off the moon-lit wall (R-L9)
-        moon = moon_dir(CFG["moon"], fr, win["side"]) if win else Vector((0.0, 0.0, 1.0))
-        snow = next((w for w in wins if w["outside"] == "snow"), None)
-        if snow:
-            build_outside(fr, mt, snow, moon)
-        for side in dict.fromkeys(w["side"] for w in wins if w["outside"] == "sky"):
-            if snow is None or side != snow["side"]:
-                build_backdrop(fr, mt, next(w for w in wins if w["outside"] == "sky" and w["side"] == side), moon)
-    else:
-        door = build_door(fr, mt)
-        doors = [door] if door else []
-        win = build_window(fr, mt)
-        wins = mws = [win] if win else []
-        moon = moon_dir(CFG["moon"], fr, win["side"] if win else "N")
-        if win:
-            build_outside(fr, mt, win, moon)
+    door = build_door(fr, mt)
+    win = build_window(fr, mt)
+    moon = moon_dir(CFG["moon"], fr, win["side"] if win else "N")
+    if win:
+        build_outside(fr, mt, win, moon)
     anchors = build_furniture(fr, mt)
-    # the night lights (G4): each at its anchor, with its group and values; the glows beside them; the pool lights
-    LIGHTS[:] = resolve_lights(fr, anchors, anchors.get("flame") if not is_v2() else None, shown=from_root(room_file))
-    glows = build_glows(mt, LIGHTS) if is_v2() else []
-    flame = pool_points(LIGHTS)
-    log(f"lights {[(L['id'], L['group'], L['at']) for L in LIGHTS]}, pools at {flame}, groups {rgroups}, moon toward "
-        f"{tuple(round(v, 3) for v in moon)}")
+    flame = anchors.get("flame")
+    log(f"flame at {flame}, moon toward {tuple(round(v, 3) for v in moon)}")
     print(f"PH masters removed: {mib.purge_ph_masters()}", flush=True)
     for c in ("src",):
         for o in list(COL[c].objects):
@@ -6873,9 +4966,6 @@ def blender_main(a) -> None:
     if unbaked:   # these would export without COLOR_0 and show unlit (full albedo) in the viewer
         log("WARNING meshes left out of the bake:", unbaked)
         NOTES.append(f"meshes left out of the bake (no COLOR_0): {unbaked}")
-    # the ids of the meshes that carry no COLOR_0 on purpose (emitters, glass, the sky): the checks' noColor0 (G2b)
-    NO_COLOR0[:] = sorted({r["id"] for r in OBJS if r["obj"] is not None and r["obj"].type == "MESH"
-                           and r["obj"] not in targets and r["obj"].name not in unbaked})
     added = seam_added = 0
     for o in targets:
         seam_added += split_material_seams(o)
@@ -6883,7 +4973,7 @@ def blender_main(a) -> None:
     for o in targets:
         kind = OBJ_KIND.get(o.name)
         n_ = 0
-        if kind in ("piece", "door", "window", "trim", "stairs"):
+        if kind in ("piece", "door", "window", "trim"):
             n_ = subdivide_long_edges(o, 0.15)
         elif kind == "outside" and ("Houses" in o.name or "Ground" in o.name):
             n_ = subdivide_long_edges(o, 1.5 if "Houses" in o.name else 5.0)
@@ -6892,19 +4982,11 @@ def blender_main(a) -> None:
             log(f"split {o.name}: +{n_} vertices (now {len(o.data.vertices)})")
     log(f"bake targets {len(targets)}, edges split adding {added} vertices")
     prepare_attrs(targets)
-    bake_vertices = sum(len(o.data.vertices) for o in targets)
-    rig = bake_rig(fr, mws, LIGHTS, moon)
-    if a.rig_print:     # the rig's fingerprint (room_checks/rig_print.py): what the gate cannot see of a bake
-        sys.path.insert(0, os.path.join(HERE, "room_checks"))
-        import rig_print
-        rig_print.write(a.rig_print, rig, sc)
-        if a.rig_stop:
-            return
+    rig = bake_rig(fr, win, flame, moon)
     hide = [r["obj"] for r in OBJS if r["what"] in ("sky", "emit")]
     outside_names = {r["obj"].name for r in OBJS if r["what"] == "outside"}
     bake_s = 0.0
     groups = None
-    gsecs = {}
     bake_meta = dict(scriptMd5=src["scriptMd5"], roomMd5=src["roomMd5"], roomBakeMd5=src["roomBakeMd5"],
                      lookMd5=src["lookMd5"], lookBakeMd5=src["lookBakeMd5"], kitMd5=src["kitMd5"], layout=layout)
     if a.raw:
@@ -6925,19 +5007,12 @@ def blender_main(a) -> None:
         # and `script` covered it): roomBake and roomWhole are null for it, not known, and the note below is written.
         # None of the answers proves the geometry: load_raw has compared every mesh's vertices with the bake's own
         # by then, and room_checks/regress.sh compares the whole GLB with its golden md5.
-        # A file's md5 agrees when the saved one is its LF or its CRLF form (a bake saved on a Windows working tree
-        # recorded the CRLF bytes)
-        def file_agrees(key: str, form: str):
-            return RAW_META.get(key) in forms[form]
-
         def room_agrees(key: str):
-            if RAW_META.get(key) is None:
-                return None
-            return file_agrees(key, "room") if key == "roomMd5" else RAW_META.get(key) == src[key]
+            return None if RAW_META.get(key) is None else RAW_META.get(key) == src[key]
 
-        same = dict(script=file_agrees("scriptMd5", "script"), kit=file_agrees("kitMd5", "kit"),
+        same = dict(script=RAW_META.get("scriptMd5") == src["scriptMd5"], kit=RAW_META.get("kitMd5") == src["kitMd5"],
                     layout=RAW_META.get("layout") == layout, lookBake=RAW_META.get("lookBakeMd5") == src["lookBakeMd5"],
-                    lookWhole=file_agrees("lookMd5", "look"), roomBake=room_agrees("roomBakeMd5"),
+                    lookWhole=RAW_META.get("lookMd5") == src["lookMd5"], roomBake=room_agrees("roomBakeMd5"),
                     roomWhole=room_agrees("roomMd5"))
         src["rawAgrees"] = same
         log("the raw bake agrees with this build on", json.dumps(same))
@@ -6945,20 +5020,20 @@ def blender_main(a) -> None:
             NOTES.append(f"the raw bake {RAW_META.get('file')} was made by other code, other room data or another "
                          f"layout than this run's: {json.dumps(same)}")
     elif a.no_bake:
-        quick_light(targets, LIGHTS)
+        quick_light(targets, flame, moon, win)
     elif a.bake_groups:
         t0 = time.time()
-        groups, gsecs = run_bake_groups(targets, a.samples, hide, rig, rgroups)
+        groups = run_bake_groups(targets, a.samples, hide, rig)
         bake_s = time.time() - t0
-        log(f"baked {len(targets)} meshes in {len(rgroups)} light groups at {a.samples} samples in {bake_s:.0f}s")
+        log(f"baked {len(targets)} meshes in {len(BAKE_GROUPS)} light groups at {a.samples} samples in {bake_s:.0f}s")
     else:
         # one bake of all the lights: the light setting scales the lamps themselves (and the night sky with the moon)
         for o in rig:
             if o.type == "LIGHT":
-                o.data.energy *= setting_w.get(rig_group(o), 1.0)
+                o.data.energy *= setting_w.get(o.name.rsplit("Bake_", 1)[-1], 1.0)
         bg_ = sc.world.node_tree.nodes.get("Background") if sc.world and sc.world.use_nodes else None
         if bg_ is not None:
-            bg_.inputs["Strength"].default_value *= setting_w.get("moon", 1.0)
+            bg_.inputs["Strength"].default_value *= setting_w["moon"]
         bake_s = run_bake(targets, a.samples, hide)
         groups = {o.name: {"all": read_attr(o)} for o in targets}
         bake_meta["light"] = light or ""
@@ -6973,7 +5048,7 @@ def blender_main(a) -> None:
                 groups[n_]["ao"] = v
         if a.save_raw and not a.raw:
             save_raw(a.save_raw, targets, groups, samples=a.samples, seconds=bake_s, meta=bake_meta)
-        grouped = all(g in next(iter(groups.values())) for g in rgroups)
+        grouped = all(g in next(iter(groups.values())) for g in BAKE_GROUPS)
         # a group bake is mixed here: the light setting's weights, times --mix's
         weights = dict(setting_w) if grouped else {}
         for kv in (a.mix.split(",") if a.mix else ()):
@@ -6986,13 +5061,8 @@ def blender_main(a) -> None:
         tint_hex = {g: str(h) for g, h in ((sets.get(light) or {}).get("tint") or {}).items()}
         tint_hex.update(kv.split("=") for kv in (a.tint.split(",") if a.tint else ()))
         tints = {}
-        group_col = {"candle": CFG["candle"]["color"], "moon": CFG["moon"]["color"], "fill": CFG["fill"]["color"]}
-        for L in LIGHTS:        # a v2 room's own group: its first light's colour
-            group_col.setdefault(L["group"], L.get("color") or CFG["candle"]["color"])
         for g, hexc in tint_hex.items():
-            if g not in group_col:
-                raise SystemExit(f"meshy_room_build: a tint names the group {g!r}; the room's groups are {rgroups}")
-            base = group_col[g]
+            base = {"candle": CFG["candle"], "moon": CFG["moon"], "fill": CFG["fill"]}[g]["color"]
             tints[g] = tuple(n_ / max(b_, 1e-6) for n_, b_ in zip(hex_lin(hexc), hex_lin(base)))
         # each group cleaned once (both steps are linear, so a mix of cleaned groups is the cleaned mix): the walls'
         # rows hidden behind the trims take their neighbours' light, then the bake's noise is filtered (the folded
@@ -7027,7 +5097,7 @@ def blender_main(a) -> None:
                 spec = spec.strip()
                 if not spec:
                     continue
-                w_ = {g: 1.0 for g in rgroups}
+                w_ = {g: 1.0 for g in BAKE_GROUPS}
                 w_.update({k_: float(v_) for k_, v_ in (kv.split("=") for kv in spec.split(","))})
                 ex_s = post_bake(targets, flame, outside_names, False, raw=mix_groups(den, w_, tints), ao=ao)
                 row = dict(mix=spec, E=round(ex_s["E"], 4), wdi_exposure=round(ex_s["wdi_exposure"], 4),
@@ -7048,7 +5118,7 @@ def blender_main(a) -> None:
                   raw=RAW_META.get("file"))
         src["raw"] = dict(RAW_META)
     ex["light"] = light
-    ex["weights"] = {g: round(float(weights.get(g, setting_w.get(g, 1.0))), 4) for g in rgroups}
+    ex["weights"] = {g: round(float(weights.get(g, setting_w.get(g, 1.0))), 4) for g in BAKE_GROUPS}
     ex["lightNumbers"] = room_light_numbers(fr, targets, ex, flame)
     if a.mix:
         ex["mix"] = a.mix
@@ -7062,13 +5132,14 @@ def blender_main(a) -> None:
             me = o.data
             bpy.data.objects.remove(o, do_unlink=True)
             bpy.data.meshes.remove(me)
-    # the exported lights at the light setting's (and --mix's) weights, as the bake has them (an argument: coupling 7)
-    lights = export_lights(fr, wins, LIGHTS, moon, ex["k"], ex["weights"])
+    CFG["applied_weights"] = ex["weights"]
+    lights = export_lights(fr, win, flame, moon, ex["k"])
     to_unlit(ex)
-    coll_ob, boxes = collision(fr, doors)
-    nodes = contract_nodes(fr, doors)
-    walk = walk_check(fr, boxes, [s_["local"][:2] for s_ in nodes["spawns"]] or [(fr.cx, fr.cy)],
-                      [p_["local"][:2] for p_ in nodes["portals"]])
+    coll_ob, boxes = collision(fr, door)
+    nodes = contract_nodes(fr, door)
+    spawn_xy = nodes["spawns"][0]["local"][:2] if nodes["spawns"] else (fr.cx, fr.cy)
+    portal_xy = nodes["portals"][0]["local"][:2] if nodes["portals"] else (fr.cx, fr.cy)
+    walk = walk_check(fr, boxes, spawn_xy, portal_xy)
     log("walk", json.dumps({k: v for k, v in walk.items() if not k.startswith("_")}))
     checks = piece_checks(fr)
     spots = spot_rows(fr, walk)
@@ -7100,70 +5171,36 @@ def blender_main(a) -> None:
         source=src, layout=layout,
         layouts=dict(default=row.get("layout"), others=sorted(row.get("layouts") or {})),
         light=dict(setting=ex.get("light"), weights=ex.get("weights"), numbers=ex.get("lightNumbers"),
-                   settings=sets, note="numbers: meshy_room_build.light_numbers (display luminance 0..255)",
-                   exposureFrom=SPEC.get("exposureFrom") or [], hosts=SPEC.get("hosts") or []),
+                   settings=sets, note="numbers: meshy_room_build.light_numbers (display luminance 0..255)"),
         spots=spots, pillows=list(PILLOW_STATS),
         area=dict(name=area.name, origin=[round(v, 3) for v in area.location], extras={k: area[k] for k in area.keys()
                                                                                      if k.startswith("wdi_")}),
         bounds=dict(room=[fr.x0, fr.y0, 0.0, fr.x1, fr.y1, fr.H], wallThickness=fr.T),
-        # the openings as built (the loader's entries; a and b along the wall's world axis) and the scene's flags the
-        # walk viewer plays (a dark room, a silent one, the noise on entering: room_file_v2, section 12)
-        openings=[dict(id=e["id"], kind=e["kind"], side=e["side"], tile=e["tile"], at=e.get("at"),
-                       a=None if e.get("at") is None else round(e["at"] - e["width"] / 2, 4),
-                       b=None if e.get("at") is None else round(e["at"] + e["width"] / 2, 4),
-                       z0=0.0 if e["kind"] == "door" else e.get("sill"),
-                       z1=e.get("height") if e["kind"] == "door" else e.get("head"), style=e.get("style"),
-                       portal=e.get("portal"), prop=e.get("prop"), outside=e.get("outside"),
-                       foot=[round(float(v), 4) for v in e["foot"]] if e.get("foot") else None,
-                       **({"flight": dict(e["flight"], built=next((f for f in FLIGHTS if f["id"] == e["id"]), None))}
-                          if e.get("flight") else {}),
-                       **({"hatch": dict(e["hatch"], built=next((h for h in HATCHES if h["id"] == e["id"]), None))}
-                          if e.get("hatch") else {}))
-                  for e in SPEC["openings"]],
-        sceneFlags={k: room.d[k] for k in ("dark", "silent", "entryNoise") if k in room.d},
         spawns=nodes["spawns"], portals=nodes["portals"],
         lights=[dict(name=o.name, id=o.get("wdi_light_id"), kind=o.get("wdi_light"), type=o.data.type,
                      location=[round(v, 3) for v in o.location], color=list(o.data.color),
                      energyW=round(o.data.energy, 4),
-                     gltfIntensity=round(o.data.energy / (4 * math.pi), 5), **light_row(o.get("wdi_light_id")))
+                     gltfIntensity=round(o.data.energy / (4 * math.pi), 5))
                 for o in lights],
-        # the night lights the room leaves out and why (a day and dusk light), the bake groups (their lights, the
-        # vertices each bakes, its seconds when this run baked it), the glows (G4)
-        lightsDropped=SPEC.get("lightsDropped") or [],
-        bakeGroups=[dict(group=g, lights=[L["id"] for L in LIGHTS if L["group"] == g] + (
-            ["world"] if g == "moon" else ["fill panel"] if g == "fill" else []), vertices=bake_vertices,
-            seconds=gsecs.get(g)) for g in rgroups],
-        glows=glows,
         exposure=ex, counts={k: v for k, v in cnt.items() if k != "perObject"}, perObject=cnt["perObject"],
         materials=material_rows(),
         pieces=[dict(id=pid, slug=p["spec"].get("slug") or p["spec"].get("name") or p["spec"].get("model"),
                      size=[round(p["box"][3] - p["box"][0], 3), round(p["box"][4] - p["box"][1], 3),
                            round(p["box"][5] - p["box"][2], 3)], box=[round(v, 3) for v in p["box"]],
                      centre=[round((p["box"][0] + p["box"][3]) / 2, 3), round((p["box"][1] + p["box"][4]) / 2, 3)],
-                     face=p["piece"].get("face"), place=list(p["piece"].get("place") or ()), spec={k: v for k, v in p["spec"].items()
+                     face=p["piece"].get("face"), place=list(p["piece"]["place"]), spec={k: v for k, v in p["spec"].items()
                                                                                        if k not in ("dress",)},
-                     **from_tile(fr, pid), **from_ref(pid),
+                     **from_tile(fr, pid),
                      **({"rise": p["piece"]["rise"]} if p["piece"].get("rise") else {}),
-                     **({"decor": True} if p["piece"].get("decor") else {}),
-                     **({"covers": list(p["piece"]["covers"])} if p["piece"].get("covers") else {}),
-                     **({"moved": p["piece"]["moved"]} if p["piece"].get("moved") else {}),
-                     **({"made": MADE[pid]} if pid in MADE else {}))
+                     **({"decor": True} if p["piece"].get("decor") else {}))
                 for pid, p in PIECES.items()],
-        greyBoxes=[dict(id=pid, label=p["spec"].get("label"), size=[round(float(v), 3) for v in p["spec"]["size"]],
-                        box=[round(v, 3) for v in p["box"]]) for pid, p in PIECES.items()
-                   if p["spec"].get("model") == "box"],
-        coverage=SPEC.get("coverage"), skip=SPEC.get("skip"),
-        noColor0=list(NO_COLOR0),
-        collision=dict(name=coll_ob.name, boxes=len(boxes), triangles=len(boxes) * 12, boxesSha1=boxes_sha1(boxes)),
+        collision=dict(name=coll_ob.name, boxes=len(boxes), triangles=len(boxes) * 12),
         walk={k: v for k, v in walk.items() if not k.startswith("_")}, checks=checks, notes=NOTES,
-        # the Poly Haven models and textures this room used (its credits: coupling 24 of the implementation plan)
         polyHaven=dict(models=sorted({p["spec"].get("slug") for p in PIECES.values() if p["spec"].get("slug")} |
-                                     {d["slug"] for p in PIECES.values() for d in p["spec"].get("dress", ()) if d.get("slug")} |
-                                     ({ph[0] for ph in PHOTOS} if any(p["spec"].get("model") == "photos"
-                                                                      for p in PIECES.values()) else set())),
-                       textures=sorted({mib.mr.role(r).slug for r in texture_roles(
-                           {m.name[len(P):] for m in bpy.data.materials if m.users and m.name.startswith(P)},
-                           CFG["floor"]["role"], any(p["spec"].get("model") == "rug" for p in PIECES.values()))})),
+                                     {d["slug"] for p in PIECES.values() for d in p["spec"].get("dress", ())} |
+                                     {ph[0] for ph in PHOTOS}),
+                       textures=sorted({mib.mr.role(r).slug for r in (CFG["floor"]["role"], "wall_plaster", "joinery",
+                                                                      "linen", "wool", "coverlet", "carpet", "snow")})),
         meshy=[p["spec"]["name"] for p in PIECES.values() if p["spec"].get("model") == "meshy"] +
         sorted({h[0] for h in CFG["outside"].get("meshy", {}).get("houses", ())} |
                ({"pine_tall", "pine_short"} if CFG["outside"].get("meshy") else set())),
@@ -7177,15 +5214,12 @@ def blender_main(a) -> None:
     log("saved", blend, os.path.getsize(blend))
     if a.glb:
         size = export_glb(glb)
-        manifest["glb"] = dict(path=from_root(glb), **glb_facts(glb))
+        manifest["glb"] = dict(path=os.path.relpath(glb, ROOT), **glb_facts(glb))
         log("exported", glb, size)
     if a.preview:
         manifest["previews"] = [os.path.basename(p) for p in previews(fr, out_dir, ex, a.preview_res, coll_ob)]
         plan_render(fr, out_dir, ex, coll_ob, boxes, nodes, walk)
         manifest["plan"] = f"{room.id}_plan.png"
-    manifest["needsOwner"] = rf.needs_owner(SPEC, manifest["pieces"], spots)
-    if CFG.get("export") is not None:      # reserved for the exporter: copied, read by no builder
-        manifest["export"] = CFG["export"]
     manifest["seconds"] = round(time.time() - t_start, 1)
     with open(os.path.join(out_dir, f"{room.id}.json"), "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=1, default=lambda o: list(o) if hasattr(o, "__iter__") else str(o))
@@ -7214,14 +5248,6 @@ def parse(argv: list[str]):
     p.add_argument("--glb", action="store_true", help="export <id>.glb (the room alone at the origin)")
     p.add_argument("--preview", action="store_true", help="render the views and the plan")
     p.add_argument("--preview-res", type=int, default=1920, help="preview width (height 9/16 of it)")
-    p.add_argument("--room-file", help="build from this room file instead of meshy_rooms/<id>.json (its `room` is "
-                                       "still the scene's id): a scratch room, no repo file edited")
-    p.add_argument("--look", help="build with this look file instead of meshy_looks/interior_fp.json (a scratch look)")
-    p.add_argument("--rig-print", help="write the bake rig's fingerprint to this JSON file (room_checks/rig_print.py)")
-    p.add_argument("--rig-stop", action="store_true", help="with --rig-print: stop once the fingerprint is written")
-    p.add_argument("--partial", action="store_true",
-                   help="build what this builder has of a file that needs more (its `pending`, written to the notes): "
-                        "a scratch room's proof build, never a finished room")
     p.add_argument("--step", help="plain Python: plan (the overlay on the plan render)")
     return p.parse_args(argv)
 
