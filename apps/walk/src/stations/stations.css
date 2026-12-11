@@ -72,3 +72,25 @@
 #hud:has(.st-strip:not([hidden])) :is(.hint, .picker) {
   display: none;
 }
+.st-carry {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 0.9em;
+}
+.st-note {
+  position: absolute;
+  left: 50%;
+  bottom: 164px;
+  transform: translateX(-50%);
+  width: min(88vw, 460px);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  text-align: center;
+}
