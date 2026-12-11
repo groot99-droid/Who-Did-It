@@ -3,9 +3,10 @@ import { generateStation, mulberry32, solveStation } from '@wdi/shared/rules';
 import balance from '@wdi/content/data/balance.json';
 import { IDLE, again, begin, end, judge, leave, payWords, type StationRow } from '../../src/stations/flow';
 import { ROWS } from '../../src/stations/place';
+import { stationGame } from '../../src/stations/games';
 
-const darts = ROWS.tavernDarts!;
-const knead = ROWS.kneadDough!;
+const darts = stationGame(ROWS.tavernDarts!);
+const knead = stationGame(ROWS.kneadDough!);
 
 describe('station flow', () => {
   it('goes idle, play, result and back', () => {
@@ -32,7 +33,7 @@ describe('station flow', () => {
   });
 
   it('says what the 2.5D game would give', () => {
-    expect(payWords(darts)).toBe('In the 2.5D game a 1 Scrip stake pays 2 Scrip.');
+    expect(payWords(ROWS.tavernDarts!)).toBe('In the 2.5D game a 1 Scrip stake pays 2 Scrip.');
     expect(payWords(ROWS.ringBell!)).toBe('In the 2.5D game a win gives 2 Scrip and 1 Faith.');
     expect(payWords(ROWS.peelLoaves!)).toBe('In the 2.5D game a win gives a wake loaf.');
     expect(payWords(ROWS.tavernDice as StationRow, { payoutWin: 2 })).toBe(
