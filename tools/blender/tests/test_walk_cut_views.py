@@ -8,6 +8,11 @@ import sys
 import types
 import unittest
 
+try:
+    import numpy  # noqa: F401  meshy_walk_cut needs it
+except ImportError:  # no numpy here (plain CI image): skip the whole module
+    raise unittest.SkipTest("numpy is not installed")
+
 BLENDER = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, BLENDER)
 
