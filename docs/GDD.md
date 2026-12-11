@@ -2098,3 +2098,10 @@ the lock pick (3.29) are dealt and judged in the walk by the same rules and numb
 kept from area to area and lost on a reload; its target refuses without it, in the task's own words, and takes it when
 the board is won. A night-only chore is played at any hour. Shutter the windows (a co-op task) is not in the walk, which
 has one player.
+
+**Locks and containers.** A locked door and a locked chest, footlocker or cabinet offer the pick, a safe is cracked, and
+an open container is searched with the hold of 3.14 and a ring; the card lists nothing taken. No Lockpicks is asked
+and none is spent: the pick's card says what 2.5D would do with one (the lock left open with its Scratches clue and
+the chance of the trespass fine, the chest's draw, or a snapped pick spent). A locked door in the scene files is a
+prop with no way through it, so the pick is its only action. A one-round board with a time (arm wrestling, the haggle,
+the yard) is lost when its time runs out, counted in time played; the jail's games are played without being jailed.

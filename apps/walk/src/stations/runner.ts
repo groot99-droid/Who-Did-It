@@ -2,12 +2,22 @@
 // rides in, the camera's glide to the view's pose, the HUD strip, the touch pad, the judging and the result card. The
 // board is dealt and judged by `@wdi/shared` only; nothing is paid or sent.
 import { Group, Quaternion, Vector3, type Object3D, type PerspectiveCamera, type Scene } from 'three';
-import { mulberry32 } from '@wdi/shared/rules';
+import { isServedKind, mulberry32, stationOutcome, type StationKind } from '@wdi/shared/rules';
 import type { Collider } from '../physics/collider';
 import { Actions, type Action } from './actions';
 import { IDLE, again, begin, end, leave, type Flow } from './flow';
 import { TASKS, boardGame, boardOfTask, choreGame, itemName, takeOf } from './games';
-import { TAKE_STAND, loadScene, pick, placeStations, stationOfKind, standIn, type Placed } from './place';
+import {
+  TAKE_STAND,
+  findProp,
+  loadScene,
+  pick,
+  placeStations,
+  stationOfKind,
+  standIn,
+  thingOfProp,
+  type Placed,
+} from './place';
 import { VIEWS, type StationView, type ViewModule } from './registry';
 import './stations.css';
 
@@ -75,6 +85,9 @@ export class Stations {
   private pressed = new Set<Action>();
   private glide = 0;
   private hold = 0;
+  /** Seconds of play on the board, for a one-round board's limit (`Game.limitS`). */
+  private clock = 0;
+  private timedOut = false;
   private from = { pos: new Vector3(), quat: new Quaternion(), fov: 70 };
   private wantEnter = false;
   private readonly prompt = el('button', 'st-prompt');
@@ -133,10 +146,11 @@ export class Stations {
   private stand = (view: string): number | null => this.mods.get(view)?.stand ?? null;
 
   /**
-   * The dev hooks: `?station=<kind>`, `?board=<row id>` (a station or chore board, played at once) and
-   * `?chore=<task id>` (its source and its target side by side). Null when none is asked.
+   * The dev hooks: `?station=<kind>`, `?board=<row id>` (a station or chore board, a jail game, `lockpick`, played at
+   * once), `?chore=<task id>` (its source and its target side by side) and `?prop=<prop id>` (what that prop of any
+   * scene offers, to the right of the spawn, to walk up to). Null when none is asked.
    */
-  private hooked(spawn: { position: Vector3; yaw: number }): Placed[] | null {
+  private async hooked(spawn: { position: Vector3; yaw: number }): Promise<Placed[] | null> {
     const at = (stand: number, side = 0) => {
       const s = standIn(spawn, stand);
       const r = new Vector3(Math.cos(spawn.yaw), 0, -Math.sin(spawn.yaw)).multiplyScalar(side);
@@ -153,6 +167,14 @@ export class Stations {
       const game = boardGame(board);
       const stand = game && this.stand(game.view);
       return game && stand != null ? [{ game, take: null, label: game.label, ...at(stand) }] : null;
+    }
+    const propId = this.params.get('prop');
+    if (propId) {
+      const found = await findProp(propId);
+      const t = found && thingOfProp(found.prop);
+      const view = t?.game?.view;
+      const stand = t && (view ? this.stand(view) : TAKE_STAND);
+      return t && stand != null ? [{ ...t, ...at(stand, 1.6), propId }] : null;
     }
     const chore = this.params.get('chore');
     const task = chore ? TASKS[chore] : undefined;
@@ -179,14 +201,14 @@ export class Stations {
     this.close();
     this.root = world.root;
     await this.load(Object.keys(VIEWS));
-    const hooked = spawn && this.hooked(spawn);
-    const asked = ['station', 'board', 'chore'].find((k) => this.params.has(k));
+    const hooked = spawn && (await this.hooked(spawn));
+    const asked = ['station', 'board', 'chore', 'prop'].find((k) => this.params.has(k));
     if (asked) {
       if (!hooked)
         return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
-      // A game is played where the open file keeps it (its prop, in its room), else beside the spawn.
+      // A game (?station, ?board) is played where the open file keeps it (its prop, in its room), else beside the spawn.
       const home =
-        asked === 'chore'
+        asked !== 'station' && asked !== 'board'
           ? undefined
           : placeStations({
               root: world.root,
@@ -205,7 +227,7 @@ export class Stations {
           ]
         : hooked;
       const first = this.placed[0]!;
-      if (asked !== 'chore' && first.game) {
+      if ((asked === 'station' || asked === 'board') && first.game) {
         const level = Number(this.params.get('level')) || first.game.difficulty;
         this.enter(first, level, Number(this.params.get('seed')) || 7);
       }
@@ -264,8 +286,12 @@ export class Stations {
       dress: p.game!.id,
       level: this.flow.level,
       still: this.still,
+      ...(isServedKind(p.game!.view) && {
+        outcome: (m) => stationOutcome(p.game!.view as StationKind, this.board!.solution, m),
+      }),
     });
-    this.hold = 0;
+    this.hold = this.clock = 0;
+    this.timedOut = false;
     this.card.hidden = true;
     this.pressed.clear();
   }
@@ -300,11 +326,18 @@ export class Stations {
     const hud = this.view!.hud();
     const used = f.won && game.needs && this.pocket === game.needs.item;
     if (used) this.pocket = null;
+    const won = f.won === true;
+    const [record, solution] = [this.view!.record(), this.board!.solution];
     this.card.replaceChildren(
-      el('h2', '', f.won ? 'Won' : 'Lost'),
+      el('h2', '', game.title?.(won, record, solution) ?? (won ? 'Won' : 'Lost')),
       el('p', '', hud.goal),
+      ...(this.timedOut ? [el('p', '', `Out of time: ${game.limitS} s for this board.`)] : []),
       ...(used ? [el('p', '', `${itemName(game.needs!.item)} used.`)] : []),
-      el('p', 'st-pay', `Practice: nothing is paid here. ${game.pay()}`),
+      el(
+        'p',
+        'st-pay',
+        `${game.practice ?? 'Practice: nothing is paid here.'} ${game.pay(won, record, solution)}`,
+      ),
       el('p', 'st-keys', 'A: play again · B or Esc: leave'),
     );
     this.card.dataset.won = String(f.won);
@@ -370,13 +403,25 @@ export class Stations {
       } else this.view!.input(a, down);
     }
     const view = this.view!;
-    view.update(Math.min(dt, MAX_STEP_S));
+    const step = Math.min(dt, MAX_STEP_S);
+    const limit = this.at!.game!.limitS;
+    if (this.flow.phase === 'play' && !view.over()) {
+      view.update(step);
+      this.clock += step;
+      // A one-round board left unfinished past its time is lost, as a slow answer (GDD 3.27, 3.35).
+      if (limit && this.clock >= limit && !view.over()) {
+        this.timedOut = true;
+        this.flow = end(this.flow, false);
+        this.showCard();
+      }
+    } else view.update(step);
     if (this.flow.phase === 'play' && view.over() && (this.hold += dt) >= END_HOLD_S) {
       this.flow = end(this.flow, this.at!.game!.judge(this.board!.solution, view.record()));
       this.showCard();
     }
     const hud = view.hud();
-    this.goal.textContent = hud.goal;
+    const left = limit && this.flow.phase === 'play' ? Math.max(0, Math.ceil(limit - this.clock)) : null;
+    this.goal.textContent = left === null ? hud.goal : `${hud.goal} · ${left} s left`;
     this.line.textContent = hud.line;
     this.keys.textContent = hud.keys ? `${hud.keys} · Esc or B leaves` : 'Esc or B leaves';
     this.strip.hidden = false;
@@ -414,6 +459,8 @@ export class Stations {
       seed: f.seed,
       won: f.won,
       source: this.at?.source ?? null,
+      left: this.at?.game?.limitS ? Math.max(0, this.at.game.limitS - this.clock) : null,
+      timedOut: this.timedOut,
       placed: this.placed.map((p) => ({
         id: p.game?.id ?? `take:${p.take?.item}`,
         prop: p.propId,
