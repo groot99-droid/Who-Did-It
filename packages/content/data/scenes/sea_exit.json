@@ -65,7 +65,8 @@
   ],
   "props": [
     { "id": "se.fallen_log", "kind": "dressing", "x": 9, "y": 2 },
-    { "id": "se.fallen_log_2", "kind": "dressing", "x": 14, "y": 8 }
+    { "id": "se.fallen_log_2", "kind": "dressing", "x": 14, "y": 8 },
+    { "id": "se.rope", "kind": "dressing", "x": 9, "y": 0 }
   ],
   "gates": [],
   "paths": [],
@@ -94,7 +95,7 @@
     "##################"
   ],
   "material": [
-    "XXXXXXXXXXXXXXXXXX",
+    "XXXXXXXXXPXXXXXXXX",
     "Xrrrrrrrrrrss~~~~X",
     "XrrrrrrrrPrss~~~~X",
     "Xrrrrrrrrrrss~~~~X",

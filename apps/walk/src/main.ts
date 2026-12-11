@@ -44,6 +44,7 @@ import { Controller, wishFromInput } from './physics/controller';
 import { PortalTrigger, resolvePortal, type Portal } from './portals';
 import { AreaSwap, SwapError } from './session';
 import { pickSpawn, plainWords, type Spawn } from './spawn';
+import { Stations } from './stations/runner';
 import { MODE_HINT, ViewTurn } from './traverse';
 import { areaLook, buildWorld, nearestArea, showNearestArea, type World } from './world';
 
@@ -73,6 +74,8 @@ scene.add(sky);
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, debugOn);
 const input = new Input(canvas, STICK_RADIUS);
 input.onStick = (origin, offset) => hud.setStick(origin, offset, STICK_RADIUS);
+/** The station games (src/stations, DECISIONS A623); while one is played the walker stands still. */
+const stations = new Stations(scene, camera, hud.root, params, input.actions, () => input.touchSeen);
 const loader = makeLoader(renderer);
 /** The lantern carried in the caves (src/lantern.ts); `lanternPatched` counts the open world's materials that take it. */
 const lantern = new Lantern(lanternUniforms, sessionStore());
@@ -129,6 +132,7 @@ resize();
 /** Takes the world out of the page and drops every reference to it; the caller frees it. */
 function releaseWorld(w: World): void {
   scene.remove(w.root);
+  stations.close();
   scene.remove(...fallbackLights);
   lantern.wanted = false;
   lanternPatched = 0;
@@ -355,6 +359,13 @@ async function place(w: World, spawnId: string | null): Promise<void> {
   area = undefined;
   const exact = spawnId ? (w.spawns.find((s) => s.id === spawnId) ?? null) : null;
   goTo(exact ?? pickSpawn(w.spawns, index ? spawnId : params.get('spawn')));
+  const at = index ? swap.current?.area : null;
+  const frame = at
+    ? ({ section: 'village', room: 'room', wild: 'room' } as const)[at.kind as 'room']
+    : 'wdi_tile_m' in w.root.userData
+      ? 'village'
+      : null;
+  void stations.open(w, spawn, at ? at.scene : 'overworld', frame ?? null).catch((e) => console.error(e));
   camera.position.copy(controller.position).y += controller.eyeHeight;
   camera.rotation.set(pitch, yaw, 0, 'YXZ');
   await renderer.compileAsync(scene, camera);
@@ -468,8 +479,10 @@ renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   fps = fps === 0 ? 1 / Math.max(dt, 1e-3) : fps * 0.95 + 0.05 / Math.max(dt, 1e-3);
   const frame = input.poll(dt);
-  yaw -= frame.yaw;
-  pitch = Math.max(-LOOK.maxPitch, Math.min(LOOK.maxPitch, pitch - frame.pitch));
+  if (!stations.busy) {
+    yaw -= frame.yaw;
+    pitch = Math.max(-LOOK.maxPitch, Math.min(LOOK.maxPitch, pitch - frame.pitch));
+  }
   // Sidling, the view turns to face the wall and stays within the hold's angle of it.
   if (controller) yaw = viewTurn.apply(yaw, controller.viewHold, dt);
   if (controller && world && (areaClock += dt) > 0.5) {
@@ -478,22 +491,24 @@ renderer.setAnimationLoop(() => {
   }
   if (controller) {
     // Standing still through a portal's fade.
-    const wish = travelling
-      ? { x: 0, z: 0, run: false }
-      : wishFromInput(frame.forward, frame.strafe, yaw, frame.run);
+    const wish =
+      travelling || stations.busy
+        ? { x: 0, z: 0, run: false }
+        : wishFromInput(frame.forward, frame.strafe, yaw, frame.run);
     const fell = controller.update(dt, wish);
     if (fell) goTo(spawn);
     eye.copy(controller.position).y += controller.eyeHeight;
     camera.position.copy(eye);
     hud.setMode(controller.mode === 'walk' ? null : MODE_HINT[controller.mode]);
     if (trigger && !travelling) {
-      const portal = trigger.update(controller.position, frame.use);
+      const portal = stations.busy ? null : trigger.update(controller.position, frame.use);
       if (portal) travel(portal);
       const near = trigger.nearest(controller.position, trigger.useRadius);
-      hud.setDoor(near && !travelling ? doorLabel(near) : null, input.touchSeen);
+      hud.setDoor(near && !stations.busy ? doorLabel(near) : null, input.touchSeen);
     }
   }
   camera.rotation.set(pitch, yaw, 0, 'YXZ');
+  stations.frame(dt, frame.use && !travelling, controller?.position ?? null);
   sky.position.copy(camera.position);
   // The lantern follows the eye; L (the pad's Y, the button) turns it off and on where it is carried.
   if (frame.lantern && lantern.wanted) lantern.toggle();
@@ -534,7 +549,17 @@ renderer.setAnimationLoop(() => {
         : '',
     ]);
   }
-  renderer.render(scene, camera);
+  // An open station game is drawn over the room (its own pass, depth cleared), so the room round its prop cannot hide it.
+  const over = stations.overlay;
+  if (over) {
+    over.visible = false;
+    renderer.render(scene, camera);
+    over.visible = true;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(over, camera);
+    renderer.autoClear = true;
+  } else renderer.render(scene, camera);
 });
 
 /** Read-only state for the Playwright spec, only with ?debug. */
@@ -557,6 +582,7 @@ if (debugOn) {
       indoor,
       exposure: renderer.toneMappingExposure,
       trip,
+      station: stations.debug,
       // With an index: the open area, the crossings, the notice on screen and the memory around the last crossing.
       areaId: swap.current?.area.id ?? null,
       travelling,

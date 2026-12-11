@@ -4684,3 +4684,33 @@ merges need the owner's word.
   G, the Vicar's model joins `char-models`, mallory gets a look.
 - 2026-11-19: **grant (A619 (4)):** the test-only timing fixes #572, #579 and #580 may merge when green; no assertion
   changes and no test is skipped. #572 merged. #547 is the orchestrator's to merge when ready and green.
+
+## Station games (started 2026-12-01, on the round-11 base)
+
+The owner's brief and the scaffold are DECISIONS A620; the twelve kinds as built and the integration pass are A621; the rework of darts, knead, rake, peel and bell after the owner's play is A622.
+The rules are `GDD.md` 3.35 and the builder's contract is `docs/minigames/README.md`. Round 11's ban on the server,
+the wire and the scene files does not apply to this work (the owner, A620); every other rule of this file holds.
+
+| Session | Branch | Owned paths |
+|---|---|---|
+| **Station games** (scaffold, twelve kind builders, integration) | `claude/upbeat-goldberg-cb47bo` | `packages/shared/src/rules/minigames/**`, `packages/shared/src/rules/minigames.ts`, `packages/shared/test/minigames/**`, `packages/shared/test/minigameKinds.test.ts`, `packages/shared/test/stationBases.ts`; `apps/client/src/view/minigames/**`, `apps/client/src/ui/stations/**`, `apps/client/src/ui/copy/minigames.ts`, `apps/client/src/ui/copy/stations.ts`, the mini-game parts of `apps/client/src/ui/M5bLayer.ts` and `ui/copy/m5b.ts`, `apps/client/e2e/stations.spec.ts`; `apps/server/src/sim/stations/**`, `apps/server/test/stations.test.ts`; in `packages/content`: `data/minigames.json` `stations`, `balance.json` `minigames.<the twelve kinds>` and `minigames.stations` with their zod, the station rows of `interactions.json`, the seven appended prop ids of A620 in `data/scenes/*.json`; `docs/minigames/**`, `GDD.md` 3.35, `UI.md` 14.64 |
+
+A kind's builder owned four files (the rule, the widget, a test for each) and nothing shared; the integration pass
+edited the shared files and, where a shared export replaced repeated code, the kind files. Nothing is merged without
+the owner's word.
+
+## Station games in the 3D walk (started 2026-12-05, DECISIONS A623)
+
+| Session | Branch | Owned paths |
+|---|---|---|
+| **Walk stations** (base, then three kind branches stacked on it) | `claude/walk-stations-base`; `claude/walk-stations-tavern`, `-bakery`, `-village` | `apps/walk/src/stations/**`, `apps/walk/test/stations*`, `apps/walk/e2e/stations.spec.ts`; one-line hooks in `apps/walk/src/main.ts`, `input.ts` and `hud.ts`; the two workspace dependencies in `apps/walk/package.json`; the `Station_` section of `docs/walk-areas.md`; the walk's paragraph of `GDD.md` 3.35 |
+
+A kind branch adds `v_<kind>.ts`, its test and one registry line, and nothing shared. The rules, the boards and the numbers stay the Station games row's (`@wdi/shared`, `@wdi/content`), read and never edited.
+
+## Everyday actions in the 3D walk (started 2026-12-05, DECISIONS A624)
+
+| Session | Branch | Owned paths |
+|---|---|---|
+| **Walk practice** (base on `claude/walk-stations-base`, then branches stacked on it) | `claude/walk-practice-base`; `claude/walk-practice-chores`, `-stations`, `-gathering`, `-crafting` | the Walk stations row's paths; `apps/walk/src/practice/**`, `apps/walk/test/practice/**`, `apps/walk/e2e/practice-*.spec.ts`; a `walkPractice` block of `balance.json` (the gathering games' numbers, nothing else there); `GDD.md` 3.36 |
+
+The boards' rules and numbers (`@wdi/shared` `rules/minigames.ts`, `balance.json` `minigames`) and every rows file are read and never edited.

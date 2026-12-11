@@ -40,6 +40,7 @@ import { emitNoise } from './Noise';
 import { isVerbPhase, reject, sceneIndex, tileCentre } from './World';
 import { refusal, sendRefusal, type Refusal } from './refusal';
 import { clientOf } from './seatIds';
+import { containerTable, handleStationResult, rollLoot } from './stations/Stations';
 
 /**
  * Main-mode mini-games (round 6, M5b, GDD 3.16; docs/round6/m5b-data.md 2.3): a station task's `task` hold sends
@@ -189,6 +190,21 @@ function lockResult(
     seat: sessionId,
     data: { lock: lock.propId },
   });
+  // GDD 3.35 (R2): a picked container gives up what it holds, one draw from its stem's or its scene's loot table,
+  // on the public `loot` stream like every drop; what does not fit the pockets stays in the chest.
+  const cls = interactions.interactions[lock.interactionId]?.target ?? '';
+  if (interactions.containers.chestGrade.includes(cls)) {
+    const table = containerTable(lock.sceneId, lock.propId);
+    const given = { scrip: 0, items: [] as Array<{ item: string; qty: number }> };
+    if (table) rollLoot(room, player, table, given);
+    clientOf(room, sessionId)?.send(S2C.minigameEnd, {
+      taskId: lock.propId,
+      kind: 'lockpick',
+      done: true,
+      won: true,
+      ...(given.items.length > 0 ? { items: given.items } : { line: 'station.empty' }),
+    });
+  }
   const mode = interactions.interactions[lock.interactionId]?.modes.find((m) => m.minigame === 'lockpick');
   // The scratch is the same for every picker (seams.md 3 row 12); the fine rolls on `locks`, a stream no client sees.
   if (mode?.leaves === 'scratch') leaveScratch(room, lock);
@@ -434,6 +450,8 @@ export function handleMinigameResult(
   const open = openOf(room).get(sessionId);
   const { taskId, answer } = payload;
   if (!player || !p) return;
+  // GDD 3.35 (A620): a station game's board answers first; it keeps its own opens.
+  if (handleStationResult(room, sessionId, payload)) return;
   if (!open || typeof taskId !== 'string' || open.taskId !== taskId) {
     reject(room, sessionId, 'NOTHING_THERE');
     return;

@@ -1,3 +1,4 @@
+import type { BalanceFile } from './schemas/balance.js';
 import type { ItemsFile } from './schemas/items.js';
 import type { MinigamesFile, RecipesFile, ResourcesFile } from './schemas/m5b.js';
 import type { RoutinesFile } from './schemas/routines.js';
@@ -30,6 +31,8 @@ export function checkInteractions(
     recipes: RecipesFile;
     minigames: MinigamesFile;
     routines: RoutinesFile;
+    /** Optional so a caller that checks only the table (a test's fixture) may leave it out. */
+    balance?: BalanceFile;
   },
   err: (msg: string) => void,
 ): void {
@@ -69,6 +72,9 @@ export function checkInteractions(
     }
     for (const stem of cls.match.stems ?? [])
       if (!placedStems.has(stem)) err(`${file} class ${id}: stem ${stem} is placed nowhere`);
+    for (const propId of cls.match.ids ?? [])
+      if (!Object.values(c.scenes).some((s) => s.props.some((p) => p.id === propId)))
+        err(`${file} class ${id}: prop ${propId} is placed nowhere`);
     const res = cls.match.resource;
     if (res !== undefined && !Object.hasOwn(c.resources.resources, res))
       err(`${file} class ${id}: unknown resource ${res}`);
@@ -140,6 +146,7 @@ export function checkInteractions(
         m.minigame !== undefined &&
         it.status === 'live' &&
         !Object.hasOwn(c.minigames.minigames, m.minigame) &&
+        !Object.hasOwn(c.minigames.stations, m.minigame) &&
         !STATIONLESS_MINIGAMES.includes(m.minigame)
       )
         err(`${where}: unknown mini-game ${m.minigame}`);
@@ -161,4 +168,61 @@ export function checkInteractions(
     if (it.modes.every((m) => m.tool !== null) && it.fail.NEED_TOOL === undefined)
       err(`${where}: a tool wall needs a NEED_TOOL line`);
   }
+
+  checkStations(c, isItem, err);
+}
+
+/**
+ * GDD 3.35 (A620): the station games against the logic table. Every row is opened by exactly one live interaction,
+ * whose class is placed in a scene; a reward names real items and a real loot table; a once-a-day or a staked game
+ * has its refusal line; a wager and the well take their stake from `balance.json`, never from the row.
+ */
+function checkStations(
+  c: Parameters<typeof checkInteractions>[0],
+  isItem: (id: string) => boolean,
+  err: (msg: string) => void,
+): void {
+  const t = c.interactions;
+  const placed = new Set<string>();
+  for (const scene of Object.values(c.scenes))
+    for (const prop of scene.props) for (const cls of classesOfProp(t, prop)) placed.add(cls);
+  for (const [id, g] of Object.entries(c.minigames.stations)) {
+    const where = `minigames.json station ${id}`;
+    if (g.id !== id) err(`${where}: its id is ${g.id}`);
+    if (Object.hasOwn(c.minigames.minigames, id)) err(`${where}: a task mini-game has this id`);
+    const openers = Object.entries(t.interactions).filter(([, it]) =>
+      it.modes.some((m) => m.minigame === id),
+    );
+    if (openers.length !== 1) err(`${where}: ${openers.length} interactions open it, not one`);
+    for (const [name, it] of openers) {
+      if (it.status !== 'live') err(`${where}: its interaction ${name} is not live`);
+      if (!placed.has(it.target)) err(`${where}: its class ${it.target} is placed in no scene`);
+      if (it.modes.length !== 1) err(`${where}: its interaction ${name} has more than one mode`);
+      if (g.perDay !== undefined && it.fail.NOTHING_THERE === undefined)
+        err(`${where}: a once-a-day game needs a NOTHING_THERE line`);
+      if (g.stake !== undefined && it.fail.NEED_SCRIP === undefined)
+        err(`${where}: a staked game needs a NEED_SCRIP line`);
+    }
+    const served = g.kind === 'dice' || g.kind === 'cards' || g.kind === 'well';
+    if (served && (g.stake !== undefined || g.assistS !== 0 || g.reward || g.base || g.miss))
+      err(`${where}: a wager or the well takes its numbers from balance.json and has no Done control`);
+    for (const [slot, r] of [
+      ['reward', g.reward],
+      ['base', g.base],
+      ['miss', g.miss],
+    ] as const) {
+      for (const d of r?.drops ?? []) {
+        if (!isItem(d.item)) err(`${where}: ${slot} drops unknown item ${d.item}`);
+        else if (c.items.items[d.item]?.roleBound) err(`${where}: ${slot} drops the role-bound ${d.item}`);
+        if (d.qty[0] > d.qty[1]) err(`${where}: ${slot} drop ${d.item} has its quantities reversed`);
+      }
+      if (r?.loot !== undefined && !Object.hasOwn(t.lootTables, r.loot))
+        err(`${where}: ${slot} names unknown loot table ${r.loot}`);
+    }
+  }
+  const well = c.balance?.minigames.well;
+  for (const item of [...(well?.finds ?? []), ...Object.values(well?.cardFinds ?? {})])
+    if (!isItem(item)) err(`balance.json minigames.well: unknown item ${item}`);
+  for (const item of well?.finds ?? [])
+    if (c.items.items[item]?.roleBound) err(`balance.json minigames.well: ${item} is role-bound`);
 }

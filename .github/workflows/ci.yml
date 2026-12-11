@@ -63,8 +63,8 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
-    # About 15 minutes of specs after the install, the browser and the client build.
-    timeout-minutes: 40
+    # About 40 minutes of specs on one worker (software WebGL) after the install, the browser and the client build.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:

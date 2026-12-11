@@ -140,6 +140,90 @@ Desktop: click for pointer lock and mouse look, WASD or the arrows, Shift runs. 
 or the left-stick click runs. Near a door, E or Enter (the pad's A, or the door button on touch) goes through. The numbers are in `src/config.ts`.
 In a cave's traversal zones the same controls crawl, sidle and climb (below); no mode has a button of its own.
 In the caves L (the pad's Y, or the lantern button under the spawn picker) turns the lantern off and on.
+At a station E starts its game; the game's controls are under Stations.
+
+## Stations
+
+The station games (GDD 3.35) are played at their props, as practice (DECISIONS A623): the boards are dealt by
+`generateStation` from `balance.json` and judged by `checkStation` or `stationOutcome` of `@wdi/shared`; nothing is paid
+or sent, and the result card says what the 2.5D game would give. Where a station stands is `src/stations/place.ts`
+(`docs/walk-areas.md` 4a). Near one, E (the pad's A, the prompt on touch) starts it; the walker stands still and the
+camera glides to the game. In a game: the arrows or WASD (the d-pad, the touch pad) are the directions, Space, E or
+Enter is A, X or Q is X, Y or R is Y, and Esc or Backspace (the pad's B) leaves at any time. On the result card A plays
+again (a lost skill board that is not one round is dealt again as it was) and B leaves.
+
+`?station=<kind>&level=N&seed=S` opens a game one metre ahead of the spawn of any file, the fixture too, and starts it
+at once; `?debug` adds `window.__walk.station` (phase, row, kind, level, seed, won, where it stands, and the view's
+`goal`, `line` and `data`). `e2e/stations.spec.ts` plays through it.
+
+**Adding a kind** is one file `src/stations/v_<kind>.ts` and one line in `VIEWS` (`src/stations/registry.ts`), plus
+its test. A view module exports `stand` (metres from the game to the player, along +Z) and
+`build(ctx: ViewCtx): StationView`. `ctx` holds `group` (the station's frame: the game at the origin, the player
+toward +Z; add every mesh here), the board's `pub`, `level` and `still` (reduced motion); a served kind (dice, cards, the well) also gets `outcome(moves)`,
+the rule's `stationOutcome` on the board's solution, and shows only what it reveals. The view returns:
+
+| Member | What it does |
+|---|---|
+| `pose()` | `{eye, look, fov?}` in the frame: where the camera stands |
+| `input(action, down)` | one press or release of `up`, `down`, `left`, `right`, `a`, `x`, `y` (`b` is the runner's) |
+| `update(dt)` | runs the board's clock and the picture |
+| `record()` | the record of play so far, built through the rule's own step helpers, as the 2.5D widget builds it |
+| `over()` | the hand is finished; the runner then judges `record()`. A view never decides a win |
+| `hud()` | `{goal, line, data}`: the goal, what to do next, and figures for tests and `?debug` |
+| `destroy()` | frees its geometries and materials |
+
+A kind's test plays a record through `input` and `update` only and has `checkStation` judge it (`test/stations/`).
+
+### Chores and boards (DECISIONS A624, GDD 3.36)
+
+The runner plays a `Game` (`src/stations/games.ts`): a station row, or a chore's board row (`minigames.json`
+`minigames`), dealt by `generateMinigame` and judged by `checkMinigame`. A board kind (pour, slide, tap, crates, stoke,
+lockpick) has one view, `v_<kind>.ts`, which dresses itself by `ctx.dress`, the id of the row that opened it. A chore
+stands at its target props (`tasks.json`), and its tool at its source prop: E there puts the tool in the practice
+pocket (shown at the top right, kept from area to area), and the target opens its board only while the pocket holds it.
+A prop with a station and a chore's target (the dartboard and the letter) plays the chore when its tool is carried.
+A prop that is a source and a target (the pump: the bucket, and the board that wants the wrench) or the source of two
+tools (the woodpile: planks and timber) leads with the take, and `pick` (`place.ts`) chooses: the board when its tool is
+carried, else a tool not yet carried, so a second E at the woodpile swaps the one carried.
+
+The board views, each ported from its 2.5D widget's model and dressed by a `DRESS` table per row (`PLAIN` otherwise):
+
+- `v_pour.ts`: hold A to pour, let go in the band (lanternPour, doughPour; the offering and the pail).
+- `v_slide.ts`: up and down choose a slot, A slides the piece in; only the glowing slot keeps it (pumpSlide washers,
+  proofSlide bannetons). Record `slots`.
+- `v_tap.ts`: A taps as the marker crosses the band, the steps in a row (letterTap, pinned on the dartboard). Record
+  `taps`.
+- `v_crates.ts`: A loads each piece onto the shelf, then stops the needle in the band (fenceCrates planks, flourCrates
+  sacks, coldCrates crates). Record `placed`, `stop`.
+- `v_stoke.ts`: A feeds the fire; hold the heat in the band (ovenStoke; temper at the forge with its anvil,
+  fireKiln at the Collier's kiln). Record `taps`.
+- `v_lockpick.ts`: the 2.5D lock pick's model, ported: left and right choose a pin, up and down lift it, A held puts
+  tension on the pick and letting go records an attempt; a pin in its band under light tension clicks. Dressed as a
+  door (`pickLock`) or a chest (`pickContainer`). Record `trace`, judged by `lockpickOutcome`.
+- `v_search.ts`: hold A while a ring fills over an open container; letting go early empties it. Record `heldS`.
+
+The six stations of GDD 3.35 that are board kinds play on these views, dressed at their props: arm wrestling (tap,
+the tavern table), the haggle (tap, the market stall), the offering (pour, wax at the votive rack), temper and fire the
+kiln (stoke), butcher the game (crates, the block). So do the jail's three games (GDD 3.27): `jailGym` (tap, the
+barbell), `jailYard` (crates, the sparring post) and `jailScrub` (pour, the pail), at their levels in `balance.json`
+`jail`; in practice nobody is jailed and the card says what the cell's board would do. A one-round board with a time
+(arm wrestling, the haggle, the yard) is lost when its time runs out; the strip counts it down, in seconds of play.
+
+A prop's thing is found as the 2.5D table finds it (`classesOfProp` in `place.ts`, a copy of `@wdi/content`'s, with
+each mode's `only`): a locked door (`lockedDoor`) offers the pick; a locked chest, footlocker or cabinet the pick; a safe
+is cracked; an open container (the census's `container`, no other class) is searched, for the hold of
+`interactions.json` `searchContainer`, and the card lists nothing taken. A chore's source in a container keeps the
+chore. The pick's card says what a Lockpicks would do in 2.5D: the lock left open with a Scratches clue and the
+trespass fine's chance, the chest's draw, or a snapped pick spent.
+
+Each HUD's `data` carries the figures the tests drive it by (`test/stations/boards.test.ts`).
+
+`?chore=<taskId>` sets the task's source to the left of the spawn and its target to the right; `?board=<row id>` plays
+a station or chore board at once, with no tool asked (also `jailGym`, `jailYard`, `jailScrub`, `lockpick` for the
+door's pick, `pickContainer` and `searchContainer`); `?prop=<prop id>` puts what any scene's prop offers to the right
+of the spawn, to walk up to (`?prop=mu.study_door`). `window.__walk.station` adds `pocket`. `e2e/practice-chores.spec.ts`
+walks a chore through; `e2e/practice-stations.spec.ts` plays every new row, the jail, the pick and the search, and
+picks a locked door walked up to.
 
 ## The lantern
 

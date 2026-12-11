@@ -77,7 +77,8 @@ describe('the widgets rebuild the server board and answer for it', () => {
   });
 
   it('an unplayed widget answers nothing that passes', () => {
-    for (const kind of ['crates', 'pour', 'slide', 'stoke'] as Exclude<MinigameKind, 'lockpick'>[]) {
+    // `as const` (A620): the station kinds joined `MinigameKind`, and `empty` holds only the kinds played here.
+    for (const kind of ['crates', 'pour', 'slide', 'stoke'] as const) {
       const puzzle = generateMinigame(kind, 1, mulberry32(3), bases);
       const empty = {
         crates: { placed: 0, stop: 0 },

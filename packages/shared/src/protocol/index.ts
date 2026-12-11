@@ -102,6 +102,8 @@ export const S2C = {
   cutscene: 'cutscene',
   /** Round 6 (M5b, GDD 3.16): a station task's mini-game; sent by Session 6H, nothing sends it before. */
   minigameStart: 'minigameStart',
+  /** GDD 3.35 (A620), private: a station game moved on or ended; sent by `sim/stations/Stations.ts`. */
+  minigameEnd: 'minigameEnd',
   /** Round 8 (GDD 3.22 "Inspect"), private to the inspector: what the eye can see. Sent by 8B. */
   inspectResult: 'inspect.result',
   /** Round 8, private to the inspected seat: a look of `lookId` looked you over. Sent by 8B. */
@@ -190,8 +192,29 @@ export type HoldAction =
   | 'rite'
   // Story I9 (GDD 3.23): the Vicar preaches at the hub's bell (`targetId` is 'bell').
   | 'sermon';
-/** The main-mode mini-game kinds (GDD 3.16), played at task stations. */
-export type MinigameKind = 'crates' | 'pour' | 'slide' | 'stoke' | 'tap' | 'lockpick';
+/**
+ * The main-mode mini-game kinds (GDD 3.16), played at task stations. The twelve after `lockpick` are the station
+ * games of GDD 3.35 (A620): each has its own rule module under `rules/minigames/<kind>.ts`. Append-only.
+ */
+export type MinigameKind =
+  | 'crates'
+  | 'pour'
+  | 'slide'
+  | 'stoke'
+  | 'tap'
+  | 'lockpick'
+  | 'dice'
+  | 'cards'
+  | 'darts'
+  | 'well'
+  | 'knead'
+  | 'rake'
+  | 'peel'
+  | 'fishing'
+  | 'measure'
+  | 'bell'
+  | 'safe'
+  | 'cipher';
 /**
  * Why a meeting opened (GDD 3.3); `missing` is the roll-call of M4; `final` is the forced meeting after the Final
  * Night hunt.
@@ -504,6 +527,23 @@ export interface S2CPayloads {
    * its solution (`rules/minigames.ts generate`). Answered with `minigame.result`.
    */
   minigameStart: { taskId: string; kind: MinigameKind; public: unknown };
+  /**
+   * Private (GDD 3.35, A620): the server's word on a station game the seat has open, after a `minigame.result`.
+   * `done` false is a step of a served game (dice, cards): `reveal` is what the record so far has turned up and the
+   * board stays open. `done` true closes it: `won` is whether the answer checked (a wager: whether anything was paid),
+   * `scrip` the Scrip paid into the purse, `items` what went into the pockets, `line` a copy id of
+   * `ui/copy/stations.ts` for a line only this seat reads. Nothing in it names a role, and no other seat receives it.
+   */
+  minigameEnd: {
+    taskId: string;
+    kind: MinigameKind;
+    done: boolean;
+    won: boolean;
+    reveal?: unknown;
+    scrip?: number;
+    items?: Array<{ item: string; qty: number }>;
+    line?: string;
+  };
   /**
    * Private, round 8 (GDD 3.22): the inspected avatar's drawn look and what the eye reads of it. `signs` are copy ids
    * of `ui/copy/inspect.ts` taken only from the avatar's public status bits; `light` is a burning light in hand. Never

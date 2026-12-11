@@ -9,6 +9,7 @@ import { refusal, type Refusal } from '../refusal';
 import { askOf } from './fare';
 import { stockLeft, takeStock } from './townWork';
 import { clientOf } from '../seatIds';
+import { haggled } from '../stations/Stations';
 
 /**
  * Shops (round 8, GDD 3.23; docs/round8/economy.md 2), Session 8C. A shop is one `counter` static named by
@@ -50,16 +51,28 @@ export function counterProblem(room: PartyRoom, sessionId: string, propId: strin
   return null;
 }
 
+/** What the shop asks this seat: `askOf`, moved by a haggle the seat won or lost today (GDD 3.35). */
+function seatAsk(room: PartyRoom, seat: string, shopId: string, itemId: string): number | undefined {
+  const ask = askOf(room, shopId, itemId);
+  return ask === undefined ? undefined : haggled(room, seat, ask);
+}
+
 /**
  * A shop's list with its prices: `ask` from `askOf` (round 10, C2b: a dear stall shows what it asks), `pay` as set.
  * C3: a stall with an `owner` also shows how many of each it has `left` today (seams.md row 15).
  */
-const priced = (room: PartyRoom, shopId: string, items: readonly string[], side: 'ask' | 'pay') =>
+const priced = (
+  room: PartyRoom,
+  shopId: string,
+  items: readonly string[],
+  side: 'ask' | 'pay',
+  seat: string,
+) =>
   items.map((itemId) => {
     const left = side === 'ask' ? stockLeft(room, shopId, itemId) : undefined;
     return {
       itemId,
-      price: (side === 'ask' ? askOf(room, shopId, itemId) : economy.prices[itemId]?.pay) ?? 0,
+      price: (side === 'ask' ? seatAsk(room, seat, shopId, itemId) : economy.prices[itemId]?.pay) ?? 0,
       ...(left !== undefined && { left }),
     };
   });
@@ -69,8 +82,8 @@ function sendShop(room: PartyRoom, sessionId: string, shopId: string): void {
   const shop = economy.shops[shopId]!;
   clientOf(room, sessionId)?.send(S2C.shopOpen, {
     shopId,
-    stock: priced(room, shopId, shop.sells, 'ask'),
-    buys: priced(room, shopId, shop.buys, 'pay'),
+    stock: priced(room, shopId, shop.sells, 'ask', sessionId),
+    buys: priced(room, shopId, shop.buys, 'pay', sessionId),
   });
 }
 
@@ -110,7 +123,7 @@ export function handleBuy(room: PartyRoom, sessionId: string, payload: Record<st
   }
   const { shopId, itemId } = payload as { shopId: string; itemId: string };
   const qty = payload.qty as number;
-  const ask = askOf(room, shopId, itemId); // round 10, C2b: the price shown is the price paid
+  const ask = seatAsk(room, sessionId, shopId, itemId); // round 10, C2b: the price shown is the price paid
   if (!economy.shops[shopId]!.sells.includes(itemId) || ask === undefined) {
     reject(room, sessionId, 'NOT_FOR_SALE', { item: itemId });
     return;

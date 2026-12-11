@@ -1,4 +1,5 @@
 import { LOOK } from './config';
+import { Actions } from './stations/actions';
 
 /** One frame of input: movement in the player's frame (forward and strafe, -1 to 1) and a look delta in radians. */
 export interface InputFrame {
@@ -45,6 +46,8 @@ export class Input {
   private padUse = false;
   private lanternQueued = false;
   private padLantern = false;
+  /** The station games' buttons (src/stations/actions.ts). */
+  readonly actions = new Actions();
   /** True once a touch has been seen: the HUD shows the touch hint and the stick. */
   touchSeen = false;
   onStick: ((origin: { x: number; y: number } | null, offset: { x: number; y: number }) => void) | null =

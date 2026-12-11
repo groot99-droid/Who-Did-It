@@ -92,6 +92,8 @@ export const M5B_COPY = {
   'mini.assist.hint': 'Stuck? Finish up.',
   'mini.cancel': 'Step away',
   'mini.sent': 'Checking your work...',
+  // GDD 3.35: a lost station board is dealt again (the server keeps it open on a wrong record).
+  'mini.again': 'Spoiled. From the top.',
 } as const;
 
 export type M5bCopyId = keyof typeof M5B_COPY;

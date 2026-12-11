@@ -113,7 +113,8 @@
     { "id": "cl.barrel_0", "kind": "dressing", "x": 26, "y": 13 },
     { "id": "cl.barrel_1", "kind": "dressing", "x": 26, "y": 14 },
     { "id": "cl.bottle_crate_0", "kind": "dressing", "x": 22, "y": 14 },
-    { "id": "cl.bottle_crate_1", "kind": "dressing", "x": 21, "y": 2 }
+    { "id": "cl.bottle_crate_1", "kind": "dressing", "x": 21, "y": 2 },
+    { "id": "cl.wine_door", "kind": "lockedDoor", "x": 7, "y": 0, "ships": "V1.5" }
   ],
   "gates": [],
   "paths": [],
@@ -141,7 +142,7 @@
     "############################"
   ],
   "material": [
-    "WPWPWPWWWPWWWWWWWWWPWWWWWPWW",
+    "WPWPWPWPWPWWWWWWWWWPWWWWWPWW",
     "WfffffffffffffffPffffffffffW",
     "WffffffffffffffffffffPfffffW",
     "WfffffffffffPfffffffffffffPW",
