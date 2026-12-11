@@ -173,6 +173,35 @@ toward +Z; add every mesh here), the board's `pub`, `level` and `still` (reduced
 
 A kind's test plays a record through `input` and `update` only and has `checkStation` judge it (`test/stations/`).
 
+### Chores and boards (DECISIONS A624, GDD 3.36)
+
+The runner plays a `Game` (`src/stations/games.ts`): a station row, or a chore's board row (`minigames.json`
+`minigames`), dealt by `generateMinigame` and judged by `checkMinigame`. A board kind (pour, slide, tap, crates, stoke,
+lockpick) has one view, `v_<kind>.ts`, which dresses itself by `ctx.dress`, the id of the row that opened it. A chore
+stands at its target props (`tasks.json`), and its tool at its source prop: E there puts the tool in the practice
+pocket (shown at the top right, kept from area to area), and the target opens its board only while the pocket holds it.
+A prop with a station and a chore's target (the dartboard and the letter) plays the chore when its tool is carried.
+A prop that is a source and a target (the pump: the bucket, and the board that wants the wrench) or the source of two
+tools (the woodpile: planks and timber) leads with the take, and `pick` (`place.ts`) chooses: the board when its tool is
+carried, else a tool not yet carried, so a second E at the woodpile swaps the one carried.
+
+The board views, each ported from its 2.5D widget's model and dressed by a `DRESS` table per row (`PLAIN` otherwise):
+
+- `v_pour.ts`: hold A to pour, let go in the band (lanternPour, doughPour; the offering and the pail).
+- `v_slide.ts`: up and down choose a slot, A slides the piece in; only the glowing slot keeps it (pumpSlide washers,
+  proofSlide bannetons). Record `slots`.
+- `v_tap.ts`: A taps as the marker crosses the band, the steps in a row (letterTap, pinned on the dartboard). Record
+  `taps`.
+- `v_crates.ts`: A loads each piece onto the shelf, then stops the needle in the band (fenceCrates planks, flourCrates
+  sacks, coldCrates crates). Record `placed`, `stop`.
+- `v_stoke.ts`: A feeds the fire; hold the heat in the band (ovenStoke). Record `taps`.
+
+Each HUD's `data` carries the figures the tests drive it by (`test/stations/boards.test.ts`).
+
+`?chore=<taskId>` sets the task's source to the left of the spawn and its target to the right; `?board=<row id>` plays
+a station or chore board at once, with no tool asked. `window.__walk.station` adds `pocket`. `e2e/practice-chores.spec.ts`
+walks a chore through.
+
 ## The lantern
 
 In the caves the walker carries a lantern (`src/lantern.ts`, numbers in `LANTERN` in `src/config.ts`): a warm

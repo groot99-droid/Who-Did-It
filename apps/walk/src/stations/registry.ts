@@ -1,7 +1,6 @@
 // The station views of the walk (DECISIONS A623). Adding a kind is one `v_<kind>.ts` and one line in VIEWS; the
 // contract below is `apps/walk/README.md`, "Stations".
 import type { Group } from 'three';
-import type { StationKind } from '@wdi/shared/rules';
 import type { Action } from './actions';
 
 /** Where the camera stands, in the station's frame: the game at the origin, the player toward +Z. */
@@ -15,8 +14,10 @@ export interface Pose {
 export interface ViewCtx {
   /** The station's frame: add every mesh here; the runner removes the group on leave. */
   group: Group;
-  /** The board's public part, from `generateStation`. */
+  /** The board's public part, from `generateMinigame`. */
   pub: unknown;
+  /** The row that opened the view (`lanternPour`, `tavernDarts`): a board kind's view dresses itself by it. */
+  dress?: string;
   level: number;
   /** Reduced motion: no glide, no shake; cues in colour and words. */
   still: boolean;
@@ -53,10 +54,16 @@ export interface ViewModule {
   build(ctx: ViewCtx): StationView;
 }
 
-export const VIEWS: Partial<Record<StationKind, () => Promise<ViewModule>>> = {
+/** By view name: a station kind, or a board kind (`games.ts` `Game.view`). */
+export const VIEWS: Record<string, () => Promise<ViewModule>> = {
   darts: () => import('./v_darts'),
   knead: () => import('./v_knead'),
   rake: () => import('./v_rake'),
   peel: () => import('./v_peel'),
   measure: () => import('./v_measure'),
+  pour: () => import('./v_pour'),
+  slide: () => import('./v_slide'),
+  tap: () => import('./v_tap'),
+  crates: () => import('./v_crates'),
+  stoke: () => import('./v_stoke'),
 };
