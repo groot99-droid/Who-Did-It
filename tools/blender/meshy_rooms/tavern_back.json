@@ -301,6 +301,7 @@
     },
     {
       "id": "tk.shaping_table",
+      "moved": "0.6 m west along the south wall, so its 1.13 m top clears the flour sacks (x 0.0 to 1.0)",
       "face": "N",
       "place": ["wall", "S", -1.1],
       "spec": { "model": "ph", "slug": "wooden_table_02", "scale": 1.0, "lod": 0.7 },
