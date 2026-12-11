@@ -251,6 +251,14 @@
       "note": "her nightstand at its tile (4,1), east of her bed, its candle the flame of mu.lt_lamp; 0.05 m east of the tile's centre, clear of the bed"
     },
     {
+      "id": "mu.writing_desk",
+      "face": "S",
+      "place": ["wall", "N", -5.6],
+      "spec": { "model": "ph", "slug": "wooden_table_02", "scale": 1.0, "lod": 0.7 },
+      "moved": "2.1 m west of its tile (8,0): that tile is the head of the east bed (mu.bed_e); the desk stands under the west window instead, between her nightstand and his bed",
+      "note": "the writing desk (A620's station prop: the telegraph cipher) against the north wall under mu.draped_window_0, a plain deal table"
+    },
+    {
       "id": "mu.nightstand_1",
       "face": "S",
       "place": ["wall", "N", -2.45],

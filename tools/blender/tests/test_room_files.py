@@ -445,7 +445,7 @@ class RoomFileV2(unittest.TestCase):
         self.assertEqual((spec["exposureFrom"], spec["hosts"]), (["wb.lt_candle"], ["wb.candle"]))
         self.assertEqual(spec["underBed"], {"wb.under_bed": "wb.bed"})
         self.assertEqual(spec["coverage"]["wb.draped_window"], {"by": "opening", "id": "wb.draped_window"})
-        self.assertEqual(len(spec["coverage"]), 12)        # 9 props and 3 spots, every one named
+        self.assertEqual(len(spec["coverage"]), 13)        # 10 props and 3 spots, every one named
         self.assertEqual(len(spec["plannedNames"]), 26)
         self.assertNotIn("openings", cfg)                  # nothing derived reaches the row
 
@@ -582,10 +582,10 @@ class RoomFileV2(unittest.TestCase):
         data["pieces"] = [p for p in data["pieces"] if p["id"] != "wb.rug"]
         said = self.stops(data)
         self.assertIn("the scene's prop wb.rug has no piece: add one (a grey box", said)
-        data["skip"] = {"wb.rug": "a floor decal, G19"}
+        data["skip"] = {**data.get("skip", {}), "wb.rug": "a floor decal, G19"}   # beside the file's own skips
         cfg, spec = self.read(data)
         self.assertEqual(spec["coverage"]["wb.rug"], {"by": "skip", "reason": "a floor decal, G19"})
-        data["skip"] = {"wb.nothing": "x"}
+        data["skip"] = {**data["skip"], "wb.nothing": "x"}
         self.assertIn("skip names wb.nothing, which is not in the scene (R-P2c)", self.stops(data))
 
     def test_a_piece_not_in_the_scene_says_decor(self):

@@ -46,6 +46,16 @@
       "note": "the stairs up to the upper floor (mh.stairs: to manor_upper, spawn stairs)"
     },
     {
+      "id": "mh.pantry_door",
+      "kind": "door",
+      "prop": "mh.pantry_door",
+      "at": -1.8,
+      "width": 0.8,
+      "height": 2.1,
+      "knob": "W",
+      "note": "the locked pantry door (A620, V1.5) at its tile (12,0), x -1.5 in the north wall, set 0.3 m west so its casing clears the stair flight's west string (x -1.0): a shut door, no portal"
+    },
+    {
       "id": "mh.front",
       "kind": "door",
       "portal": "mh.front",

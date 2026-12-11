@@ -301,6 +301,13 @@
       "note": "crates of empties at the tile (4,7), x -1.5 on the south wall: two crates stacked (the bottles are a .blend, G8)"
     },
     {
+      "id": "al.mortar_table",
+      "face": "N",
+      "place": ["wall", "S", -0.3],
+      "spec": { "model": "ph", "slug": "wooden_table_02", "scale": 1.0, "lod": 0.7 },
+      "note": "the mortar table (A620's station prop) at its tile (5,8), against the south wall: the tavern's plain deal table, 0.2 m east of the tile's centre to clear the crates of empties"
+    },
+    {
       "id": "al.green_lamp",
       "face": "S",
       "place": ["at", 2.5, -1.0],

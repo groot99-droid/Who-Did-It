@@ -12,6 +12,7 @@ scene props and spots:
   wb.bed: piece wb.bed
   wb.blanket_chest: piece wb.blanket_chest
   wb.candle: piece wb.candle
+  wb.closet_door: skipped (the locked closet door (A620) ships in V1.5: a shut door here changes the bedroom's bake (golden.json's roomBakeMd5), so it waits for the bedroom's next bake; its tile (9,0) is the north end of the aisle between the bed and the wardrobe)
   wb.draped_window: opening wb.draped_window
   wb.dressing_table: piece wb.dressing_table
   wb.linen_press: piece wb.linen_press
@@ -36,6 +37,6 @@ pieces (reference point; a null taken from the scene):
   wb.decor.armchair: no reference point (decor)
   wb.decor.nightstand: no reference point (decor)
   wb.decor.settle: no reference point (decor)
-shown to the owner when moved: spots wb.wardrobe, wb.under_bed, wb.wardrobe_body; task pieces wb.candle
+shown to the owner when moved: spots wb.wardrobe, wb.under_bed, wb.wardrobe_body; task pieces wb.candle, wb.closet_door
 planned node names: 26, unique after three.js
 not built yet: nothing

@@ -300,6 +300,13 @@
       "note": "the bottle crates at their tile (3,8), two stacked (the bottles are a .blend, G8)"
     },
     {
+      "id": "tk.shaping_table",
+      "face": "N",
+      "place": ["wall", "S", -1.1],
+      "spec": { "model": "ph", "slug": "wooden_table_02", "scale": 1.0, "lod": 0.7 },
+      "note": "the shaping table (A620's station prop: a crafting board) at its tile (5,9), against the south wall: the card table's plain deal table, 0.6 m west of the tile's centre so its 1.13 m top clears the flour sacks (x 0.0 to 1.0) and the bottle crates"
+    },
+    {
       "id": "tk.flour_sacks",
       "face": "N",
       "place": ["wall", "S", 0.5],
