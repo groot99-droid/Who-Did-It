@@ -4,8 +4,10 @@
 // (`taps`). The row dresses it: the letter carried across the dartboard and pinned there, the arm-wrestle table, the
 // market stall's haggle, the jail's barbell.
 import { CircleGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { hideWorldProp, ink, nearest, plate } from './look';
 import { tapMarkerAt, type TapPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { Pose, StationView, ViewCtx } from './registry';
 
@@ -185,8 +187,14 @@ export function build(ctx: ViewCtx): StationView {
   const d = DRESS[ctx.dress ?? ''] ?? PLAIN;
   const hand = new TapHand(pub);
   const g: Group = ctx.group;
+  // The letter is pinned at the tavern's own dartboard (its plate, look.ts); elsewhere a plain board in the palette.
+  const atBoard = ctx.dress === 'letterTap';
+  const unhide = hideWorldProp(g, atBoard ? ['dartboard'] : []);
   if (d.board !== null) {
-    const board = new Mesh(new CircleGeometry(0.4, 32), new MeshStandardMaterial({ color: d.board }));
+    const board = new Mesh(
+      new CircleGeometry(0.4, 48),
+      atBoard ? plate('darts', 'front') : ink(nearest(d.board)),
+    );
     board.position.set(0, d.y, -0.03);
     g.add(board);
   }
@@ -201,6 +209,9 @@ export function build(ctx: ViewCtx): StationView {
     g.add(p);
     return p;
   });
+
+  // The letter and the pinned ones are the 3D sealed letter (models.ts, once loaded).
+  if (atBoard) for (const p of [marker, ...pins]) void wear(p, 'sealed_letter', { scale: 1.6 });
 
   const place = () => {
     track.set(hand.band, pub.bandFrac, hand.marker);
@@ -247,6 +258,9 @@ export function build(ctx: ViewCtx): StationView {
         },
       };
     },
-    destroy: () => dispose(g),
+    destroy() {
+      unhide();
+      dispose(g);
+    },
   };
 }

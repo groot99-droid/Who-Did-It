@@ -39,7 +39,16 @@
       [104.875, -19.625, -39.25, 112.625, -15.5, -36.125],
       [109.0, -20.125, -39.25, 112.625, -15.875, -36.125],
       [142.75, 19.0, -1.5, 147.25, 23.5, 3.0],
-      [142.5, 19.5, -41.0, 147.5, 24.5, 13.5]
+      [142.5, 19.5, -41.0, 147.5, 24.5, 13.5],
+      [153.625, 7.0, 2.75, 157.375, 14.375, 7.0],
+      [142.5, 6.125, -5.75, 157.375, 10.75, 7.0],
+      [103.25, 4.25, -18.25, 109.75, 11.25, -13.875],
+      [99.75, 7.75, -18.375, 106.75, 11.25, -14.0],
+      [103.5, 2.25, -30.625, 108.25, 15.875, -25.875],
+      [99.875, 12.25, -30.75, 107.0, 15.875, -26.375],
+      [101.75, -16.75, -39.0, 109.125, -12.375, -34.25],
+      [105.75, -16.125, -39.0, 112.375, -12.625, -36.125],
+      [109.25, -20.125, -39.0, 112.375, -12.875, -36.125]
     ]
   },
   "nodes": {},
@@ -60,7 +69,7 @@
     {
       "id": "lv_platform_1r",
       "from": [155.5, 13.875, 3.6],
-      "to": [155.5, 12.0, 3.6],
+      "to": [155.5, 8.875, 3.6],
       "profile": "drift",
       "width": [1.568, 2.2],
       "clear": 2.4,
@@ -68,22 +77,22 @@
         "kind": "flat"
       },
       "geology": "granite",
-      "notes": "the Incline Head (leg 1 of 1) (the rest, beyond 0.5 m from the seam levels_adit; round 4)"
+      "notes": "the Incline Head (leg 1 of 1) (the rest, beyond 0.5 m from the seam levels_adit; round 4) (round 4: straight 5 m and more from the seam before it turns)"
     },
     {
       "id": "lv_incline_1",
-      "from": [155.5, 12.0, 3.6],
+      "from": [155.5, 8.875, 3.6],
       "to": [144.36, 8.0, -5.0],
       "profile": "drift",
       "width": 2.2,
       "clear": 2.4,
       "floor": {
         "kind": "stairs",
-        "riser": 0.2458,
-        "tread": 0.3303
+        "riser": 0.2457,
+        "tread": 0.309
       },
       "geology": "granite",
-      "notes": "the Incline (leg 1 of 7)"
+      "notes": "the Incline (leg 1 of 7) (round 4: straight 5 m and more from the seam before it turns)"
     },
     {
       "id": "lv_incline_2",
@@ -227,7 +236,7 @@
     {
       "id": "lv_second_3",
       "from": [108.0, 6.0, -17.4],
-      "to": [103.5, 6.0, -17.5],
+      "to": [105.0, 9.5, -17.5],
       "profile": "drift",
       "width": 2.0,
       "clear": 2.4,
@@ -235,11 +244,11 @@
         "kind": "ramp"
       },
       "geology": "granite",
-      "notes": "the Second Level (leg 3 of 5)"
+      "notes": "the Second Level (leg 3 of 5) (round 4: straight 5 m and more from the seam before it turns)"
     },
     {
       "id": "lv_second_4",
-      "from": [103.5, 6.0, -17.5],
+      "from": [105.0, 9.5, -17.5],
       "to": [101.5, 9.5, -17.55],
       "profile": "drift",
       "width": 2.0,
@@ -248,7 +257,7 @@
         "kind": "ramp"
       },
       "geology": "granite",
-      "notes": "the Second Level (leg 4 of 5)"
+      "notes": "the Second Level (leg 4 of 5) (round 4: straight 5 m and more from the seam before it turns)"
     },
     {
       "id": "lv_second_5",
@@ -292,7 +301,7 @@
     {
       "id": "lv_longdrift_2",
       "from": [106.5, 4.0, -29.3],
-      "to": [101.8, 7.5, -29.7],
+      "to": [105.25, 14.1, -29.8],
       "profile": "drift",
       "width": 2.0,
       "clear": 2.4,
@@ -300,11 +309,11 @@
         "kind": "ramp"
       },
       "geology": "granite",
-      "notes": "the Long Drift (leg 2 of 4)"
+      "notes": "the Long Drift (leg 2 of 4) (round 4: straight 5 m and more from the seam before it turns)"
     },
     {
       "id": "lv_longdrift_3",
-      "from": [101.8, 7.5, -29.7],
+      "from": [105.25, 14.1, -29.8],
       "to": [101.65, 14.1, -29.95],
       "profile": "drift",
       "width": [2.0, 1.6],
@@ -313,7 +322,7 @@
         "kind": "ramp"
       },
       "geology": "granite",
-      "notes": "the Long Drift (leg 3 of 4)"
+      "notes": "the Long Drift (leg 3 of 4) (round 4: straight 5 m and more from the seam before it turns)"
     },
     {
       "id": "lv_longdrift_4",
@@ -361,7 +370,7 @@
     {
       "id": "lv_wet",
       "from": [95.39, -9.6, -37.36],
-      "to": [106.758, -17.33, -38.2],
+      "to": [107.3, -14.225, -38.2],
       "profile": "drift",
       "width": 2.0,
       "clear": 2.4,
@@ -369,16 +378,15 @@
         "kind": "ramp"
       },
       "geology": "granite",
-      "notes": "the Wet Level",
+      "notes": "the Wet Level (round 4: straight 5 m and more from the seam before it turns)",
       "via": [
         [96.74, -13.36, -37.45],
-        [103.5, -15.0, -37.75],
-        [106.5, -15.5, -37.9]
+        [103.5, -15.0, -37.75]
       ]
     },
     {
       "id": "lv_plug",
-      "from": [106.758, -17.33, -38.2],
+      "from": [107.3, -14.225, -38.2],
       "to": [110.8, -20.125, -38.2],
       "profile": "crawl",
       "width": 1.6,
@@ -387,8 +395,8 @@
         "kind": "flat"
       },
       "geology": "granite",
-      "notes": "the Last Plug (north half)",
-      "via": [[110.8, -17.725, -38.2]]
+      "notes": "the Last Plug (north half) (round 4: straight 5 m and more from the seam before it turns)",
+      "via": [[110.8, -14.525, -38.2]]
     },
     {
       "id": "engine_shaft",
@@ -488,7 +496,7 @@
         "toward": "-"
       },
       "window": [8.655, -17.685, 10.345, -15.115],
-      "stub_m": 5.5,
+      "stub_m": 34.625,
       "portal": [99.45, 9.5, -17.59],
       "arrival": {
         "at": [100.65, 9.5, -17.57],
@@ -508,7 +516,7 @@
         "toward": "-"
       },
       "window": [13.362, -30.125, 14.838, -27.515],
-      "stub_m": 3.9,
+      "stub_m": 6.375,
       "portal": [100.2, 14.1, -29.99],
       "arrival": {
         "at": [101.4, 14.1, -29.96],
@@ -528,7 +536,7 @@
         "toward": "-"
       },
       "window": [109.915, -38.286, 111.685, -37.065],
-      "stub_m": 4.4,
+      "stub_m": 6.75,
       "portal": [110.8, -19.68, -38.2],
       "arrival": {
         "at": [110.8, -18.48, -38.2],
@@ -548,7 +556,7 @@
         "toward": "+"
       },
       "window": [154.582, 3.435, 156.418, 6.165],
-      "stub_m": 3.9,
+      "stub_m": 12.875,
       "portal": [155.5, 13.93, 3.6],
       "arrival": {
         "at": [155.5, 12.72, 3.6],

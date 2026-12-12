@@ -27,7 +27,8 @@
       [-8.125, 6.875, -9.25, -1.875, 14.25, -5.0],
       [-5.125, 2.25, -9.25, 1.5, 10.125, -5.0],
       [-13.0, -13.75, -20.25, 21.5, 18.625, -9.125],
-      [-1.375, 1.375, -11.625, 2.5, 5.25, 1.5]
+      [-1.375, 1.375, -11.625, 2.5, 5.25, 1.5],
+      [-15.375, -1.0, -20.0, -9.375, 3.375, -14.375]
     ]
   },
   "nodes": {},
@@ -35,7 +36,7 @@
     {
       "id": "we_choke",
       "from": [-15.625, 1.8, -18.2],
-      "to": [-11.0, 0.6, -19.2],
+      "to": [-13.725, 1.8, -18.4],
       "profile": "tube",
       "width": 1.6,
       "clear": 2.3,
@@ -43,8 +44,20 @@
         "kind": "ramp"
       },
       "geology": "breakdown",
-      "notes": "the Leaning Blocks (east half)",
-      "via": [[-13.725, 1.8, -18.4]]
+      "notes": "the Leaning Blocks (east half) (round 4: straight 5 m and more from the seam before it turns)"
+    },
+    {
+      "id": "we_choke_2",
+      "from": [-13.725, 1.8, -18.4],
+      "to": [-11.0, 0.6, -19.2],
+      "profile": "tube",
+      "width": 1.6,
+      "clear": 3.0,
+      "floor": {
+        "kind": "ramp"
+      },
+      "geology": "breakdown",
+      "notes": "the Leaning Blocks (east half), its inner leg: round 4: the roof rises to 3 m as the floor drops to the Dome, so the arrival from the Gallery sees into it"
     },
     {
       "id": "we_slope_1",
@@ -280,7 +293,7 @@
         "toward": "-"
       },
       "window": [0.795, -18.405, 2.805, -15.694],
-      "stub_m": 5.4,
+      "stub_m": 30.25,
       "portal": [-15.18, 1.8, -18.25],
       "arrival": {
         "at": [-13.97, 1.8, -18.37],
@@ -300,7 +313,7 @@
         "toward": "+"
       },
       "window": [3.095, -19.605, 4.905, -16.794],
-      "stub_m": 3.9,
+      "stub_m": 6.375,
       "portal": [22.05, 4.0, -19.39],
       "arrival": {
         "at": [20.85, 4.0, -19.36],
@@ -320,7 +333,7 @@
         "toward": "+"
       },
       "window": [3.057, -16.205, 4.943, -13.091],
-      "stub_m": 4.9,
+      "stub_m": 8.625,
       "portal": [4.0, 18.18, -16.0],
       "arrival": {
         "at": [4.0, 16.98, -16.0],
@@ -340,7 +353,7 @@
         "toward": "-"
       },
       "window": [5.615, -29.585, 7.186, -28.365],
-      "stub_m": 6.4,
+      "stub_m": 6.625,
       "portal": [6.4, -22.68, -29.49],
       "arrival": {
         "at": [6.4, -21.48, -29.47],
@@ -438,7 +451,15 @@
     ["we_rattle", "ri_rattle"],
     ["no_road_1r", "we_dam_face"],
     ["no_road_1r", "we_damtop_1"],
-    ["no_road_1r", "we_damtop_1r"]
+    ["no_road_1r", "we_damtop_1r"],
+    ["ga_choke", "we_choke_2"],
+    ["ga_trunk_1", "we_choke_2"],
+    ["ga_trunk_2", "we_choke_2"],
+    ["ga_trunk_3", "we_choke_2"],
+    ["ga_trunk_4", "we_choke_2"],
+    ["ga_trunk_5", "we_choke_2"],
+    ["we_choke_2", "we_dome"],
+    ["we_choke", "we_choke_2"]
   ],
   "bridges": [
     {
