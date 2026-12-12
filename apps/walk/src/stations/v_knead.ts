@@ -17,6 +17,8 @@ import {
 } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { box, dispose, mesh, tint } from './kit_bakery';
+import { hideWorldProp, platePlane } from './look';
+import { wear } from './models';
 import type { StationView, ViewCtx } from './registry';
 
 export const stand = 0.75;
@@ -132,16 +134,13 @@ export function build(ctx: ViewCtx): StationView {
   const hands = new KneadHands(pub);
   const g: Group = ctx.group;
 
-  g.add(
-    box(0.95, 0.1, 0.62, 0x6b4a2e, 0, TOP - 0.05, 0),
-    box(0.85, 0.02, 0.52, 0x8a6a44, 0, TOP + 0.005, 0),
-    box(0.95, 0.06, 0.05, 0x5a3c24, 0, TOP + 0.03, -0.31),
-    box(0.95, 0.06, 0.05, 0x5a3c24, 0, TOP + 0.03, 0.31),
-    box(0.08, TOP - 0.1, 0.08, 0x4a321f, -0.4, (TOP - 0.1) / 2, -0.24),
-    box(0.08, TOP - 0.1, 0.08, 0x4a321f, 0.4, (TOP - 0.1) / 2, -0.24),
-    box(0.08, TOP - 0.1, 0.08, 0x4a321f, -0.4, (TOP - 0.1) / 2, 0.24),
-    box(0.08, TOP - 0.1, 0.08, 0x4a321f, 0.4, (TOP - 0.1) / 2, 0.24),
-  );
+  // The mixing room's own dough trough, front and inside (its plates, look.ts); it stands 0.855 m, the board's TOP.
+  const unhide = hideWorldProp(g, ['dough_trough']);
+  const front = platePlane('knead', 'front', 0.914, 0.855);
+  front.position.set(0, 0.4275, 0.33);
+  const inside = platePlane('knead', 'top', 0.914, 0.656);
+  inside.position.set(0, TOP - 0.004, 0);
+  g.add(front, inside, box(0.85, 0.02, 0.52, 0x8a6a44, 0, TOP + 0.005, 0));
   const ringY = TOP + 0.02;
   const track = arc(0, 1, 0x3b2c20, RING_R - 0.018, RING_R + 0.018);
   track.position.y = ringY;
@@ -159,6 +158,7 @@ export function build(ctx: ViewCtx): StationView {
   const dot = mesh(new SphereGeometry(0.022, 12, 8), 0xfff4d2);
   const arrow = mesh(new ConeGeometry(0.035, 0.09, 12), 0xf0c75e);
   g.add(dough, ...lumps, dot, arrow);
+  void wear(dough, 'dough_ball'); // the 3D dough, pressed with the drawn one (models.ts)
 
   const zoneMesh = () => {
     if (zoneFor === hands.state.n) return;
@@ -250,6 +250,9 @@ export function build(ctx: ViewCtx): StationView {
         },
       };
     },
-    destroy: () => dispose(g),
+    destroy() {
+      unhide();
+      dispose(g);
+    },
   };
 }

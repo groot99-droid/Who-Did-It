@@ -1,4 +1,4 @@
-// The look of the station views (DECISIONS A623, A625; GDD 3.35): one file shared by every `v_<kind>.ts`, so a view
+// The look of the station views (DECISIONS A623, A632; GDD 3.35): one file shared by every `v_<kind>.ts`, so a view
 // looks like the room and prop it stands at and like its 2.5D widget, and the mechanics never change for it.
 // - A view's own parts are painted with `toneMapped` off: the rooms run at exposures from about 1 to 180 (each area's
 //   `wdi_exposure`), which would wash a plain colour to white. They take the game palette (`palette.json`, the 2.5D

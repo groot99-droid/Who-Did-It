@@ -330,6 +330,14 @@ be bypassed); the CLI prints them.
   least weight `NARROW_MIN` of small stalagmites, stalactites and loose rock, which keep their own spacing: a small
   stalagmite leaves 0.1 m (`SNUG_KEEP`) to the clear core, a tall one (collision) never stands in such a place. Where
   a passage is no wider than its core they still do not fit.
+- **Seated on the rock you see** (the fix of 2026-12-01). The decor is placed by the flood's columns, but the wall
+  detail sets the shell back from them, so every piece is laid on the shell's own field: wall sheets, shelves, bosses,
+  crusts and wall crystals march to the seen wall with their open rim `RIM_BURY` (0.07 m) inside it, roof crystals and
+  helictites start in the seen roof, loose rock sits on the seen floor, a hanging piece whose root would not reach the
+  seen roof is left out, and a last guard drops anything still standing off the field or the mesh. The core's report
+  gives each section's `formations.decor.shell_gap` (pieces measured against the meshed shell; any piece more than
+  `GAP_MAX`, 0.03 m, off it, or a sheet whose rim is out of the rock, floats, and a floating piece is a problem).
+  Before the fix 1,092 of 10,423 pieces in the 16 sections floated, wall sheets up to 0.5 m off the wall.
 
 
 ## The light: a lightmap for the shell
