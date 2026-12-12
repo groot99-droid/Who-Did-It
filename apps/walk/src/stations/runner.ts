@@ -18,7 +18,6 @@ import {
   thingOfProp,
   walkProp,
   thingStand,
-  walkProp,
   TAKE_STAND,
   type Placed,
   type Thing,
@@ -223,10 +222,10 @@ export class Stations {
     if (asked) {
       if (!hooked)
         return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
-      // A game is played where the open file keeps it (its prop, in its room), else beside the spawn. `?chore=` and
-      // `?prop=` stay beside the spawn.
+      // A game (?station, ?board, ?craft, ?gather) is played where the open file keeps it (its prop, in its room),
+      // else beside the spawn.
       const home =
-        asked === 'chore' || asked === 'prop'
+        asked !== 'station' && asked !== 'board' && asked !== 'craft' && asked !== 'gather'
           ? undefined
           : placeStations({
               root: world.root,
