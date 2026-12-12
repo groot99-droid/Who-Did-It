@@ -1,5 +1,5 @@
 // Small pieces the board views share (DECISIONS A624): a box, a gauge with its band and needle, and the clean-up.
-// Every box paints with tone mapping off in the game palette (look.ts, A625): the rooms' exposures (1 to 180) washed
+// Every box paints with tone mapping off in the game palette (look.ts, A632): the rooms' exposures (1 to 180) washed
 // plain colours to white and left lit ones black; a brown box takes a wood grain and a grey one iron.
 import { BoxGeometry, Group, Mesh, type Material, type MeshBasicMaterial } from 'three';
 import { ink, nearest, surface } from './look';
