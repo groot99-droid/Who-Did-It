@@ -137,6 +137,18 @@ describe('station placement', () => {
     expect(p!.at.z).toBeGreaterThan(-1.5);
   });
 
+  it('sets a station whose area is not built in a built file of its kind (the kiln in the forest)', () => {
+    const forest: SceneFile = {
+      id: 'forest',
+      size: { w: 40, h: 30 },
+      grid: Array(30).fill('.'.repeat(40)),
+      props: [],
+    };
+    const root = Object.assign(new Object3D(), { userData: { wdi_tile_m: 1.5 } });
+    const placed = placeStations({ ...base, root, scene: forest, collider: collider(100) });
+    expect(placed.map((q) => q.propId)).toContain('fo.walk_kiln');
+  });
+
   it('drops a prop with no floor, and stands in at the spawn when the place is blocked', () => {
     expect(placeStations({ ...base, collider: collider(0.1) })).toEqual([]);
     const spawn = { position: new Vector3(5, 0, 5), yaw: 0 };
