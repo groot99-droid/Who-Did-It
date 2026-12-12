@@ -1084,6 +1084,12 @@ class RockColourTest(unittest.TestCase):
         half = cb.viewer_fill_rows(warm, np.array([0.5, 0.5]))
         self.assertTrue(np.allclose(half, 0.5 * (warm + out)))
 
+    def test_the_cards_fill_is_on_by_default(self):
+        # A634: every cave's cards take the fill; --no-card-fill leaves it out
+        self.assertTrue(cb.parse(["--section", "x.json"]).card_fill)
+        self.assertTrue(cb.parse(["--section", "x.json", "--card-fill"]).card_fill)
+        self.assertFalse(cb.parse(["--section", "x.json", "--no-card-fill"]).card_fill)
+
     def test_a_card_with_no_wall_round_it_keeps_its_own_look(self):
         Ps = np.array([[5.0, 5.0, 5.0], [5.1, 5.0, 5.0]])     # the shell's nearest rock is metres away
         Cs = np.full((2, 4), 0.02, np.float32)

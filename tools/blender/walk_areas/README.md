@@ -577,7 +577,8 @@ against the set): `under_levels`, `under_adit`, `under_spar` and `room_manor_hal
 - *adit*: the round-4 file (the Air Door's second opening closed) rebuilt `--raw` with the new `--card-fill`: wall
   cards are vertex-lit, so they missed the viewer's dim-light fill (`LANTERN.fill`) that the lightmapped wall gets and
   read as flat ochre plates at `undermere_adit` heading 180. The flag runs the same fill on the cards' light. Every
-  cave's cards have this mismatch; the flag is opt-in for now.
+  cave's cards have this mismatch; the flag was opt-in until A634 (2026-12-12) made it every cave's default
+  (`--no-card-fill` leaves it out).
 - levels and adit are stitched to each other's and every neighbour's pass-1 seam light from the box. *spar* is the
   box's round-4 final, which matches (spar_levels 0.035 to 0.022). The box's white, bottom and domes matched too, but
   they draw the same as live and stay as they were.
