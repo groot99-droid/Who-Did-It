@@ -718,7 +718,7 @@ run again from the first band. (6H)
 | Stock the cold room | crates | 1 |
 | Proof the loaves | slide | 2 |
 
-After 20 s (`minigames.json` `assistS`) the Done control appears. A wrong answer completes nothing and may be tried again.
+After 20 s (`minigames.json` `assistS`) the Done control appears. A wrong answer completes nothing and may be tried again, up to the cap of 3.35 "Anti-cheat".
 A Cabal seat's fake task plays the same mini-game, writes the same alibi entry and never moves the task bar (3.5).
 The co-op task keeps its two-player hold. (6H) The hold opens the mini-game at once, with no timer, at a target prop of
 the task within reach, in the task's own time of day (Light the lanterns only at night), and only for a task on the
@@ -1475,7 +1475,7 @@ lock has a narrower band (`lowerTierBandMult`). The attempt sounds as the intera
 **The answer** is a trace of attempts `{t, pin, lift, tension}` that the server replays (`rules/minigames.ts
 lockpickOutcome`): a lift within `band` of the pin's set point sets it, a tension of `snapAt` or more snaps the pick, and
 all pins set opens the lock. Times ascend and keep `minAttemptS` apart and a trace holds at most `maxAttempts`, so no
-trace is faster than a hand. A trace that leaves a pin unset or is malformed is `BAD_REQUEST` and the board stays open.
+trace is faster than a hand. A trace that leaves a pin unset or is malformed is `BAD_REQUEST` and the board stays open, up to the cap of 3.35 "Anti-cheat".
 
 **Opening and snapping.** An opened lock becomes the public prop state `open` (3.14; it names no one). A snapped pick
 spends one Lockpicks and refuses `PICK_SNAPPED`; a charge is lost only that way. Nothing else changes in public view: the
@@ -1874,7 +1874,8 @@ or outside the verb phases closes and gives nothing; a one-round board answered 
   answer is a record of play that `checkMinigame` replays; a bare "done" completes nothing. A right answer gives the
   row's `reward`. A row with `assistS` shows the Done control after that many seconds, and the Done control gives the
   row's `base`: the result changes quality, never the possibility. A wrong answer leaves the board open for another
-  try, unless the row is `oneRound`: then it closes the board and the row's `miss` lands. **A lost board** (A621; as
+  try, unless the row is `oneRound` or it is the board's last try ("Anti-cheat" below): then it closes the board and
+  the row's `miss` lands. **A lost board** (A621; as
   the lock-pick's unset trace, 3.29): a board lost in the hands (torn dough, a billet too many off the glow, a dark
   loaf, a snapped or slack line, the wrong tip, a clang too many, a safe out of stops, a wire out of sends, any of
   them out of time) is a wrong record, so the server would refuse it `BAD_REQUEST` and keep the board. The client
@@ -2083,7 +2084,27 @@ cabinets): the opened chest gives its picker one draw from its stem's or its sce
 `stations.lootTier` (2), into the pockets, and leaves the Scratches clue; taking it is theft. Three more locked doors
 are placed: `cl.wine_door`, `wb.closet_door`, `mh.pantry_door`. A safe is never picked: it is cracked.
 
+**Anti-cheat (R13.1, A630).** A board's record says when each thing was done, in seconds since the board opened. The
+server holds every skill board's record to the clock: a record that claims more than the seconds the board has been
+open plus `minigames.anticheat.graceS` (2) is judged a wrong answer, so a client that reads its board still has to take
+as long as a hand would. A record with no times in it (crates, slide, rake) is a wrong answer when it comes sooner than
+its kind's `minigames.anticheat.minS` (crates 2 s, slide 2 s, rake 4 s). Every refused answer counts against the board: at the
+`minigames.anticheat.maxRetries`-th (3) the board closes as a failure, as a one-round board's loss does (a station's
+miss lands), and the seat is told so privately; holding the prop or task again deals a fresh board (a lock keeps its
+set points for the match). Every client message is held to its type's rate (`RATE_LIMITS`, ARCHITECTURE 5.5)
+where the server queues it, on the room's clock: a seat may send `RATE_BURST_S` (5) seconds' worth at once, then the
+rate; past it a message is dropped and counted, never answered; movement keeps only the newest. A served board (dice, cards, the well) keeps
+its secret on the server and turns it up move by move, so neither check applies to it. The fields a board must draw
+travel with it; the ones that are felt or come later (the lock's set points, the safe's gates, the wire's clear text,
+the fish's bites, the oven's heats, the slide's order, the pour's and the tap's later bands) are served move by move
+from R13.5, with each kind's 3D view.
+
 ### 3.36 Practice in the 3D walk
+
+**Becoming real (A628, A629).** 2.5D is no longer built, and round 13 (ROADMAP R13) makes this section's games the real
+mechanics: the walk joins matches, the server deals and pays every board, and gathering and crafting become these skill games
+in place of the holds. Until each step lands, what follows stands, and each step rewrites the part it changes. R13.3 has
+landed: in a match, gathering and station crafting are served boards (**Served in the match**, below).
 
 Round 11 (A623, A624). The 3D walk (`apps/walk`) is single-player and has no server, so everything played there is
 **practice**: nothing is paid, staked, counted against a day's limit, written to the task bar or sent, and every result
@@ -2118,7 +2139,7 @@ table; the 2.5D game keeps its hold, and the result card says what that hold giv
 on the carriage and no worn tool to mend: a row's tool only picks the variant (an axe's tier, a pickaxe or bare hands, the
 head saw or a hand saw), and its hold sets how many clean actions are asked (more for a boulder than for a stump). Seven
 games, one per kind of work, each judged by replaying its record of presses and releases through the same fixed-step
-rule the view runs; their numbers are `balance.json` `walkPractice`, which the balance lab may tune.
+rule the view runs; their numbers are `balance.json` `minigames.gather`, which the balance lab may tune.
 
 - **Chop** (the axe's verbs, a timber node): a notch glows on one side of the trunk; pick the side, raise the swing and
   let go in the top band. A wrong side, an early release or a swing held to the top is a glancing blow; too many stick
@@ -2136,3 +2157,21 @@ rule the view runs; their numbers are `balance.json` `walkPractice`, which the b
   node's yield of true plants. A look-alike spoils one already gathered; too few true plants left lose the patch.
 - **Dig** (tin ore, a spade): hold to dig and let go with the spade in the ore band; too deep breaks the vein and starts
   a new hole, and too many broken veins lose the board.
+
+**Served in the match (R13.3, A629).** In a match the server deals and judges these boards in place of the timed holds
+of 3.14, the logic table and 3.30, for human seats; NPC seats keep the timed hold (A629(2)).
+
+- **Which work deals a board.** A gather on a resource node (dig, chop, break, forage), a logic-table row whose chosen
+  mode is chopping, breaking, prying, sawing or sharpening, and a recipe made at a station with a board (the station
+  classes above). A node of logs, a coin pile, a hand recipe and every other row keep their hold. The tool gates of
+  3.14 and 3.30 stand: the match asks for the tool, the log and the inputs that practice waives. The row is the mode the
+  server chose: the held tool's tier, the hold it would have waited, and the node's yield.
+- **The hold marks the work.** Starting the work still takes the hold, and the seat is dealt the board on a stream of its
+  own (never the loot stream). Anything that ends the hold (moving, letting go, a knockout, a crossing, a lost tool or
+  input, another seat taking the node first) closes the board unpaid.
+- **Solved.** A right record runs the work's checks again and pays exactly what the hold paid: the drops, the yield, the
+  recipe, the wear, the prop's new state and the noise.
+- **Unsolved.** A board lost to `minigames.anticheat.maxRetries` wrong answers, to a record that claims more time than
+  the board has been open (plus `minigames.anticheat.graceS`), to a cancel, or still open `minigames.gather.maxS` after
+  it was dealt, pays nothing, takes no input, wears no tool and leaves the node and the prop as they were. Its hold ends,
+  so a new hold deals a new board.

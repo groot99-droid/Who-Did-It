@@ -15,6 +15,7 @@ import {
   flush,
   queued,
 } from './npcHelpers';
+import { answerBoard } from './boardHelpers';
 
 // Round 10 (S2; GDD 3.14): berries are foraged bare-handed, the market buys them below any ask, and a stew cures
 // as food does.
@@ -51,7 +52,7 @@ describe('berries', () => {
     advance(p, 1);
     await flush(p);
     const res = resources.resources.berries!;
-    advance(p, Math.round(res.gatherS * TICK_RATE));
+    await answerBoard(p, human); // R13.3 (A629): the forage board, not the hold's clock
     expect(count(seat, 'berries')).toBe(res.yield);
     expect(p.room.state.scenes.get(sceneKey as never)!.nodes.get(id)!.active).toBe(false);
   });
