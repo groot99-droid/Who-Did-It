@@ -28,6 +28,20 @@ session was started with. A session reads this file first and never writes outsi
   are added with a caret pin to the current npm release and recorded in 5.1 by that session.
 - Role secrecy and the server `step()` rules in `CLAUDE.md` apply to every PR.
 
+### Parts, dishes and plating (DECISIONS A633, 2026-12-12; overrides every round's "PRs against the default branch" line)
+
+The owner, verbatim: "400 line PRs are like induvial parts of finished dishes, a better cook comes along and compiles those parts into a dish, later those finished dishes are given to the head chef who plates them correctly and presents the final course".
+
+| Stage | What | Who | Target | Tested by |
+|---|---|---|---|---|
+| **Part** | one step of a feature, a pull request under 400 lines | the building session | the feature branch | its own CI; merges there as soon as it is green |
+| **Dish** | the feature branch `claude/feature-<slug>`, cut from the default branch by the orchestrator | the feature's lead session | holds the parts; kept current by merging the default branch in | CI on the whole branch and the checks that the parts work together |
+| **Plating** | one pull request from the feature branch to the default branch | the orchestrator | the default branch | CI against the current default branch, after its conflicts with other features are resolved once |
+
+- A part never targets the default branch and never stacks on another unmerged part. If a part needs one that is not merged yet, the session waits for that part to merge into the feature branch.
+- A brief names its feature branch. The dependency contracts in each round's "Interfaces between sessions" table and `seams.md` are now between features: a feature that needs another feature's contract names that feature branch, and the orchestrator plates them in that order.
+- Only the orchestrator merges into the default branch, and only plating pull requests.
+
 ## Interfaces between sessions
 
 | From | To | Contract |
