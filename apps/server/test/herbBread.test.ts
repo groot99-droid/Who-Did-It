@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ColyseusTestServer } from '@colyseus/testing';
 import { effects, recipes, scenes } from '@wdi/content';
-import { C2S, TICK_RATE } from '@wdi/shared';
+import { C2S } from '@wdi/shared';
 import { applyEffect, hasEffect } from '../src/sim/body/effects';
 import { bodyOf } from '../src/sim/body/state';
 import { addStack, count } from '../src/sim/Inventory';
@@ -16,6 +16,7 @@ import {
   flush,
   queued,
 } from './npcHelpers';
+import { answerCraft } from './boardHelpers';
 
 // Round 10 (D4a; GDD 3.14): the bakery's parts, up to the Herb Bread, and its poison resistance.
 
@@ -42,7 +43,10 @@ async function make(p: Party, recipeId: string): Promise<void> {
   placeSeat(p, human.id, sceneId, prop.x, prop.y);
   advance(p, 1);
   await queued(p, human, C2S.hold, { action: 'craft', targetId: recipeId, on: true });
-  advance(p, Math.round(recipes.recipes[recipeId]!.craftS * TICK_RATE) + 1);
+  advance(p, 1);
+  await flush(p);
+  // R13.3 (A629): each station's part is its crafting board, solved.
+  await answerCraft(p, human);
 }
 
 describe('the Herb Bread', () => {
