@@ -82,8 +82,9 @@ jobs:
           # The 2.5D client is frozen (DECISIONS A629): its Playwright suite no longer runs; its lint, typecheck and
           # unit tests stay in the check job.
           echo "run=false" >> "$GITHUB_OUTPUT"
-          # The V2 walk-through (apps/walk, DECISIONS A610) has its own small spec against its fixture, no server.
-          if printf '%s\n' "$changed" | grep -qE '^(apps/walk/|packages/shared/|packages/content/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
+          # The walk (apps/walk, DECISIONS A610, A629) has its own specs against its fixture; net.spec.ts plays one
+          # match on the real server (R13.4), so a server change runs them too.
+          if printf '%s\n' "$changed" | grep -qE '^(apps/walk/|apps/server/|packages/shared/|packages/content/|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
             echo "walk=true" >> "$GITHUB_OUTPUT"
           else
             echo "walk=false" >> "$GITHUB_OUTPUT"
