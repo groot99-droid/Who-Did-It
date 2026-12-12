@@ -2,16 +2,11 @@
 // of slots stands before the player; one glows at a time, in the board's order. Up and down choose a slot, A slides the
 // piece in: into the glowing slot it stays, anywhere else it comes back, as the 2.5D widget's `SlideModel`. The record
 // is the slots filled, in order (`slots`). The row dresses it: a pump's washers, the proofer's bannetons.
-import {
-  CylinderGeometry,
-  Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  TorusGeometry,
-  type Group,
-} from 'three';
+import { CylinderGeometry, Mesh, MeshBasicMaterial, TorusGeometry, type Group } from 'three';
 import type { SlidePublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { ink, nearest } from './look';
+import { place as setModel, wear } from './models';
 import { box, dispose } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -28,6 +23,14 @@ interface Dress {
 const DRESS: Record<string, Dress> = {
   pumpSlide: { goal: 'Fix the pump', piece: 'washer', frame: 0x4a4f55, colour: 0xb08d57, ring: true },
   proofSlide: { goal: 'Proof the loaves', piece: 'banneton', frame: 0x8a6a48, colour: 0xc9a46a, ring: false },
+  // Crafting (`practice/craft.ts`): the proofing cabinet's shelves.
+  craftProofingCabinet: {
+    goal: 'Proof the dough',
+    piece: 'tray',
+    frame: 0x6f6a62,
+    colour: 0xe2cfa4,
+    ring: false,
+  },
 };
 const PLAIN: Dress = {
   goal: 'Fill the slots',
@@ -88,7 +91,7 @@ export function build(ctx: ViewCtx): StationView {
   const piece = () =>
     new Mesh(
       d.ring ? new TorusGeometry(0.04, 0.014, 8, 20) : new CylinderGeometry(0.07, 0.05, 0.04, 16),
-      new MeshStandardMaterial({ color: d.colour }),
+      ink(nearest(d.colour)),
     );
   const filled = Array.from({ length: n }, (_, i) => {
     const p = piece();
@@ -101,13 +104,21 @@ export function build(ctx: ViewCtx): StationView {
   const held = piece();
   if (d.ring) held.rotation.x = Math.PI / 2;
   g.add(held);
+  // The 3D washers or bannetons ride the drawn pieces; the pump or the proofer stands behind (models.ts).
+  const model = ctx.dress === 'pumpSlide' ? 'leather_washer' : ctx.dress === 'proofSlide' ? 'banneton' : null;
+  if (model)
+    for (const p of [...filled, held]) void wear(p, model, d.ring ? { turn: [Math.PI / 2, 0, 0] } : {});
+  if (ctx.dress === 'pumpSlide') void setModel(g, 'hand_pump', [0.55, 0, -0.3], 1.2, -0.5);
+  if (ctx.dress === 'proofSlide') void setModel(g, 'proofing_cabinet', [0.75, 0, -0.45], 1.4, -0.4);
   let shove = 0;
   let presses = 0;
 
   const place = () => {
     slots.forEach((s, i) => {
       const lit = i === hand.glowing;
-      (s.material as MeshBasicMaterial).color.setHex(lit ? 0x5fb36a : i === hand.sel ? 0x8a8a8a : 0x2b2a2e);
+      (s.material as MeshBasicMaterial).color.set(
+        nearest(lit ? 0x5fb36a : i === hand.sel ? 0x8a8a8a : 0x2b2a2e),
+      );
     });
     hand.slots.forEach((i) => (filled[i]!.visible = true));
     held.visible = !hand.done;

@@ -221,9 +221,26 @@ Each HUD's `data` carries the figures the tests drive it by (`test/stations/boar
 `?chore=<taskId>` sets the task's source to the left of the spawn and its target to the right; `?board=<row id>` plays
 a station or chore board at once, with no tool asked (also `jailGym`, `jailYard`, `jailScrub`, `lockpick` for the
 door's pick, `pickContainer` and `searchContainer`); `?prop=<prop id>` puts what any scene's prop offers to the right
-of the spawn, to walk up to (`?prop=mu.study_door`). `window.__walk.station` adds `pocket`. `e2e/practice-chores.spec.ts`
-walks a chore through; `e2e/practice-stations.spec.ts` plays every new row, the jail, the pick and the search, and
-picks a locked door walked up to.
+of the spawn, to walk up to (`?prop=mu.study_door`). `?craft=<recipeId>&level=N&seed=S` plays a station recipe's board
+at once (GDD 3.36, crafting). `window.__walk.station` adds `pocket`, and `choosing` while the chooser is open.
+`e2e/practice-chores.spec.ts` walks a chore through; `e2e/practice-stations.spec.ts` plays every new row, the jail, the
+pick and the search, and picks a locked door walked up to.
+
+**Crafting.** `src/practice/craft.ts` holds the one table from a recipe's station class to its board and dress
+(`CRAFT_BOARDS`, the `craft*` rows of the views' `DRESS` tables) and the level rule; `craftGame(recipe)` is a `Game`.
+A prop of a station class carries its recipes as `Thing.crafts`; `choices` (`place.ts`) lists what E offers there, in
+order: what `pick` chooses (the station's game, the pick or the search, or the chore: its tool to take, or its board
+with the tool in the pocket), then each recipe, only those with a loaded view; more than one opens a chooser (up and
+down, A, B). A station whose own game has no view yet (the oven's peel) stands for its recipes.
+`e2e/practice-crafting.spec.ts` plays one recipe per station class.
+
+**Gathering** (GDD 3.36, approved A625). Every gather verb of `interactions.json` (chop, fell, grub, cut, break, pry, saw,
+sharpen) and every hand node of `resources.json` is played as a skill game instead of the 2.5D hold: chop, break and
+forage so far (pry, saw, sharpen and dig follow). Each is a pure rule in `src/practice/rules/<game>.ts` (`generate`,
+`check`, a fixed-step machine the view runs and `check` replays from the record of presses), a view
+`src/practice/v_<game>.ts`, and its numbers in `balance.json` `walkPractice`. A prop of a gather verb's target class, or
+a scene's resource node, gets its game through `thingOfProp` (`src/practice/games.ts`); no tool is asked.
+`?gather=<interaction or resource id>` plays one at once beside the spawn; `e2e/practice-gathering.spec.ts` plays each.
 
 ## The lantern
 
