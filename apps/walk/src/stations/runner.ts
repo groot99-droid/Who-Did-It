@@ -220,10 +220,10 @@ export class Stations {
     if (asked) {
       if (!hooked)
         return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
-      // A game (?station, ?board, ?craft, ?gather) is played where the open file keeps it (its prop, in its room),
-      // else beside the spawn.
+      // A game is played where the open file keeps it (its prop, in its room), else beside the spawn. `?chore=` and
+      // `?prop=` stay beside the spawn.
       const home =
-        asked !== 'station' && asked !== 'board' && asked !== 'craft' && asked !== 'gather'
+        asked === 'chore' || asked === 'prop'
           ? undefined
           : placeStations({
               root: world.root,
