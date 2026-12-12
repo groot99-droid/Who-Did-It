@@ -4,7 +4,7 @@
 // in that row. A takes a vessel down, moves a weight on (bench, left pan, right pan beside the powder), or, held on the
 // pan, pours until let go. X tips a level pan into the mortar; Y empties it back. Every move goes through the rule's
 // own `measureMove` at the view's clock, as the 2.5D widget does. The remedies and vessels are invented.
-import { ConeGeometry, CylinderGeometry, Group } from 'three';
+import { ConeGeometry, CylinderGeometry, Group, type Material, type Mesh } from 'three';
 import {
   MAX_LIST,
   MEASURE_OP as OP,
@@ -17,6 +17,8 @@ import {
 } from '@wdi/shared/rules';
 import type { Action } from './actions';
 import { box, dispose, label, mesh, tint } from './kit_bakery';
+import { hideWorldProp, surface } from './look';
+import { wear } from './models';
 import type { StationView, ViewCtx } from './registry';
 
 export const stand = 0.95;
@@ -68,20 +70,28 @@ export class Bench {
   }
 }
 
+/** The apothecary's bench boards (look.ts): a box's flat paint swapped for a wood surface. */
+function planks(m: Mesh, seed: number): Mesh {
+  (m.material as Material).dispose();
+  m.material = surface('wood', seed);
+  return m;
+}
+
 export function build(ctx: ViewCtx): StationView {
   const pub = ctx.pub as MeasurePublic;
   const bench = new Bench(pub);
   const g: Group = ctx.group;
+  const unhide = hideWorldProp(g, ['mortar_table']);
   const st = bench.state;
   let row = 0;
   const idx = [0, 0, 0];
   const count = () => [pub.jars.length, pub.weights.length, 1][row]!;
 
   g.add(
-    box(1.5, 0.06, 0.62, 0x6b4a2e, 0, TOP - 0.03, 0),
-    box(1.5, TOP - 0.06, 0.5, 0x4f3520, 0, (TOP - 0.06) / 2, -0.04),
+    planks(box(1.5, 0.06, 0.62, 0x6b4a2e, 0, TOP - 0.03, 0), 7),
+    planks(box(1.5, TOP - 0.06, 0.5, 0x4f3520, 0, (TOP - 0.06) / 2, -0.04), 8),
     box(1.5, 0.03, 0.2, 0x5a3c24, 0, 1.42, -0.32),
-    box(1.5, 1.0, 0.03, 0x3e2a1a, 0, 1.4, -0.43),
+    planks(box(1.5, 1.0, 0.03, 0x3e2a1a, 0, 1.4, -0.43), 9),
   );
   // The shelf of vessels, each with its name on it.
   const shelfX = (i: number) => -0.62 + (1.24 * i) / Math.max(1, pub.jars.length - 1);
@@ -121,6 +131,12 @@ export function build(ctx: ViewCtx): StationView {
   const cursor = mesh(new ConeGeometry(0.018, 0.045, 10), 0xffd23a);
   cursor.rotation.x = Math.PI;
   g.add(mortar, fill, card, cursor);
+  // The 3D apothecary's things ride the drawn ones, so the beam tips and the pans swing as before (models.ts).
+  void wear(beam, 'balance_beam');
+  for (const p of pans) void wear(p, 'balance_pan');
+  for (const w of weights) void wear(w, 'brass_weight');
+  for (const j of jars) void wear(j.children[0]!, 'apothecary_jar');
+  void wear(mortar, 'mortar_pestle', { fit: 'height', scale: 1.4 });
 
   const benchSpot = (i: number) => [-0.35 + i * 0.07, TOP + 0.02, 0.2] as const;
   const panAt = (side: number, tilt: number) => {
@@ -244,6 +260,9 @@ export function build(ctx: ViewCtx): StationView {
         },
       };
     },
-    destroy: () => dispose(g),
+    destroy() {
+      unhide();
+      dispose(g);
+    },
   };
 }

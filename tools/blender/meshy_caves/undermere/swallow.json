@@ -319,7 +319,7 @@
         "kind": "flat"
       },
       "geology": "lakeclay",
-      "notes": "the Killas Slot (east half)",
+      "notes": "the Killas Slot (east half) (round 5: round 3b's bend kept; straight to the Clay Hall it drew a black slit from the hall and left the Killas stub no rock short of 34 m)",
       "via": [
         [-101.0, -10.0, -12.2],
         [-102.5, -11.5, -12.2]
@@ -395,7 +395,7 @@
         "toward": "+"
       },
       "window": [-22.035, -16.285, -20.365, -14.964],
-      "stub_m": 7.5,
+      "stub_m": 14.125,
       "portal": [-52.95, -21.2, -16.2],
       "arrival": {
         "at": [-54.15, -21.2, -16.2],
@@ -415,7 +415,7 @@
         "toward": "+"
       },
       "window": [-36.831, -25.605, -36.37, -22.995],
-      "stub_m": 11.5,
+      "stub_m": 12.125,
       "portal": [-82.45, -36.6, -25.6],
       "arrival": {
         "at": [-83.65, -36.6, -25.6],

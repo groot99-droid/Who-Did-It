@@ -1,10 +1,12 @@
 // The crates board in the walk (DECISIONS A624; the rule is GDD 3.16 `crates`, `@wdi/shared` `checkMinigame`). A loads
 // the pieces one by one from the pile onto the shelf; once all are on, a needle sweeps the gauge and A stops it, which
 // counts only inside the green band (a stop outside lets it run on), as the 2.5D widget's `CratesModel`. The record is
-// what was loaded and where the needle stopped (`placed`, `stop`). The row dresses it: planks, flour sacks, crates.
+// what was loaded and where the needle stopped (`placed`, `stop`). The row dresses it: planks, flour sacks, crates, cuts
+// of game on the butcher's block, jabs at the jail's sparring post.
 import { tapMarkerAt, type CratesPublic } from '@wdi/shared/rules';
-import type { Group } from 'three';
+import { CylinderGeometry, Mesh, MeshStandardMaterial, type Group } from 'three';
 import type { Action } from './actions';
+import { wear, type Wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -19,7 +21,44 @@ interface Dress {
   size: readonly [number, number, number];
   colour: number;
   shelf: number;
+  /** The HUD's line while loading; "A loads a <piece> onto the shelf." when absent. */
+  load?: string;
+  /** The place's own props, built once. */
+  props?: (g: Group) => void;
 }
+
+/** The butcher's block: a thick end-grain block, a cleaver, and the game hung behind. */
+function block(g: Group) {
+  const cleaver = box(0.03, 0.08, 0.2, 0xb8bcc2);
+  cleaver.position.set(-0.1, 0.96, 0.08);
+  cleaver.rotation.y = 0.6;
+  const handle = box(0.03, 0.03, 0.1, 0x3a2a1c);
+  handle.position.set(-0.16, 0.96, 0.17);
+  handle.rotation.y = 0.6;
+  // The carcass waiting on the block's far end.
+  const game = box(0.2, 0.1, 0.12, 0x7a4a34);
+  game.position.set(0.3, 0.965, -0.06);
+  g.add(cleaver, handle, game);
+}
+
+/** The jail's sparring post: a padded post with two arms; each jab lands a strike mark up it. */
+function sparPost(g: Group) {
+  const post = new Mesh(
+    new CylinderGeometry(0.09, 0.11, 1.7, 14),
+    new MeshStandardMaterial({ color: 0x6b4a2e }),
+  );
+  post.position.set(0.12, 0.85, -0.45);
+  const pad = new Mesh(
+    new CylinderGeometry(0.13, 0.13, 0.5, 14),
+    new MeshStandardMaterial({ color: 0x8a7a5a }),
+  );
+  pad.position.set(0.12, 1.25, -0.45);
+  const armA = box(0.4, 0.05, 0.05, 0x5a3e26);
+  armA.position.set(0.12, 1.05, -0.45);
+  armA.rotation.y = 0.6;
+  g.add(post, pad, armA);
+}
+
 const DRESS: Record<string, Dress> = {
   fenceCrates: {
     goal: 'Mend the fence',
@@ -40,6 +79,32 @@ const DRESS: Record<string, Dress> = {
     piece: 'crate',
     size: [0.18, 0.12, 0.14],
     colour: 0x8a6a48,
+    shelf: 0x7d93a6,
+  },
+  butcher: {
+    goal: 'Butcher the game',
+    piece: 'cut',
+    size: [0.16, 0.05, 0.12],
+    colour: 0xa4453a,
+    shelf: 0x9a7448,
+    load: 'A lays a cut on the block.',
+    props: block,
+  },
+  jailYard: {
+    goal: 'Fight in the yard',
+    piece: 'jab',
+    size: [0.1, 0.06, 0.1],
+    colour: 0xc9a074,
+    shelf: 0x3a3d42,
+    load: 'A throws a jab: land them all, then stop the needle for the blow.',
+    props: sparPost,
+  },
+  // Crafting (`practice/craft.ts`): a filling made up at the cold shelves, jar by jar.
+  craftColdShelves: {
+    goal: 'Make up the filling',
+    piece: 'jar',
+    size: [0.1, 0.14, 0.1],
+    colour: 0xb7c9b0,
     shelf: 0x7d93a6,
   },
 };
@@ -104,8 +169,18 @@ export function build(ctx: ViewCtx): StationView {
     g.add(p);
     return p;
   });
+  // The 3D planks, sacks or crates ride the drawn pieces, at the pieces' height so the stack reads the same.
+  const model: [string, Wear] | undefined = (
+    {
+      fenceCrates: ['fence_plank', { turn: [Math.PI / 2, Math.PI / 2, 0], fit: 'height' }],
+      flourCrates: ['flour_sack', { fit: 'height' }],
+      coldCrates: ['wooden_crate', { fit: 'height' }],
+    } as Record<string, [string, Wear]>
+  )[ctx.dress ?? ''];
+  if (model) for (const p of pieces) void wear(p, ...model);
   const dial = gauge(g, GAUGE, 'y');
   dial.group.position.set(-0.3, shelfY - 0.1, 0);
+  d.props?.(g);
 
   const place = () => {
     pieces.forEach((p, i) => {
@@ -140,7 +215,7 @@ export function build(ctx: ViewCtx): StationView {
           ? hand.last === 'missed'
             ? 'Outside the band: it runs on. A stops it in the green.'
             : 'Now A stops the needle in the green band.'
-          : `A loads a ${d.piece} onto the shelf.`;
+          : (d.load ?? `A loads a ${d.piece} onto the shelf.`);
       return {
         goal: `${d.goal} · ${hand.placed} of ${pub.steps} ${d.piece}s`,
         line,
