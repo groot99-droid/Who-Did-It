@@ -205,7 +205,8 @@ class DecorTest(unittest.TestCase):
         cls.zones = core.make_zones(cls.sec)
         cls.guards = core.guard_segments(cls.sec)
         cls.grid = core.build_grid(cls.sec, cls.m["T"], cls.m["NV"])
-        cls.out = rock.decor(cls.sec, cls.grid, cls.zones, cls.guards, core)
+        cls.shell = (cls.m["Vq"] / core.Q, cls.m["F"])
+        cls.out = rock.decor(cls.sec, cls.grid, cls.zones, cls.guards, core, shell=cls.shell)
         cls.cols = rock.Cols(cls.grid)
 
     def test_every_kind_of_the_limestone_made(self):
@@ -276,11 +277,21 @@ class DecorTest(unittest.TestCase):
                     self.assertFalse((p.core_eval(c) > 0.02).any(), f"{tag} in the clear core of {p.id}")
 
     def test_the_same_pieces_on_every_run(self):
-        again = rock.decor(self.sec, self.grid, self.zones, self.guards, core)
+        again = rock.decor(self.sec, self.grid, self.zones, self.guards, core, shell=self.shell)
         self.assertEqual(len(again[0]), len(self.out[0]))
         for (V1, F1, t1, g1), (V2, F2, t2, g2) in zip(self.out[0], again[0]):
             self.assertTrue(np.array_equal(V1, V2) and np.array_equal(F1, F2) and t1 == t2 and g1 == g2)
         self.assertEqual(again[2], self.out[2])
+
+    def test_every_piece_sits_on_the_shell(self):
+        """No formation or wall sheet hangs off the rock you see (the owner's bug of 2026-12-01: wall sheets, bosses
+        and crusts laid on the walker's smoother wall stood up to 0.5 m off the shell as flat cards): each piece
+        reaches the shell to within rock.GAP_MAX, and a wall sheet's open rim lies in the rock."""
+        rep = rock.decor_gaps(self.sec.d, *self.shell, self.out[0])
+        self.assertGreater(rep["pieces"], 500)
+        self.assertGreater(sum(rep["by_kind_max"].get(k, -1.0) >= 0.0 for k in rock.OPEN_KINDS), 2)
+        self.assertEqual(rep["floating"], 0, rep)
+        self.assertLessEqual(max(rep["by_kind_max"].values()), rock.GAP_MAX)
 
     def test_all_the_pieces_closed(self):
         for V, F, tag, g in self.out[0][:600]:

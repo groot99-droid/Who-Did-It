@@ -1,6 +1,6 @@
 // Small helpers the bakery-row views share (knead, rake, peel, measure; DECISIONS A623): flat-coloured meshes, a
 // canvas label where there is a document, and freeing what a view drew. Every colour is snapped to the game
-// palette and painted with tone mapping off (look.ts, A625): the rooms' exposures would wash it to white.
+// palette and painted with tone mapping off (look.ts, A632): the rooms' exposures would wash it to white.
 import {
   BoxGeometry,
   CanvasTexture,
