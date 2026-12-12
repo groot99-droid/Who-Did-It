@@ -36,7 +36,7 @@ const DESK_Y = 0.78;
 const HOLD_S = 0.35;
 const REPEAT_S = 0.09;
 const KEY_S = 0.2;
-// The wheels and the set mark in the game palette (look.ts, A625), as the 2.5D widget colours them.
+// The wheels and the set mark in the game palette (look.ts, A632), as the 2.5D widget colours them.
 const hex = (s: string): number => parseInt(s.slice(1), 16);
 const WHEEL_COLORS = [PAL.mustard, PAL.fog, PAL.magenta, RAMP.brass[1]!, RAMP.bone[3]!].map(hex);
 const SET_COLOR = hex(PAL.teal);

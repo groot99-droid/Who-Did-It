@@ -1,7 +1,7 @@
 // The station views of the walk (DECISIONS A623). Adding a kind is one `v_<kind>.ts` and one line in VIEWS; the
 // contract below is `apps/walk/README.md`, "Stations".
 import type { Group } from 'three';
-import type { StationKind } from '@wdi/shared/rules';
+import type { ServedStep } from '@wdi/shared/rules';
 import type { Action } from './actions';
 
 /** Where the camera stands, in the station's frame: the game at the origin, the player toward +Z. */
@@ -15,11 +15,18 @@ export interface Pose {
 export interface ViewCtx {
   /** The station's frame: add every mesh here; the runner removes the group on leave. */
   group: Group;
-  /** The board's public part, from `generateStation`. */
+  /** The board's public part, from `generateMinigame`. */
   pub: unknown;
+  /** The row that opened the view (`lanternPour`, `tavernDarts`): a board kind's view dresses itself by it. */
+  dress?: string;
   level: number;
   /** Reduced motion: no glide, no shake; cues in colour and words. */
   still: boolean;
+  /**
+   * A served kind only (a wager, the well): the shared rule's reading of the moves so far (`stationOutcome` on the
+   * board's solution), the word the 2.5D server sends back. The view shows only what it reveals.
+   */
+  outcome?: (moves: readonly number[]) => ServedStep | null;
 }
 
 export interface ViewHud {
@@ -53,9 +60,29 @@ export interface ViewModule {
   build(ctx: ViewCtx): StationView;
 }
 
-export const VIEWS: Partial<Record<StationKind, () => Promise<ViewModule>>> = {
+/** By view name: a station kind, or a board kind (`games.ts` `Game.view`). */
+export const VIEWS: Record<string, () => Promise<ViewModule>> = {
+  dice: () => import('./v_dice'),
+  cards: () => import('./v_cards'),
   darts: () => import('./v_darts'),
   fishing: () => import('./v_fishing'),
   bell: () => import('./v_bell'),
   cipher: () => import('./v_cipher'),
+  well: () => import('./v_well'),
+  safe: () => import('./v_safe'),
+  knead: () => import('./v_knead'),
+  rake: () => import('./v_rake'),
+  peel: () => import('./v_peel'),
+  measure: () => import('./v_measure'),
+  pour: () => import('./v_pour'),
+  slide: () => import('./v_slide'),
+  tap: () => import('./v_tap'),
+  crates: () => import('./v_crates'),
+  stoke: () => import('./v_stoke'),
+  lockpick: () => import('./v_lockpick'),
+  search: () => import('./v_search'),
+  // The gathering games of the practice (A624, GDD 3.36).
+  chop: () => import('../practice/v_chop'),
+  break: () => import('../practice/v_break'),
+  forage: () => import('../practice/v_forage'),
 };

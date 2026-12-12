@@ -2082,3 +2082,50 @@ A wage is cut as any wage is while a fare is owed (3.23).
 cabinets): the opened chest gives its picker one draw from its stem's or its scene's loot table (3.14) at tier
 `stations.lootTier` (2), into the pockets, and leaves the Scratches clue; taking it is theft. Three more locked doors
 are placed: `cl.wine_door`, `wb.closet_door`, `mh.pantry_door`. A safe is never picked: it is cracked.
+
+### 3.36 Practice in the 3D walk
+
+Round 11 (A623, A624). The 3D walk (`apps/walk`) is single-player and has no server, so everything played there is
+**practice**: nothing is paid, staked, counted against a day's limit, written to the task bar or sent, and every result
+card says what the 2.5D game would give.
+
+**The same boards.** A station (3.35), a chore's board (3.5, `minigames.json` `minigames`), the jail's games (3.27) and
+the lock pick (3.29) are dealt and judged in the walk by the same rules and numbers as in 2.5D (`generateMinigame` and
+`checkMinigame`, `balance.json` `minigames`), played first person at the place their prop stands. A lost board that the
+2.5D game deals again is dealt again; anything else is new.
+
+**Chores walk the fetch.** A fetch task's tool is taken at its source prop into a practice pocket that holds one item,
+kept from area to area and lost on a reload; its target refuses without it, in the task's own words, and takes it when
+the board is won. A night-only chore is played at any hour. Shutter the windows (a co-op task) is not in the walk, which
+has one player.
+
+**Locks and containers.** A locked door and a locked chest, footlocker or cabinet offer the pick, a safe is cracked, and
+an open container is searched with the hold of 3.14 and a ring; the card lists nothing taken. No Lockpicks is asked
+and none is spent: the pick's card says what 2.5D would do with one (the lock left open with its Scratches clue and
+the chance of the trespass fine, the chest's draw, or a snapped pick spent). A locked door in the scene files is a
+prop with no way through it, so the pick is its only action. A one-round board with a time (arm wrestling, the haggle,
+the yard) is lost when its time runs out, counted in time played; the jail's games are played without being jailed.
+
+**Crafting as practice** (A624, approved A626). A recipe made at a station (3.30) is played in the walk as one of the
+chore boards (3.16) at the station's prop, with its inputs given: each station class plays one board, dressed for it,
+and the recipe's hold sets the level, one level for every two seconds of the hold, rounded up, from 1 to 3. The board
+is dealt and judged as a chore's; nothing is made or taken. A station that also has a station game, a chore, a pick or
+a search offers them first and its recipes after, in a list to choose from. The result card names the hold, the station
+and what the recipe makes. Hand recipes (made in the crafting grid, at no place) are not in the walk.
+
+**Gathering (A624, approved A625).** In the walk a gather is a skill game, not the timed hold of 3.14 and the logic table;
+the 2.5D game keeps its hold, and the result card says what that hold gives. Practice asks for no tool, no log on the
+carriage and no worn tool to mend: a row's tool only picks the variant (an axe's tier, a pickaxe or bare hands, the head
+saw or a hand saw), and its hold sets how many clean actions are asked (more for a boulder than for a stump). Seven
+games, one per kind of work, each judged by replaying its record of presses and releases through the same fixed-step
+rule the view runs (chop, break and forage are built; pry, saw, sharpen and dig follow in the next change); their
+numbers are `balance.json` `walkPractice`, which the balance lab may tune.
+
+- **Chop** (the axe's verbs, a timber node): a notch glows on one side of the trunk; pick the side, raise the swing and
+  let go in the top band. A wrong side, an early release or a swing held to the top is a glancing blow; too many stick
+  the axe. A better axe widens the band.
+- **Break** (the pickaxe's verbs, a stone node; bare hands on rubble): steer a ring onto a crack that wanders on the
+  face and swing; the blow lands where the ring is when it comes down. Bare hands ask twice the hits in a smaller ring;
+  too many misses tire the arms.
+- **Forage** (herbs, mushrooms, berries, pine resin): a patch with look-alikes whose tell fades with the level; pick the
+  node's yield of true plants. A look-alike spoils one already gathered; too few true plants left lose the patch.

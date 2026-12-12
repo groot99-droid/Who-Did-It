@@ -248,7 +248,7 @@
       "kind": "gate",
       "a": "village_square",
       "b": "village_west_woods",
-      "at": [-49.1, -20.0],
+      "at": [-49.1, -23.0],
       "normal_deg": 180,
       "width_m": 4.4,
       "device": {
@@ -280,7 +280,7 @@
       "kind": "gate",
       "a": "village_station_street",
       "b": "village_mill_lane",
-      "at": [70.0, -15.7],
+      "at": [70.0, -13.7],
       "normal_deg": 0,
       "width_m": 4.4,
       "device": {
@@ -308,7 +308,7 @@
       "kind": "gate",
       "a": "village_mill_lane",
       "b": "village_east_hills",
-      "at": [130.0, -1.0],
+      "at": [130.0, 11.0],
       "normal_deg": 0,
       "width_m": 4.4,
       "device": {
@@ -343,6 +343,7 @@
       "at": [-49.1, 53.5],
       "normal_deg": 180,
       "width_m": 4.4,
+      "clear_m": 7.0,
       "device": {
         "kind": "frostbound_gate",
         "model": "Frostbound_Gate@walk",
@@ -352,21 +353,10 @@
   ],
   "barriers": [
     {
-      "id": "b01a_west_wall",
-      "sections": ["village_square", "village_west_woods"],
-      "line": [
-        [-49.1, -25.4],
-        [-49.1, -22.2]
-      ],
-      "kind": "drystone_wall",
-      "model": "drystone_wall@walk",
-      "lay": "centre"
-    },
-    {
       "id": "b01b_west_wall",
       "sections": ["village_square", "village_west_woods"],
       "line": [
-        [-49.1, -17.8],
+        [-49.1, -20.8],
         [-49.1, 36.0]
       ],
       "kind": "drystone_wall",
@@ -547,7 +537,7 @@
       "sections": ["village_station_street", "village_mill_lane"],
       "line": [
         [70.0, -22.75],
-        [70.0, -17.9]
+        [70.0, -15.9]
       ],
       "kind": "drystone_wall",
       "model": "drystone_wall@walk",
@@ -557,7 +547,7 @@
       "id": "b10b_company_wall",
       "sections": ["village_station_street", "village_mill_lane"],
       "line": [
-        [70.0, -13.5],
+        [70.0, -11.5],
         [70.0, 20.0]
       ],
       "kind": "drystone_wall",
@@ -624,7 +614,7 @@
       "sections": ["village_mill_lane", "village_east_hills"],
       "line": [
         [130.0, -21.55],
-        [130.0, -3.2]
+        [130.0, 8.8]
       ],
       "kind": "drystone_wall",
       "model": "drystone_wall@walk",
@@ -634,7 +624,7 @@
       "id": "b13b_hill_wall",
       "sections": ["village_mill_lane", "village_east_hills"],
       "line": [
-        [130.0, 1.2],
+        [130.0, 13.2],
         [130.0, 18.6]
       ],
       "kind": "drystone_wall",

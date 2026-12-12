@@ -123,7 +123,7 @@ export class FishingHand {
 const basic = (color: number, opacity = 1): MeshBasicMaterial =>
   new MeshBasicMaterial({ toneMapped: false, color: nearest(color), transparent: opacity < 1, opacity });
 
-/** Night water painted once (the palette's moon ramp, wave streaks; look.ts, A625): the open sea, or the shoal with
+/** Night water painted once (the palette's moon ramp, wave streaks; look.ts, A632): the open sea, or the shoal with
  * its edges fading out so it reads as a lighter stretch, not a board (a plain colour where there is no canvas). */
 function waterPaint(shoal: boolean): MeshBasicMaterial {
   if (typeof document === 'undefined') return basic(shoal ? 0x3f6f82 : 0x1f3a4d, shoal ? 0.85 : 1);

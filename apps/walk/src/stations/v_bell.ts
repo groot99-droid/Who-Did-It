@@ -100,7 +100,7 @@ export class BellHand {
   }
 }
 
-// Colours snap to the game palette (look.ts, A625); the frame is the chapel's dark oak.
+// Colours snap to the game palette (look.ts, A632); the frame is the chapel's dark oak.
 const basic = (color: number): MeshBasicMaterial =>
   new MeshBasicMaterial({ toneMapped: false, color: nearest(color) });
 const WORDS: Record<BellVerdict, string> = {
