@@ -25,7 +25,10 @@ says which paths each session owns, round by round. Everything in the layout bel
   writing any file and stay inside your session's paths.
 - `docs/ROADMAP.md` carries the milestones and the definition of done for each one. One
   branch and one session per milestone task, pull requests under 400 lines, tests for
-  every rules change.
+  every rules change. Those pull requests are parts: they merge into their feature's
+  branch `claude/feature-<slug>`, and only a finished, tested feature merges to the
+  default branch, through one plating pull request the orchestrator opens (DECISIONS
+  A633; `docs/SESSIONS.md`, "Parts, dishes and plating").
 
 ## Layout
 
