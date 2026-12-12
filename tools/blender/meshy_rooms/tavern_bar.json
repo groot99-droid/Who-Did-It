@@ -359,9 +359,9 @@
         "model": "ph",
         "slug": "wine_barrel_01",
         "scale": 1.0,
-        "lod": 0.4,
+        "lod": 0.55,
         "dress": [
-          { "slug": "wine_barrel_01", "scale": 0.75, "at": [0.0, null, 0.0], "rot": 25.0, "lod": 0.4 }
+          { "slug": "wine_barrel_01", "scale": 0.75, "at": [0.0, null, 0.0], "rot": 25.0, "lod": 0.55 }
         ]
       },
       "note": "the keg rack at its tile (18,1), the north-east corner behind the bar: a barrel with a small keg on it (a rack has no model)"
@@ -425,7 +425,7 @@
       "id": "tb.barrel_2",
       "face": "W",
       "place": ["wall", "E", -3.5],
-      "spec": { "model": "ph", "slug": "wine_barrel_01", "scale": 1.0, "lod": 0.4 },
+      "spec": { "model": "ph", "slug": "wine_barrel_01", "scale": 1.0, "lod": 0.55 },
       "note": "a barrel at its tile (18,9), against the east wall"
     },
     {
@@ -447,14 +447,14 @@
       "id": "tb.barrel_0",
       "face": "N",
       "place": ["at", -8.6, -3.5],
-      "spec": { "model": "ph", "slug": "wine_barrel_01", "scale": 1.0, "lod": 0.4 },
+      "spec": { "model": "ph", "slug": "wine_barrel_01", "scale": 1.0, "lod": 0.55 },
       "note": "a barrel at its tile (1,9), against the west wall, turned to face north: facing east its front looked onto the keg stack 0.34 m away, with no room to stand before it (r7_extra, the first bake's check)"
     },
     {
       "id": "tb.barrel_1",
       "face": "E",
       "place": ["wall", "W", -4.5],
-      "spec": { "model": "ph", "slug": "wine_barrel_01", "scale": 1.0, "lod": 0.4 },
+      "spec": { "model": "ph", "slug": "wine_barrel_01", "scale": 1.0, "lod": 0.55 },
       "note": "a barrel at its tile (1,10), in the south-west corner"
     },
     {
@@ -466,10 +466,12 @@
         "model": "ph",
         "slug": "wine_barrel_01",
         "scale": 1.0,
-        "lod": 0.4,
-        "dress": [{ "slug": "wine_barrel_01", "scale": 1.0, "at": [0.0, null, 0.0], "rot": 35.0, "lod": 0.4 }]
+        "lod": 0.55,
+        "dress": [
+          { "slug": "wine_barrel_01", "scale": 1.0, "at": [0.0, null, 0.0], "rot": 35.0, "lod": 0.55 }
+        ]
       },
-      "note": "the keg stack (a hide spot) at its own tile (2,9): two barrels, one on the other, 1.7 m high, beside the two against the wall"
+      "note": "the keg stack (a hide spot) at its own tile (2,9): two barrels, one on the other, 1.7 m high, beside the two against the wall. Every barrel in the room is the Poly Haven model at lod 0.55 (5950 of its 10820 triangles): at lod 0.4 (4328) its hoops and staves came out ragged and the stack read as melted (the review of 2026-12-05); the whole model (lod 1.0) cost the room 34k triangles (round 4, held). Close renders of the barrel alone at 16 views (2026-12-06): the torn hoops are there at 0.45 and a few at 0.5, gone from 0.55, which draws as 0.6 does"
     },
     {
       "id": "tb.tavern_table_0",
