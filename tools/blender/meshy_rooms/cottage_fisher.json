@@ -65,9 +65,10 @@
       "fire": {
         "color": "#FFB457",
         "power": 60.0,
-        "radius": 0.12
+        "radius": 0.3
       }
     },
+    "lights_note": "radius 0.3 (was the parlour's 0.12; sweep of 2026-12-03): the low hearth fire threw the dining table's and the stools' hard shadows 1.7 m up the far east wall, read as ghost furniture printed on the plaster; a larger source softens them. Bake-relevant: bake again (--bake-groups)",
     "emit_display": {
       "M_coal": [1.3, 0.42, 0.06]
     },

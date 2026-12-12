@@ -175,19 +175,27 @@ for nm, s in SPAWNS.items():
     yaw = math.atan2(-fwd_g[0], -fwd_g[2])             # spawn.ts yawFromDirection
     placed = next((m_ for m_ in rep.get("spawns", []) if m_.get("name") == nm), None)
     want = tuple(placed["local"][:2]) if placed and placed.get("local") else (FX0 + s["x"] - 0.5, FY1 - s["y"] + 0.5)
-    face = {"n": (0, 1), "s": (0, -1), "e": (1, 0), "w": (-1, 0)}[s["facing"]]
-    into = ((FX0 + FX1) / 2 - p[0], (FY0 + FY1) / 2 - p[1])
     ex = nodes[i].get("extras", {})
+    # the facing the builder gave it: the scene's, or one spawn_facing turned it to (the manifest row's `facing`, the
+    # node's wdi_facing; a turned spawn keeps the scene's in wdi_facing_scene and the row's facingScene)
+    built = (placed or {}).get("facing") or ex.get("wdi_facing") or s["facing"]
+    turned = built != s["facing"]
+    turn_ok = built in ("n", "s", "e", "w") and (not turned or (
+        ex.get("wdi_facing_scene") == s["facing"] and (placed or {}).get("facingScene", s["facing"]) == s["facing"]
+        and ex.get("wdi_facing", built) == built))
+    face = {"n": (0, 1), "s": (0, -1), "e": (1, 0), "w": (-1, 0)}.get(built, (0, 0))
+    into = ((FX0 + FX1) / 2 - p[0], (FY0 + FY1) / 2 - p[1])
     e = dict(name=nm, blender=r4(p), forward_blender=r4(f), viewer_yaw_rad=round(yaw, 6), tile=[s["x"], s["y"]],
              tile_centre=list(want), extras=ex, under_area=i in desc,
              faces_into_room=round(face[0] * into[0] + face[1] * into[1], 3) > 0)
     R["spawns"].append(e)
     check(f"spawn_{s['id']}", math.hypot(p[0] - want[0], p[1] - want[1]) < 0.01 and abs(p[2]) < 1e-4
-          and f[0] * face[0] + f[1] * face[1] > 0.9999 and abs(f[2]) < 1e-4 and i in desc
+          and turn_ok and f[0] * face[0] + f[1] * face[1] > 0.9999 and abs(f[2]) < 1e-4 and i in desc
           and isinstance(ex.get("wdi_spawn"), str) and ex["wdi_spawn"].strip()
           and ex.get("wdi_district") == scene["name"] and not nodes[i].get("children"),
           at_blender=r4(p), tile=[s["x"], s["y"]], tile_centre=list(want), forward_blender=r4(f),
-          glTF_forward=r4(fwd_g), viewer_yaw=round(yaw, 6), facing=s["facing"], wdi_spawn=ex.get("wdi_spawn"),
+          glTF_forward=r4(fwd_g), viewer_yaw=round(yaw, 6), facing=built, facing_scene=s["facing"], turned=turned,
+          wdi_facing_scene=ex.get("wdi_facing_scene"), wdi_spawn=ex.get("wdi_spawn"),
           wdi_district=ex.get("wdi_district"), scene_name=scene["name"])
 stray = [n for n in names if n.startswith("Spawn_") and n not in SPAWNS]
 check("no_stray_spawns_or_portals", not stray and not [n for n in names if n.startswith("Portal_") and n not in PORTALS],
