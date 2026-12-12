@@ -1,4 +1,4 @@
-# Cuts the station props out of the published walk-area GLBs (DECISIONS A623, A625), one small GLB each, for the walk's
+# Cuts the station props out of the published walk-area GLBs (DECISIONS A623, A632), one small GLB each, for the walk's
 # station views: the view shows the very prop the player walked up to, with the room's baked light (vertex colour) and
 # textures as they are, so the station looks like its room. Every prop is HollowMere's own (docs/ASSETS.md 6.5);
 # MANIFEST.md has a row per output.

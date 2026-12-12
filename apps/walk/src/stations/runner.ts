@@ -21,6 +21,7 @@ import {
   type Placed,
   type Thing,
 } from './place';
+import { gatherGame, gatherSpec } from '../practice/games';
 import { VIEWS, type StationView, type ViewModule } from './registry';
 import './stations.css';
 
@@ -154,8 +155,8 @@ export class Stations {
   /**
    * The dev hooks: `?station=<kind>`, `?board=<row id>` (a station or chore board, a jail game, `lockpick`, played at
    * once), `?craft=<recipe id>` (a station recipe's board, played at once), `?chore=<task id>` (its source and its
-   * target side by side) and `?prop=<prop id>` (what that prop of any scene offers, to the right of the spawn, to walk
-   * up to). Null when none is asked.
+   * target side by side), `?prop=<prop id>` (what that prop of any scene offers, to the right of the spawn, to walk
+   * up to) and `?gather=<interaction or resource id>` (a gathering game, played at once). Null when none is asked.
    */
   private async hooked(spawn: { position: Vector3; yaw: number }): Promise<Placed[] | null> {
     const at = (stand: number, side = 0) => {
@@ -181,6 +182,13 @@ export class Stations {
       const t = found && thingOfProp(found.prop);
       const stand = t && thingStand(t, this.stand);
       return t && stand != null ? [{ ...t, ...at(stand, 1.6), propId }] : null;
+    }
+    const gather = this.params.get('gather');
+    const spec = gather ? gatherSpec(gather) : null;
+    if (gather) {
+      const game = spec && gatherGame(spec);
+      const stand = game && this.stand(game.view);
+      return game && stand != null ? [{ game, take: null, label: game.label, ...at(stand) }] : null;
     }
     const chore = this.params.get('chore');
     const task = chore ? TASKS[chore] : undefined;
@@ -208,14 +216,14 @@ export class Stations {
     this.root = world.root;
     await this.load(Object.keys(VIEWS));
     const hooked = spawn && (await this.hooked(spawn));
-    const asked = ['station', 'board', 'craft', 'chore', 'prop'].find((k) => this.params.has(k));
+    const asked = ['station', 'board', 'craft', 'gather', 'chore', 'prop'].find((k) => this.params.has(k));
     if (asked) {
       if (!hooked)
         return console.warn(`?${asked}=${this.params.get(asked)}: nothing with a view by that name`);
-      // A game (?station, ?board, ?craft) is played where the open file keeps it (its prop, in its room), else beside
-      // the spawn.
+      // A game (?station, ?board, ?craft, ?gather) is played where the open file keeps it (its prop, in its room),
+      // else beside the spawn.
       const home =
-        asked !== 'station' && asked !== 'board' && asked !== 'craft'
+        asked !== 'station' && asked !== 'board' && asked !== 'craft' && asked !== 'gather'
           ? undefined
           : placeStations({
               root: world.root,
@@ -234,7 +242,10 @@ export class Stations {
           ]
         : hooked;
       const first = this.placed[0]!;
-      if ((asked === 'station' || asked === 'board' || asked === 'craft') && first.game) {
+      if (
+        (asked === 'station' || asked === 'board' || asked === 'craft' || asked === 'gather') &&
+        first.game
+      ) {
         const level = Number(this.params.get('level')) || first.game.difficulty;
         this.enter(first, level, Number(this.params.get('seed')) || 7);
       }
