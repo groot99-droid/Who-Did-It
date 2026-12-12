@@ -9,6 +9,8 @@
     "./schema": "./src/schema/index.ts",
     "./protocol": "./src/protocol/index.ts",
     "./rules": "./src/rules/index.ts",
+    "./rules/gather": "./src/rules/gather/index.ts",
+    "./rules/gather/*": "./src/rules/gather/*.ts",
     "./constants": "./src/constants.ts",
     "./metrics": "./src/metrics.ts",
     "./version": "./src/version.ts",

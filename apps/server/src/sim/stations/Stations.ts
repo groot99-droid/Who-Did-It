@@ -40,6 +40,7 @@ import { isVerbPhase, reject, sceneIndex, tileCentre } from '../World';
 import { refusal, type Refusal } from '../refusal';
 import { clientOf } from '../seatIds';
 import { restoreTools } from '../interact/resolve';
+import { spentByWrong, tooFast } from '../anticheat';
 
 /**
  * The station games (GDD 3.35, A620; docs/round8/stations.md 2): a mode of the logic table whose `minigame` is a row
@@ -47,7 +48,8 @@ import { restoreTools } from '../interact/resolve';
  * task mini-games use, so every action is a queued command consumed in `step()`. One generic path serves every row:
  *
  * - a SKILL game's answer is a record `checkMinigame` replays; a right answer gives the row's `reward`, the Done
- *   control its `base`, and a wrong answer leaves the board open unless the row is `oneRound`;
+ *   control its `base`, and a wrong answer leaves the board open unless the row is `oneRound` or it is the
+ *   `minigames.anticheat.maxRetries`-th (A630);
  * - a WAGER (dice, cards) takes its stake from the purse when the record's first move arrives, before anything is
  *   shown, and pays `payoutMult` times the stake back at the end, so a seat never loses more than it laid;
  * - the WELL is the owner's luck meter (A200): one coin, one roll, five bands.
@@ -69,6 +71,8 @@ interface OpenStation {
   moves: number[];
   /** Scrip taken from the purse for this board. */
   staked: number;
+  /** R13.1 (A630): wrong answers so far; the board is lost at `minigames.anticheat.maxRetries`. */
+  wrong?: number;
 }
 
 interface Tally {
@@ -443,9 +447,9 @@ export function handleStationResult(
     (answer as { assist?: unknown }).assist === true &&
     game.assistS > 0 &&
     elapsed >= Math.round(game.assistS * TICK_RATE);
-  const right = !assisted && checkMinigame(open.puzzle, answer);
+  const right = !assisted && !tooFast(room, open, answer) && checkMinigame(open.puzzle, answer);
   if (!right && !assisted) {
-    if (game.oneRound) lose(room, sessionId, open, game, 'station.lost');
+    if (game.oneRound || spentByWrong(open)) lose(room, sessionId, open, game, 'station.lost');
     else reject(room, sessionId, 'BAD_REQUEST');
     return true;
   }

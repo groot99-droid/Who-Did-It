@@ -41,6 +41,9 @@ export const STORY_STREAMS = [
   'stations',
   'wager',
   'well',
+  // R13.3 (A629, GDD 3.36): the gathering and crafting boards, dealt per seat.
+  'gather',
+  'craft',
 ] as const;
 
 const Word = z.number().int().min(0).max(0xffffffff);

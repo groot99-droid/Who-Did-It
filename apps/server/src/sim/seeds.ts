@@ -32,6 +32,8 @@ import { type Rng, sfc32 } from '@wdi/shared';
  * - `stations`, `wager`, `well`: the station games (GDD 3.35, A620), each keyed by seat id: a skill game's board, a
  *   wager's hidden dice and cards, the well's band. Only the seat's own client is ever sent anything drawn on them,
  *   and nothing public or secret shares one.
+ * - `gather`, `craft`: a gathering board and a crafting board a human seat is dealt (R13.3, A629, GDD 3.36), keyed by
+ *   seat id; only that seat's client is sent the board, and no other draw shares either stream.
  */
 export type StreamName =
   | 'deal'
@@ -63,7 +65,9 @@ export type StreamName =
   | 'hardship' // round 10, C4c: how many seats a delivery strikes, which, and the kind (secret)
   | 'stations' // GDD 3.35: a skill station game's board, keyed by seat
   | 'wager' // GDD 3.35: the dice and the cards of a wager, keyed by seat, hidden until its record turns them
-  | 'well'; // GDD 3.35 (A200): the well's band and its find, keyed by seat
+  | 'well' // GDD 3.35 (A200): the well's band and its find, keyed by seat
+  | 'gather' // R13.3 (A629): a gathering board, keyed by seat
+  | 'craft'; // R13.3 (A629): a crafting board, keyed by seat
 
 /** Four 32-bit seed words of one sfc32 stream. */
 export type SeedWords = readonly [number, number, number, number];
