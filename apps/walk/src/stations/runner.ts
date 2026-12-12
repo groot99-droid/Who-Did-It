@@ -16,6 +16,7 @@ import {
   stationOfKind,
   standIn,
   thingOfProp,
+  walkProp,
   thingStand,
   walkProp,
   TAKE_STAND,
