@@ -20,6 +20,9 @@ import {
   queued,
   queuedMove,
 } from './npcHelpers';
+import { answerBoard, answerNow } from './boardHelpers';
+import { emptyRecord } from './gatherPlay';
+import { openBoardOf } from '../src/sim/interact/boards';
 
 let colyseus: ColyseusTestServer;
 let release: () => Promise<void>;
@@ -147,20 +150,32 @@ async function hold(p: Party, action: string, targetId: string, on = true): Prom
 const castTicks = (s: number) => Math.round(s * TICK_RATE);
 
 describe('gather', () => {
-  it('yields at the end of the hold, empties the node, and respawns it in ticks', async () => {
+  it('yields when its board is solved, empties the node, and respawns it in ticks', async () => {
     const p = await party();
-    const { seat, node, row } = await atNode(p, 'herb');
+    const { seat, node, row, human } = await atNode(p, 'herb');
     const res = resources.resources.herb!;
     await hold(p, 'gather', row.id);
-    advance(p, castTicks(res.gatherS) - 1);
+    // R13.3 (A629): a human seat's gather is the forage board, not the hold's clock.
+    advance(p, castTicks(res.gatherS) + 1);
     expect(count(seat, 'herb')).toBe(0);
     expect(node.active).toBe(true);
-    advance(p, 1);
+    await answerBoard(p, human);
     expect(count(seat, 'herb')).toBe(res.yield);
     expect(node.active).toBe(false);
     expect(node.respawnTick).toBe(p.room.state.tick + castTicks(res.respawnS));
     advance(p, castTicks(res.respawnS));
     expect(node.active).toBe(true);
+  });
+
+  it('a failed board yields nothing and leaves the node standing', async () => {
+    const p = await party();
+    const { seat, node, row, human } = await atNode(p, 'tinOre');
+    addStack(seat, 'spade', 1);
+    await hold(p, 'gather', row.id);
+    for (let i = 0; i < balance.minigames.anticheat.maxRetries; i++) await answerNow(p, human, emptyRecord());
+    expect(count(seat, 'tinOre')).toBe(0);
+    expect(node.active).toBe(true);
+    expect(simOf(p.room).players.get(human.id)?.hold).toBeNull();
   });
 
   it('is cancelled by movement and yields nothing', async () => {
@@ -193,7 +208,8 @@ describe('gather', () => {
     expect(simOf(p.room).players.get(human.id)?.hold).toBeNull();
     addStack(seat, 'spade', 1);
     await hold(p, 'gather', row.id);
-    advance(p, castTicks(resources.resources.tinOre!.gatherS));
+    expect(openBoardOf(p.room, human.id)?.kind).toBe('dig');
+    await answerBoard(p, human);
     expect(count(seat, 'tinOre')).toBe(1);
     expect(count(seat, 'spade')).toBe(1);
     expect(node.active).toBe(false);
@@ -223,23 +239,27 @@ describe('gather', () => {
     expect(errors(human)).toContain(ErrorCode.outOfRange);
   });
 
-  it('lets only one of two seats take a node', async () => {
-    const p = await party();
-    const { seat, node, row, human } = await atNode(p, 'mushroom');
-    const sim = simOf(p.room);
-    const other = [...p.room.state.players.keys()].find((id) => id !== human.id)!;
-    const op = sim.players.get(other)!;
-    const me = sim.players.get(human.id)!;
-    const otherSeat = p.room.state.players.get(other)!;
-    otherSeat.priv.inventory.slots.clear();
-    op.x = me.x;
-    op.y = me.y;
-    op.sceneIdx = me.sceneIdx;
-    const at = p.room.state.tick;
-    me.hold = { action: 'gather', targetId: row.id, startTick: at };
-    op.hold = { action: 'gather', targetId: row.id, startTick: at };
-    advance(p, castTicks(resources.resources.mushroom!.gatherS));
-    expect(count(seat, 'mushroom') + count(otherSeat, 'mushroom')).toBe(1);
-    expect(node.active).toBe(false);
+  it('lets only one of two seats take a node: the first to finish', async () => {
+    for (const humanFirst of [true, false]) {
+      const p = await party();
+      const { seat, node, row, human } = await atNode(p, 'mushroom');
+      const sim = simOf(p.room);
+      const other = [...p.room.state.players.keys()].find((id) => id !== human.id)!;
+      const op = sim.players.get(other)!;
+      const me = sim.players.get(human.id)!;
+      const otherSeat = p.room.state.players.get(other)!;
+      otherSeat.priv.inventory.slots.clear();
+      [op.x, op.y, op.sceneIdx] = [me.x, me.y, me.sceneIdx];
+      await hold(p, 'gather', row.id);
+      // The other seat is an NPC seat: its hold runs the clock.
+      op.hold = { action: 'gather', targetId: row.id, startTick: p.room.state.tick };
+      if (humanFirst) await answerBoard(p, human);
+      advance(p, castTicks(resources.resources.mushroom!.gatherS) + 2);
+      await flush(p);
+      expect(count(seat, 'mushroom')).toBe(humanFirst ? 1 : 0);
+      expect(count(otherSeat, 'mushroom')).toBe(humanFirst ? 0 : 1);
+      expect(node.active).toBe(false);
+      expect(openBoardOf(p.room, human.id)).toBeUndefined();
+    }
   });
 });

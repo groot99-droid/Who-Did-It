@@ -22,6 +22,7 @@ import {
   queued,
   standardParty,
 } from './npcHelpers';
+import { answerBoard } from './boardHelpers';
 
 // Round 10, x9 (A313; GDD 3.14): the grindstone restores a worn tool. A bare-handed hold of `holdS` at the lumber
 // camp's grindstone forgets every use worn off the seat's tools; a seat with nothing worn is refused ALREADY_DONE
@@ -38,7 +39,6 @@ const ticks = (s: number) => Math.round(s * TICK_RATE);
 const STONE = 'bc.grindstone';
 const PILE = 'fo.woodpile';
 const sharpen = interactions.interactions.sharpenTools!;
-const chopS = interactions.interactions.chopLumber!.modes[0]!.holdS!;
 const sharpenS = sharpen.modes[0]!.holdS!;
 
 async function party(): Promise<Party> {
@@ -76,12 +76,12 @@ async function wearAxe(p: Party): Promise<void> {
   addStack(seat, 'axe', 1);
   beside(p, 'forest', 23, 23);
   await hold(p, PILE);
-  advance(p, ticks(chopS));
+  await answerBoard(p, p.humans[0]!);
   expect(wornOf(p.room, p.humans[0]!.id, 'axe')).toBe(1);
 }
 
 describe('the grindstone (x9)', () => {
-  it('restores a worn tool at the end of the hold and not before', async () => {
+  it('restores a worn tool when its sharpen board is solved, and not before', async () => {
     const p = await party();
     const id = p.humans[0]!.id;
     await wearAxe(p);
@@ -89,9 +89,10 @@ describe('the grindstone (x9)', () => {
     await hold(p, STONE);
     expect(refusals(p)).toHaveLength(0);
     expect(holdOf(p)).toMatchObject({ action: 'interact', targetId: STONE });
-    advance(p, ticks(sharpenS) - 1);
+    // R13.3 (A629): the clock no longer finishes a human seat's hold; the board does.
+    advance(p, ticks(sharpenS) + 1);
     expect(wornOf(p.room, id, 'axe')).toBe(1);
-    advance(p, 1);
+    await answerBoard(p, p.humans[0]!);
     expect(wornOf(p.room, id, 'axe')).toBe(0);
     expect(holdOf(p)).toBeNull();
     expect(count(p.room.state.players.get(id)!, 'axe')).toBe(1);
