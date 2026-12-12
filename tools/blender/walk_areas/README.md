@@ -604,6 +604,22 @@ mean (largest 0.95/255). The live sections were already the round-4 cut of round
 
 **The barn's door, 2026-12-10** (51d4afbc; rented 4090, OPTIX, 384 samples): Hale_Barn at 8.9 m with front_grow 0.7 puts its facade on the game's door line, so `Spawn_overworld_barn` is 0.80 m from its tile (was 4.40 m) and arrives facing the yard. Only village_square changes (its collision and the barn's light); the other five sections walk as live. Re-swept against live at all 34 square spawns (median frame difference 0.06/255 away from the barn) and published to `walk-areas` with the index. Note: a built village base must be saved in `tools/blender/build/`, never copied there: its 21 ground textures are `//`-relative, and a copied base bakes without them (the first bake of this fix did; the job now stops when any image is missing).
 
+**Five rooms rebaked and every cave's cards matched, 2026-12-12** (Pages run 49037981918; all 53 release files checked
+by sha256). One rented RTX 4090 for 49 minutes, about $0.39.
+
+- *Rooms*: `apoth_loft`, `cellar`, `manor_hall`, `manor_upper` and `tavern_back`, the five whose `roomBakeMd5` no
+  longer matched their last bake, at 384 samples like the rest. They carry A620's mortar table, wine door, pantry
+  door, writing desk and shaping table. `room_checks/run.sh` on each: only the known `walkable_tiles_standable` fails.
+  The other 13 rooms' bakes still match their files.
+- *Caves*: the 15 sections other than `under_adit` (done in round 5), rebuilt `--raw` with `--card-fill` and with the
+  seam light their live files were stitched to. Geometry and collision are unchanged. A control rebuild of `rising`
+  without the flag has the live file's structure and differs by 20 bytes in a few compressed vertex streams.
+- Swept at all 64 spawns of the 20 files against live (256 frames): the median frame differs by 0.17/255, nothing turns
+  black or magenta, and the orange plates are gone from the cave walls.
+- `room_checks` on Linux: `cc_geom.py` loads Blender's Draco bridge under its Windows name. Link
+  `/opt/blender/lib/libbf_intern_draco_bridge.so` to `io_scene_gltf2/bf_intern_draco_bridge.dll` and set
+  `LD_LIBRARY_PATH=/opt/blender/lib`.
+
 **The index of the whole map**: 45 areas, 26 seams, 66 doors (cave mouths and room and wild doors) all resolved,
 nothing pending. `walk_index.py` with `--decoded-collision`: 1,258 pass, 0 fail, 117 notes; `check_areas.mjs`: 1,325
 pass, 0 fail, 96 notes. 281 MB of area files in all.
