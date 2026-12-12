@@ -149,7 +149,7 @@ export function build(ctx: ViewCtx): StationView {
   const d = dressOf(ctx.dress ?? '');
   const hand = new PourHand(pub);
   const g: Group = ctx.group;
-  // Painted with tone mapping off in the game palette (look.ts, A625); the vessel's glass, the post's wood.
+  // Painted with tone mapping off in the game palette (look.ts, A632); the vessel's glass, the post's wood.
   const glassMat = ink(nearest(d.vessel), 0.35);
   glassMat.side = DoubleSide;
   const glass = new Mesh(new CylinderGeometry(R, R * 0.9, H, 24, 1, true), glassMat);
