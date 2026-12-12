@@ -64,9 +64,11 @@ export class PartyRoom extends Room<{ state: GameStateType }> {
   override maxClients = MAX_PLAYERS;
   /** Hard cap (ARCHITECTURE 5.11); the per-type buckets of M7 drop rather than disconnect. */
   override maxMessagesPerSecond = MAX_MESSAGES_PER_SECOND;
-  readonly commands = new CommandQueue();
+  /** R13.1 (A630): the queues hold each type to its `RATE_LIMITS` on the room's own clock, the tick, so tests are exact. */
+  private readonly clockMs = (): number => ((this.state?.tick ?? 0) * 1000) / TICK_RATE;
+  readonly commands = new CommandQueue(this.clockMs);
   /** Lobby and role-card messages; drained by `runLobbyCommands` inside the fixed step. */
-  readonly lobbyCommands = new CommandQueue();
+  readonly lobbyCommands = new CommandQueue(this.clockMs);
   /** Room memory only: never sent to clients, kept for reproducing a deal while debugging. */
   matchSeed = 0;
   /** The match's independent random streams (`sim/seeds.ts`); replaced at every Start. */

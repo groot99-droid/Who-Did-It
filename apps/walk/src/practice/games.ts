@@ -9,7 +9,8 @@ import { itemName, type Game } from '../stations/games';
 import type { Thing } from '../stations/place';
 import { GATHER_RULES, type GatherKind, type GatherRow, type WalkPracticeBases } from './rules';
 
-export const PRACTICE = (balanceJson as unknown as { walkPractice: WalkPracticeBases }).walkPractice;
+export const PRACTICE = (balanceJson as unknown as { minigames: { gather: WalkPracticeBases } }).minigames
+  .gather;
 
 type Match = { ids?: string[]; kinds?: string[]; stems?: string[] };
 interface Drop {
