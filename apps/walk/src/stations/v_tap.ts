@@ -3,7 +3,7 @@
 // moves the band on. A miss starts the run again, as the 2.5D widget's `TapModel`. The record is every tap's time
 // (`taps`). The row dresses it: the letter carried across the dartboard and pinned there, the arm-wrestle table, the
 // market stall's haggle, the jail's barbell.
-import { CircleGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { CircleGeometry, CylinderGeometry, Group, Mesh } from 'three';
 import { hideWorldProp, ink, nearest, plate } from './look';
 import { tapMarkerAt, type TapPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
@@ -27,7 +27,7 @@ interface Dress {
 }
 
 const cyl = (r: number, h: number, color: number): Mesh =>
-  new Mesh(new CylinderGeometry(r, r, h, 16), new MeshStandardMaterial({ color }));
+  new Mesh(new CylinderGeometry(r, r, h, 16), ink(nearest(color)));
 
 /** A tavern table, two forearms locked on it; the player's arm presses the other down as the hits run. */
 function armTable(g: Group) {
@@ -106,6 +106,7 @@ function barbell(g: Group) {
     bar.add(plate);
   }
   g.add(bar);
+  void wear(bar, 'iron_barbell'); // the 3D barbell rides the lifted bar (models.ts)
   return { move: (k: number) => bar.position.set(0, 0.68 + 0.45 * k, -0.3) };
 }
 
