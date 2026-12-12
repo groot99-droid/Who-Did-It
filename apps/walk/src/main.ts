@@ -47,6 +47,8 @@ import { pickSpawn, plainWords, type Spawn } from './spawn';
 import { Stations } from './stations/runner';
 import { MODE_HINT, ViewTurn } from './traverse';
 import { areaLook, buildWorld, nearestArea, showNearestArea, type World } from './world';
+import type { MatchSeat } from './net/seat';
+import { parseRoute } from './net/route';
 
 const STICK_RADIUS = 60;
 const params = new URLSearchParams(location.search);
@@ -474,6 +476,19 @@ function doorLabel(near: Portal): string {
 const clock = new Clock();
 let fps = 0;
 const eye = new Vector3();
+const seatAt = new Vector3();
+const STILL_KEYS = { forward: 0, strafe: 0, run: false };
+/** R13.4c: your seat in a match, once the lobby has connected; null in the plain walk. */
+let match: MatchSeat | null = null;
+/** R13.4e: how many others are drawn (the debug hook reads it). */
+let matchFigures = 0;
+/** R13.4f: the lobby and the match panels, once loaded. */
+let matchPanels: {
+  frame(): void;
+  readonly acts: { readonly hasTarget: boolean; blocked: boolean } | null;
+} | null = null;
+/** The game scene of the open file: its index area's, else the village's. */
+const openScene = (): string => (index ? (swap.current?.area.scene ?? 'overworld') : 'overworld');
 
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
@@ -488,8 +503,41 @@ renderer.setAnimationLoop(() => {
   if (controller && world && (areaClock += dt) > 0.5) {
     areaClock = 0;
     updateArea();
+    // R13.4d: in a match, the area that holds your seat is the one open; a scene change or a section edge opens it.
+    const want = match && index && !travelling ? match.wantArea(index) : null;
+    const arrival = want && want.id !== swap.current?.area.id ? want.spawns[0]?.id : undefined;
+    if (want && arrival) void cross(want, arrival);
   }
-  if (controller) {
+  // R13.4c: in a match the server's position of your seat is the truth; the keys go to it under the look.
+  const seat =
+    controller && world && match
+      ? match.seat(
+          performance.now(),
+          travelling || stations.busy ? STILL_KEYS : frame,
+          yaw,
+          openScene(),
+          world.root.userData,
+          openKind(),
+        )
+      : null;
+  if (match && world) {
+    // The floor under a figure, looked for from a little above your own feet: a ray from high up would land on roofs.
+    const collider = world.collider;
+    const from = (controller?.position.y ?? 0) + 3;
+    matchFigures = match.others(
+      performance.now(),
+      scene,
+      openScene(),
+      world.root.userData,
+      openKind(),
+      (x, z) => collider.groundBelow(x, from, z, 10),
+    );
+  }
+  if (controller && seat) {
+    controller.place(seatAt.set(seat.x, controller.position.y, seat.z));
+    eye.copy(controller.position).y += controller.eyeHeight;
+    camera.position.copy(eye);
+  } else if (controller) {
     // Standing still through a portal's fade.
     const wish =
       travelling || stations.busy
@@ -507,8 +555,11 @@ renderer.setAnimationLoop(() => {
       hud.setDoor(near && !stations.busy ? doorLabel(near) : null, input.touchSeen);
     }
   }
+  // R13.4h: in a match E goes to the match's target first; a station's open game keeps its keys.
+  if (matchPanels?.acts) matchPanels.acts.blocked = stations.busy;
+  matchPanels?.frame();
   camera.rotation.set(pitch, yaw, 0, 'YXZ');
-  stations.frame(dt, frame.use && !travelling, controller?.position ?? null);
+  stations.frame(dt, frame.use && !travelling && !matchPanels?.acts?.hasTarget, controller?.position ?? null);
   sky.position.copy(camera.position);
   // The lantern follows the eye; L (the pad's Y, the button) turns it off and on where it is carried.
   if (frame.lantern && lantern.wanted) lantern.toggle();
@@ -583,6 +634,9 @@ if (debugOn) {
       exposure: renderer.toneMappingExposure,
       trip,
       station: stations.debug,
+      figures: matchFigures,
+      figureAt: match?.figurePositions ?? [],
+      seatPose: match?.pose ?? null,
       // With an index: the open area, the crossings, the notice on screen and the memory around the last crossing.
       areaId: swap.current?.area.id ?? null,
       travelling,
@@ -605,3 +659,19 @@ if (debugOn) {
     }),
   });
 }
+
+// R13.4b (docs/round13/walk-match.md): `#/play` and `#/join/CODE` open the match lobby over the walk. The lobby and
+// the network code are their own chunk, so the plain walk never fetches them.
+const matchRoute = parseRoute(location.hash);
+if (matchRoute.kind !== 'none')
+  void import('./lobby/lobby').then((m) => {
+    const lobby = m.mountLobby(document.body, matchRoute);
+    matchPanels = lobby;
+    // With ?debug the specs reach the room, for the server's own debug messages (WDI_DEBUG=1 only).
+    if (debugOn)
+      (window as unknown as { __walkRoom: () => unknown }).__walkRoom = () => lobby.connection.room;
+    // The seat is made at the first roster, before Start, so it hears the match's first `sceneEnter`.
+    lobby.connection.on('roster', () => {
+      if (!match && lobby.connection.room) match = new m.MatchSeat(lobby.connection.room);
+    });
+  });
