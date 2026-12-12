@@ -19,7 +19,6 @@ import {
   walkProp,
   thingStand,
   TAKE_STAND,
-  walkProp,
   type Placed,
   type Thing,
 } from './place';
