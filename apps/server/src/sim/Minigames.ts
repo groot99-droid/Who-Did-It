@@ -41,6 +41,8 @@ import { isVerbPhase, reject, sceneIndex, tileCentre } from './World';
 import { refusal, sendRefusal, type Refusal } from './refusal';
 import { clientOf } from './seatIds';
 import { containerTable, handleStationResult, rollLoot } from './stations/Stations';
+import { spentByWrong, tooFast } from './anticheat';
+import { handleBoardResult } from './interact/boards';
 
 /**
  * Main-mode mini-games (round 6, M5b, GDD 3.16; docs/round6/m5b-data.md 2.3): a station task's `task` hold sends
@@ -57,6 +59,24 @@ interface Open {
   lock?: { sceneId: SceneId; propId: string; interactionId: string };
   /** Round 10, D8: a jail game on a prop of the cell (`taskId` is the prop's id). */
   jail?: { game: JailGame; sceneId: SceneId };
+  /** R13.1 (A630): wrong answers so far; the board closes at `minigames.anticheat.maxRetries`. */
+  wrong?: number;
+}
+
+/**
+ * A wrong answer to an open board: refused, and at the `maxRetries`-th the board closes as a failure (A630). The
+ * seat is told with a private `minigameEnd`; a fresh hold deals a new board (a lock keeps its set points).
+ */
+function wrongAnswer(room: PartyRoom, sessionId: string, open: Open): void {
+  if (!spentByWrong(open)) return reject(room, sessionId, 'BAD_REQUEST');
+  openOf(room).delete(sessionId);
+  clientOf(room, sessionId)?.send(S2C.minigameEnd, {
+    taskId: open.taskId,
+    kind: open.puzzle.kind,
+    done: true,
+    won: false,
+    line: 'station.lost',
+  });
 }
 
 /** The open puzzles of the match, keyed by the match's `MatchSeeds` (a new object at every Start), then by seat. */
@@ -164,12 +184,10 @@ function lockResult(
   }
   const trace =
     typeof answer === 'object' && answer !== null ? (answer as { trace?: unknown }).trace : undefined;
-  // No hand is faster than the clock: a trace cannot end later than the seconds the board has been open.
-  const last = Array.isArray(trace) ? (trace.at(-1) as { t?: unknown } | undefined)?.t : undefined;
-  if (typeof last === 'number' && last > (room.state.tick - open.startTick) / TICK_RATE)
-    return reject(room, sessionId, 'BAD_REQUEST');
+  // No hand is faster than the clock (A630): a trace cannot end later than the seconds the board has been open.
+  if (tooFast(room, open, answer)) return wrongAnswer(room, sessionId, open);
   const outcome = lockpickOutcome(open.puzzle.public as LockpickPublic, trace);
-  if (outcome === 'invalid' || outcome === 'incomplete') return reject(room, sessionId, 'BAD_REQUEST');
+  if (outcome === 'invalid' || outcome === 'incomplete') return wrongAnswer(room, sessionId, open);
   openOf(room).delete(sessionId);
   if (outcome === 'snap') {
     const pick = pickItemOf(player);
@@ -278,7 +296,7 @@ function jailResult(room: PartyRoom, sessionId: string, p: PlayerSim, open: Open
     openOf(room).delete(sessionId);
     return reject(room, sessionId, problem);
   }
-  const right = checkMinigame(open.puzzle, answer);
+  const right = !tooFast(room, open, answer) && checkMinigame(open.puzzle, answer);
   if (jail.game === 'yard') {
     openOf(room).delete(sessionId);
     const inTime = room.state.tick - open.startTick <= Math.round(balance.jail.yard.boardS * TICK_RATE);
@@ -286,7 +304,7 @@ function jailResult(room: PartyRoom, sessionId: string, p: PlayerSim, open: Open
     else loseMaxHp(room, sessionId);
     return;
   }
-  if (!right) return reject(room, sessionId, 'BAD_REQUEST');
+  if (!right) return wrongAnswer(room, sessionId, open);
   openOf(room).delete(sessionId);
   if (jail.game === 'gym') return addStrength(room, sessionId);
   movePurse(room, TOWN, sessionId, balance.jail.scrub.wage, 'wage'); // the hour off the sentence is NFY (GDD 3.27)
@@ -452,6 +470,8 @@ export function handleMinigameResult(
   if (!player || !p) return;
   // GDD 3.35 (A620): a station game's board answers first; it keeps its own opens.
   if (handleStationResult(room, sessionId, payload)) return;
+  // R13.3 (A629): then a gathering or crafting board, which keeps its own opens too.
+  if (handleBoardResult(room, sessionId, payload)) return;
   if (!open || typeof taskId !== 'string' || open.taskId !== taskId) {
     reject(room, sessionId, 'NOTHING_THERE');
     return;
@@ -471,8 +491,8 @@ export function handleMinigameResult(
     (answer as { assist?: unknown }).assist === true &&
     def !== undefined &&
     room.state.tick - open.startTick >= Math.round(def.assistS * TICK_RATE);
-  if (!assisted && !checkMinigame(open.puzzle, answer)) {
-    reject(room, sessionId, 'BAD_REQUEST');
+  if (!assisted && (tooFast(room, open, answer) || !checkMinigame(open.puzzle, answer))) {
+    wrongAnswer(room, sessionId, open);
     return;
   }
   completeTask(room, sessionId, player, p, taskId);

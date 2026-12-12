@@ -9,6 +9,7 @@ import {
   type StationBases,
   type StationContext,
   type StationKind,
+  DARTS_STEP,
   checkStation,
   generateStation,
 } from './minigames/index';
@@ -400,4 +401,82 @@ export function coopDone(ticks: number, holdS: number, tickRate: number): boolea
 export function coopProgress(ticks: number, holdS: number, tickRate: number): number {
   const need = Math.round(holdS * tickRate);
   return need <= 0 ? 1 : Math.min(1, ticks / need);
+}
+
+// R13.1 (A630, GDD 3.35 "Anti-cheat"): the clock a record claims. A record says when each thing happened, in seconds
+// since the board opened; the server holds the record against the seconds the board has really been open, so a bot
+// that reads the board still has to take as long as a hand would.
+
+/** The largest finite number in `v`, a list of numbers or of lists whose element `at` is a number. */
+function latest(v: unknown, at?: number, key?: string): number {
+  if (!Array.isArray(v)) return 0;
+  let max = 0;
+  for (const e of v) {
+    const x =
+      at !== undefined
+        ? Array.isArray(e)
+          ? e[at]
+          : undefined
+        : key !== undefined
+          ? typeof e === 'object' && e !== null
+            ? (e as Record<string, unknown>)[key]
+            : undefined
+          : e;
+    if (isNum(x) && x > max) max = x;
+  }
+  return max;
+}
+
+/**
+ * The seconds a record claims to have taken: the time of its last act (for the pour, the holds one after another;
+ * for the stoke, at least the first tap and the hold; for the knead, the last push to its end). Zero for a malformed
+ * record, which `checkMinigame` refuses anyway. Null for a kind whose record carries no time (crates, slide, rake)
+ * or that the server serves move by move (dice, cards, the well): for those the server holds `minS` instead.
+ */
+export function recordSpanS(puzzle: MinigamePuzzle, answer: unknown): number | null {
+  const a = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
+  switch (puzzle.kind) {
+    case 'crates':
+    case 'slide':
+    case 'rake':
+    case 'dice':
+    case 'cards':
+    case 'well':
+      return null;
+    case 'pour': {
+      const holds = numList(a.holdsS);
+      return holds === null ? 0 : holds.reduce((s, h) => s + Math.max(0, h), 0);
+    }
+    case 'stoke': {
+      const taps = numList(a.taps);
+      if (taps === null || taps.length === 0) return 0;
+      return Math.max(latest(taps), taps[0]! + (puzzle.solution as StokePublic).holdS);
+    }
+    case 'tap':
+      return latest(a.taps);
+    case 'lockpick':
+      return latest(a.trace, undefined, 't');
+    case 'darts':
+      return latest(a.log, 0) * DARTS_STEP;
+    case 'measure':
+      return latest(a.log, 0);
+    case 'knead': {
+      let end = 0;
+      if (Array.isArray(a.strokes))
+        for (const s of a.strokes as Array<Record<string, unknown>>)
+          if (typeof s === 'object' && s !== null && isNum(s.t) && isNum(s.pushS))
+            end = Math.max(end, s.t + Math.max(0, s.pushS));
+      return end;
+    }
+    case 'peel':
+      return latest(a.acts, undefined, 't');
+    case 'fishing':
+      return latest(a.acts);
+    case 'bell':
+      return latest(a.pulls);
+    case 'safe':
+      return latest(a.stops, undefined, 't');
+    case 'cipher':
+      return latest(a.sends, undefined, 't');
+  }
 }

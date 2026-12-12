@@ -1,6 +1,7 @@
 import type { ColyseusTestServer } from '@colyseus/testing';
 import { balance, classesOfProp, interactions, minigames, scenes, type SceneId } from '@wdi/content';
 import {
+  RATE_LIMITS,
   C2S,
   Phase,
   S2C,
@@ -39,6 +40,7 @@ import {
   queued,
   standardParty,
 } from './npcHelpers';
+import { playTicks } from './playHelpers';
 
 /**
  * The station games (GDD 3.35, A620): every row of `minigames.json` `stations` opens its board at its prop and is
@@ -112,7 +114,19 @@ async function open(party: Party, h: Human, gameId: string): Promise<Start | nul
 }
 
 async function answer(party: Party, h: Human, taskId: string, a: unknown, waitS = 0): Promise<void> {
+  // A hand answers no faster than the message's rate (A630): `RATE_LIMITS` holds a flood to it.
+  advance(party, S(1 / RATE_LIMITS[C2S.minigameResult]!));
   if (waitS > 0) advance(party, S(waitS));
+  else {
+    // A hand takes as long as its record says (A630): wait that long, less what the board has been open.
+    const start = of<Start>(h, S2C.minigameStart).at(-1);
+    const board = openStation(party.room, h.id);
+    if (start) {
+      const need = playTicks(start.kind, start.public, a, board?.puzzle.solution ?? start.public);
+      const openFor = board ? party.room.state.tick - board.startTick : 0;
+      if (need > openFor) advance(party, need - openFor);
+    }
+  }
   await queued(party, h, C2S.minigameResult, { taskId, answer: a });
   advance(party, 1);
   await flush(party);
@@ -188,15 +202,21 @@ describe('station games: every row opens and is answered', () => {
     },
   );
 
-  it('refuses a bare done and an empty record, and keeps the board open for another try', async () => {
+  it('refuses a bare done and an empty record, keeps the board open for another try, and loses it at the cap', async () => {
     const { party, me } = await world();
     const start = (await open(party, me, 'kneadDough'))!;
-    for (const junk of [null, {}, { done: true }, { marks: [] }, { assist: true }]) {
-      await answer(party, me, start.taskId, junk);
+    const junk = [null, {}, { done: true }, { marks: [] }, { assist: true }];
+    const cap = balance.minigames.anticheat.maxRetries; // A630
+    expect(junk.length).toBeGreaterThanOrEqual(cap);
+    for (const j of junk.slice(0, cap - 1)) {
+      await answer(party, me, start.taskId, j);
       expect(reasons(me).at(-1)).toBe('BAD_REQUEST');
     }
     expect(openStation(party.room, me.id)).toBeDefined();
     expect(ends(me)).toEqual([]);
+    await answer(party, me, start.taskId, junk[cap - 1]);
+    expect(openStation(party.room, me.id)).toBeUndefined();
+    expect(ends(me).at(-1)).toMatchObject({ done: true, won: false, line: 'station.lost' });
   });
 });
 
