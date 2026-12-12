@@ -2113,13 +2113,12 @@ is dealt and judged as a chore's; nothing is made or taken. A station that also 
 a search offers them first and its recipes after, in a list to choose from. The result card names the hold, the station
 and what the recipe makes. Hand recipes (made in the crafting grid, at no place) are not in the walk.
 
-**Gathering (A624, approved A625).** In the walk a gather is a skill game, not the timed hold of 3.14 and the logic table;
-the 2.5D game keeps its hold, and the result card says what that hold gives. Practice asks for no tool, no log on the
-carriage and no worn tool to mend: a row's tool only picks the variant (an axe's tier, a pickaxe or bare hands, the head
-saw or a hand saw), and its hold sets how many clean actions are asked (more for a boulder than for a stump). Seven
+**Gathering (A624, approved A625).** In the walk a gather is a skill game, not the timed hold of 3.14 and the logic
+table; the 2.5D game keeps its hold, and the result card says what that hold gives. Practice asks for no tool, no log
+on the carriage and no worn tool to mend: a row's tool only picks the variant (an axe's tier, a pickaxe or bare hands, the
+head saw or a hand saw), and its hold sets how many clean actions are asked (more for a boulder than for a stump). Seven
 games, one per kind of work, each judged by replaying its record of presses and releases through the same fixed-step
-rule the view runs (chop, break and forage are built; pry, saw, sharpen and dig follow in the next change); their
-numbers are `balance.json` `walkPractice`, which the balance lab may tune.
+rule the view runs; their numbers are `balance.json` `walkPractice`, which the balance lab may tune.
 
 - **Chop** (the axe's verbs, a timber node): a notch glows on one side of the trunk; pick the side, raise the swing and
   let go in the top band. A wrong side, an early release or a swing held to the top is a glancing blow; too many stick
@@ -2127,5 +2126,13 @@ numbers are `balance.json` `walkPractice`, which the balance lab may tune.
 - **Break** (the pickaxe's verbs, a stone node; bare hands on rubble): steer a ring onto a crack that wanders on the
   face and swing; the blow lands where the ring is when it comes down. Bare hands ask twice the hits in a smaller ring;
   too many misses tire the arms.
+- **Pry** (the crowbar): lean to lift the lid up a gauge and let go in the give band, nail by nail; the nails follow the
+  hold and the level. Lean past the band and the bar slips; too many slips split the crate.
+- **Saw** (the head saw, a hand saw): Left and Right in turn on the beat; a stroke on the same side, or off the beat,
+  binds the blade, and too many binds lose it. The hand saw's longer hold asks twice the strokes, in a narrower beat.
+- **Sharpen** (the grindstone): the wheel wobbles the blade; lean with Left and Right to keep the needle in the band.
+  Time counts only inside it; the edge is done after the row's hold, and lost if the wheel runs out first.
 - **Forage** (herbs, mushrooms, berries, pine resin): a patch with look-alikes whose tell fades with the level; pick the
   node's yield of true plants. A look-alike spoils one already gathered; too few true plants left lose the patch.
+- **Dig** (tin ore, a spade): hold to dig and let go with the spade in the ore band; too deep breaks the vein and starts
+  a new hole, and too many broken veins lose the board.
