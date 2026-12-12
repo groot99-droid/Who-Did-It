@@ -79,6 +79,20 @@ jobs:
             rm -rf "$RUNNER_TEMP/walk-areas"/*
             echo "::notice::No walk-index.json on a walk-areas release; the walk page opens the single village file."
           fi
+      # The station views' 3D props (apps/walk/src/stations/models.ts): every asset of the release tagged
+      # walk-station-models, one <prop>.glb each, served from the walk's stations/models/. Without the release the
+      # views keep their drawn look.
+      - name: Fetch the walk-through's station models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/station-models"
+          if gh release download walk-station-models --repo "$GITHUB_REPOSITORY" --pattern '*.glb' --dir "$RUNNER_TEMP/station-models"; then
+            ls "$RUNNER_TEMP/station-models" | wc -l
+          else
+            rm -rf "$RUNNER_TEMP/station-models"/*
+            echo "::notice::No walk-station-models release; the station views keep their drawn look."
+          fi
       - name: Build the walk-through
         run: |
           pnpm --filter @wdi/walk build
@@ -86,6 +100,9 @@ jobs:
           cp -r apps/walk/dist apps/client/dist/walk
           if [ -f "$RUNNER_TEMP/walk-glb/hollowmere_walk.glb" ]; then cp "$RUNNER_TEMP/walk-glb/hollowmere_walk.glb" apps/client/dist/walk/; fi
           if [ -f "$RUNNER_TEMP/walk-areas/walk-index.json" ]; then cp "$RUNNER_TEMP/walk-areas"/walk-* apps/client/dist/walk/; fi
+          if ls "$RUNNER_TEMP/station-models"/*.glb >/dev/null 2>&1; then
+            mkdir -p apps/client/dist/walk/stations/models && cp "$RUNNER_TEMP/station-models"/*.glb apps/client/dist/walk/stations/models/
+          fi
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

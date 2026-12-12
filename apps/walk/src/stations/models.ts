@@ -1,4 +1,4 @@
-// The station views' 3D props (DECISIONS A625): one GLB per prop, built image-to-3D and sized in metres, published as
+// The station views' 3D props (DECISIONS A632): one GLB per prop, built image-to-3D and sized in metres, published as
 // the release `walk-station-models` and copied by the Pages deploy into `stations/models/` beside the walk.
 // - `wear(standIn, id)` puts the model inside a view's own stand-in part and makes the part's paint invisible, so the
 //   model takes the part's place and every move the view gives the part (a pan tipping, a clapper swinging, a saw
