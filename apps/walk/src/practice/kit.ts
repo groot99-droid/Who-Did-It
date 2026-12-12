@@ -1,24 +1,36 @@
 // What the gathering views share (GDD 3.36): plain meshes, a gauge with its band, disposal, and the frame of a view
-// that runs a rule machine live. Three.js primitives only; no assets.
+// that runs a rule machine live. Three.js primitives only; no assets. Everything paints with tone mapping off in the
+// game palette (stations/look.ts, A625): the areas' exposures washed plain colours white and left lit ones black.
 import {
   BoxGeometry,
   CylinderGeometry,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   SphereGeometry,
   type Group,
   type Material,
   type Object3D,
 } from 'three';
 import type { Action } from '../stations/actions';
+import { ink, nearest, surface } from '../stations/look';
 import type { Pose, StationView, ViewHud } from '../stations/registry';
 import { Live, isAct, type Machine } from './rules/machine';
 
-export const lit = (color: number): MeshStandardMaterial =>
-  new MeshStandardMaterial({ color, roughness: 0.85 });
-export const flat = (color: number, opacity = 1): MeshBasicMaterial =>
-  new MeshBasicMaterial({ color, transparent: opacity < 1, opacity });
+/** A thing's paint: the palette colour nearest `color`, with a wood grain on browns, stone on greys, in shade. */
+export function lit(color: number): MeshBasicMaterial {
+  const [r, g, b] = [color >> 16, (color >> 8) & 255, color & 255];
+  const tint = nearest(color);
+  const m =
+    r > g && g >= b && r - b > 24
+      ? surface('wood', color & 255, tint)
+      : Math.max(r, g, b) - Math.min(r, g, b) < 24 && r > 40
+        ? surface('stone', color & 255, tint)
+        : ink(tint);
+  // Gathering happens out of doors at night: a thing takes the moonlit shade the woods have.
+  m.color.multiplyScalar(0.55);
+  return m;
+}
+export const flat = (color: number, opacity = 1): MeshBasicMaterial => ink(nearest(color), opacity);
 
 export function box(
   w: number,
@@ -53,6 +65,7 @@ export function dispose(root: Object3D): void {
     const m = o as Mesh;
     if (!m.isMesh) return;
     m.geometry.dispose();
+    (m.material as MeshBasicMaterial).map?.dispose();
     (m.material as Material).dispose();
   });
 }
@@ -110,7 +123,8 @@ export function machineView<M extends Machine>(
 }
 
 /** Sets a mesh's colour (its material is one of the kit's). */
-export const tint = (m: Mesh, hex: number): void => void (m.material as MeshBasicMaterial).color.setHex(hex);
+export const tint = (m: Mesh, hex: number): void =>
+  void (m.material as MeshBasicMaterial).color.set(nearest(hex));
 
 /** `wrong side` -> `Wrong side`. */
 export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
