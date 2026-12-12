@@ -1440,6 +1440,48 @@ class RoomFileV2(unittest.TestCase):
                 self.assertNotIn("spring", o)
 
     # -- G14, second part: the barred window (the county jail's cell)
+    def cell(self):
+        return raw(os.path.join(ROOMS_DIR, "cj_cell.json"))
+
+    def test_the_cell_reads_its_barred_window_and_moon(self):
+        data = self.cell()
+        cfg, spec = self.read(data)
+        wins = [o for o in spec["openings"] if o["kind"] == "window"]
+        self.assertEqual(len(wins), 1)
+        o = wins[0]
+        self.assertEqual((o["id"], o["style"], o["side"], o["at"], o["bars"]), ("cj.window", "barred", "N", -0.5, [5, 1]))
+        self.assertEqual((o["curtains"], o["swag"], o["outside"]), (False, False, "sky"))
+        # the stone surround's foot over the capsule's top: nothing proud of the wall where the walker's head goes
+        self.assertGreaterEqual(o["sill"] - rf.BARRED_SURROUND["sill"], rf.CAPSULE_TOP)
+        # sealed: no door, no portal; the moon through the bars, the day light dropped
+        self.assertEqual([e for e in spec["openings"] if e["kind"] != "window"], [])
+        self.assertEqual([r["window"] for r in spec["lights"] if r["role"] == "moon"], ["cj.window"])
+        self.assertEqual(spec["groups"], ["candle", "moon", "fill"])
+        self.assertEqual(spec["pending"], [])
+
+    def test_barred_rules(self):
+        cases = [(lambda o: o.update(curtains=True, curtain_colour="#4B4A3C"), "a barred window has no curtains or swag"),
+                 (lambda o: o.update(bars=[0, 1]), "bars is a barred window's grate [upright, cross]"),
+                 (lambda o: o.update(bars=[5, 5]), "bars is a barred window's grate [upright, cross]"),
+                 (lambda o: o.update(bars=[5.0, 1]), "bars is a barred window's grate [upright, cross]"),
+                 (lambda o: o.update(width=1.4), "a barred window is 0.3 to 1.2 m wide"),
+                 (lambda o: o.update(head=3.6), "a barred window stands 0.3 to 1.5 m from its sill to its head"),
+                 (lambda o: o.update(sill=1.6, head=2.2), "its stone surround's foot at 1.42 m"),
+                 (lambda o: o.update(glass=["#2E4C8F", "#C9862C", "#D9B64A"]), "glass is a lancet's stained glass")]
+        for change, said in cases:
+            data = self.cell()
+            change(next(o for o in data["openings"] if o["id"] == "cj.window"))
+            self.assertIn(said, self.stops(data), said)
+        # bars are a barred window's only: the parlour's sash windows refuse them
+        data = raw(PARLOUR)
+        next(o for o in data["openings"] if o["kind"] == "window")["bars"] = [4, 1]
+        self.assertIn("bars are a barred window's (R-O15)", self.stops(data))
+        # a sash window reads as it did: no barred key reaches its entry (the finished rooms' bytes)
+        _cfg, spec = self.read(raw(PARLOUR))
+        for o in spec["openings"]:
+            if o["kind"] == "window":
+                self.assertNotIn("bars", o)
+
     @unittest.skipIf(mrb is None, "numpy is not here")
     def test_a_face_frame_reads_as_its_shell_wall(self):
         fr = BuilderV2.frame(-11.0, 11.0, -5.0, 5.0)
