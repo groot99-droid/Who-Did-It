@@ -4,8 +4,9 @@
 // what was loaded and where the needle stopped (`placed`, `stop`). The row dresses it: planks, flour sacks, crates, cuts
 // of game on the butcher's block, jabs at the jail's sparring post.
 import { tapMarkerAt, type CratesPublic } from '@wdi/shared/rules';
-import { CylinderGeometry, Mesh, MeshStandardMaterial, type Group } from 'three';
+import { CylinderGeometry, Mesh, type Group } from 'three';
 import type { Action } from './actions';
+import { ink, nearest } from './look';
 import { wear, type Wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { StationView, ViewCtx } from './registry';
@@ -39,19 +40,14 @@ function block(g: Group) {
   const game = box(0.2, 0.1, 0.12, 0x7a4a34);
   game.position.set(0.3, 0.965, -0.06);
   g.add(cleaver, handle, game);
+  void wear(cleaver, 'cleaver', { also: [handle], scale: 1.5 }); // the 3D cleaver (models.ts)
 }
 
 /** The jail's sparring post: a padded post with two arms; each jab lands a strike mark up it. */
 function sparPost(g: Group) {
-  const post = new Mesh(
-    new CylinderGeometry(0.09, 0.11, 1.7, 14),
-    new MeshStandardMaterial({ color: 0x6b4a2e }),
-  );
+  const post = new Mesh(new CylinderGeometry(0.09, 0.11, 1.7, 14), ink(nearest(0x6b4a2e)));
   post.position.set(0.12, 0.85, -0.45);
-  const pad = new Mesh(
-    new CylinderGeometry(0.13, 0.13, 0.5, 14),
-    new MeshStandardMaterial({ color: 0x8a7a5a }),
-  );
+  const pad = new Mesh(new CylinderGeometry(0.13, 0.13, 0.5, 14), ink(nearest(0x8a7a5a)));
   pad.position.set(0.12, 1.25, -0.45);
   const armA = box(0.4, 0.05, 0.05, 0x5a3e26);
   armA.position.set(0.12, 1.05, -0.45);
@@ -175,6 +171,7 @@ export function build(ctx: ViewCtx): StationView {
       fenceCrates: ['fence_plank', { turn: [Math.PI / 2, Math.PI / 2, 0], fit: 'height' }],
       flourCrates: ['flour_sack', { fit: 'height' }],
       coldCrates: ['wooden_crate', { fit: 'height' }],
+      craftColdShelves: ['apothecary_jar', { fit: 'height' }],
     } as Record<string, [string, Wear]>
   )[ctx.dress ?? ''];
   if (model) for (const p of pieces) void wear(p, ...model);

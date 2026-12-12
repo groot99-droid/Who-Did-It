@@ -3,11 +3,11 @@
 // moves the band on. A miss starts the run again, as the 2.5D widget's `TapModel`. The record is every tap's time
 // (`taps`). The row dresses it: the letter carried across the dartboard and pinned there, the arm-wrestle table, the
 // market stall's haggle, the jail's barbell.
-import { CircleGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { CircleGeometry, CylinderGeometry, Group, Mesh } from 'three';
 import { hideWorldProp, ink, nearest, plate } from './look';
 import { tapMarkerAt, type TapPublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
-import { wear } from './models';
+import { place as setModel, wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { Pose, StationView, ViewCtx } from './registry';
 
@@ -27,7 +27,7 @@ interface Dress {
 }
 
 const cyl = (r: number, h: number, color: number): Mesh =>
-  new Mesh(new CylinderGeometry(r, r, h, 16), new MeshStandardMaterial({ color }));
+  new Mesh(new CylinderGeometry(r, r, h, 16), ink(nearest(color)));
 
 /** A tavern table, two forearms locked on it; the player's arm presses the other down as the hits run. */
 function armTable(g: Group) {
@@ -106,6 +106,7 @@ function barbell(g: Group) {
     bar.add(plate);
   }
   g.add(bar);
+  void wear(bar, 'iron_barbell'); // the 3D barbell rides the lifted bar (models.ts)
   return { move: (k: number) => bar.position.set(0, 0.68 + 0.45 * k, -0.3) };
 }
 
@@ -212,6 +213,11 @@ export function build(ctx: ViewCtx): StationView {
 
   // The letter and the pinned ones are the 3D sealed letter (models.ts, once loaded).
   if (atBoard) for (const p of [marker, ...pins]) void wear(p, 'sealed_letter', { scale: 1.6 });
+  // At the anvil the marker is the 3D hammer, and the anvil stands below the track (models.ts, once loaded).
+  if (ctx.dress === 'craftAnvil') {
+    void wear(marker, 'smith_hammer', { turn: [0, 0, Math.PI / 2], scale: 3 });
+    void setModel(g, 'anvil', [0, 0, -0.25], 0.8);
+  }
 
   const place = () => {
     track.set(hand.band, pub.bandFrac, hand.marker);

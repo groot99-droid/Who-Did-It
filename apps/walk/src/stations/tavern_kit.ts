@@ -1,6 +1,6 @@
 // What the tavern's views (dice, cards, the well, the safe) share: a texture drawn once on a canvas, a plain colour,
 // and the freeing of a station group's meshes. Nothing here knows a rule. Both paint with tone mapping off, as
-// look.ts does (A625): the rooms' exposures would wash a plain colour to white.
+// look.ts does (A632): the rooms' exposures would wash a plain colour to white.
 import { CanvasTexture, MeshBasicMaterial, type Group, type Material, type Mesh } from 'three';
 
 /** A material whose map is drawn once on a `w` x `h` canvas; a plain colour where there is no canvas (tests). */

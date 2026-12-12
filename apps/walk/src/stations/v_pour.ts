@@ -38,6 +38,7 @@ function votives(g: Group) {
       const flame = box(0.02, 0.035, 0.02, 0xffb457, true);
       flame.position.set(candle.position.x, candle.position.y + 0.06, candle.position.z);
       g.add(candle, flame);
+      void wear(candle, 'votive_candle', { fit: 'height' }); // the 3D votive (models.ts)
       flames.push(flame);
     }
   }
@@ -57,6 +58,7 @@ function scrubFloor(g: Group) {
   const bristles = box(0.2, 0.02, 0.07, 0xd9c79a);
   bristles.position.set(-0.3, 0.012, 0.1);
   g.add(stones, wet, brush, bristles);
+  void wear(brush, 'scrub_brush', { also: [bristles], sit: 'base' }); // the 3D brush (models.ts)
   return {
     lit(k: number) {
       wet.scale.set(0.2 + 0.9 * k, 1, 0.15 + 0.6 * k);
@@ -149,7 +151,7 @@ export function build(ctx: ViewCtx): StationView {
   const d = dressOf(ctx.dress ?? '');
   const hand = new PourHand(pub);
   const g: Group = ctx.group;
-  // Painted with tone mapping off in the game palette (look.ts, A625); the vessel's glass, the post's wood.
+  // Painted with tone mapping off in the game palette (look.ts, A632); the vessel's glass, the post's wood.
   const glassMat = ink(nearest(d.vessel), 0.35);
   glassMat.side = DoubleSide;
   const glass = new Mesh(new CylinderGeometry(R, R * 0.9, H, 24, 1, true), glassMat);
@@ -197,6 +199,15 @@ export function build(ctx: ViewCtx): StationView {
   if (ctx.dress === 'lanternPour') void setModel(g, 'storm_lantern', [0.42, 0, 0.05], 0.35, 0.4);
   if (ctx.dress === 'jailScrub') void setModel(g, 'scrub_brush', [0.36, 0, 0.18], 0.2, 0.9);
   const props = d.props?.(g);
+  // The place's own things stand by (models.ts, once loaded); the lantern's is set above.
+  const by = (
+    {
+      doughPour: ['mixing_bowl', 0.36],
+      craftBasin: ['stone_basin', 0.6],
+      craftDoughMixer: ['dough_tub', 0.7],
+    } as Record<string, [string, number]>
+  )[ctx.dress ?? ''];
+  if (by) void setModel(g, by[0], [0.5, 0, 0.05], by[1], -0.3);
   let tilt = 0;
 
   const place = () => {
