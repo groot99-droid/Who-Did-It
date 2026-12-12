@@ -1,0 +1,145 @@
+.wdi-lobby {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  width: min(360px, calc(100vw - 32px));
+  padding: 20px;
+  border-radius: 10px;
+  background: rgba(20, 18, 16, 0.92);
+  color: #e8d9b0;
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
+}
+.wdi-lobby.is-started {
+  top: 16px;
+  transform: translateX(-50%);
+}
+.wdi-lobby__title {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+.wdi-lobby__form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.wdi-lobby input,
+.wdi-lobby__btn {
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(232, 217, 176, 0.4);
+  background: #2a2622;
+  color: inherit;
+}
+.wdi-lobby__btn {
+  cursor: pointer;
+  margin: 4px 4px 0 0;
+}
+.wdi-lobby__btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wdi-lobby__start {
+  background: #6b4f1d;
+}
+.wdi-lobby__error {
+  color: #f0a08c;
+  min-height: 1.4em;
+  margin: 8px 0 0;
+}
+.wdi-lobby__seats {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+.wdi-lobby__seats .is-away,
+.wdi-lobby__seats .is-npc {
+  opacity: 0.6;
+}
+.wdi-lobby.is-started {
+  pointer-events: none;
+  padding: 8px 14px;
+}
+.wdi-match__banner {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 19;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(20, 18, 16, 0.8);
+  color: #e8d9b0;
+  font:
+    600 15px/1.3 system-ui,
+    sans-serif;
+  pointer-events: none;
+}
+.wdi-match__card,
+.wdi-match__vote,
+.wdi-match__over {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 21;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  padding: 18px 20px;
+  border-radius: 10px;
+  background: rgba(20, 18, 16, 0.94);
+  color: #e8d9b0;
+  font:
+    15px/1.45 system-ui,
+    sans-serif;
+}
+.wdi-match__vote {
+  top: auto;
+  bottom: 70px;
+  transform: translateX(-50%);
+}
+.wdi-match__role {
+  margin: 0;
+  font-size: 24px;
+}
+.wdi-match__team {
+  margin: 2px 0 10px;
+  opacity: 0.8;
+}
+.wdi-match__note {
+  opacity: 0.75;
+  font-size: 14px;
+}
+
+/* R13.4h: what E does, and the server's word when it refuses. */
+.wdi-match__prompt,
+.wdi-match__toast {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 6px;
+  font:
+    600 14px/1.3 system-ui,
+    sans-serif;
+  color: #f4ecd8;
+  pointer-events: none;
+  z-index: 20;
+}
+.wdi-match__prompt {
+  bottom: 18%;
+  background: rgb(20 16 12 / 70%);
+}
+.wdi-match__toast {
+  bottom: 12%;
+}
+.wdi-match__toast:empty {
+  display: none;
+}
+.wdi-match__toast:not(:empty) {
+  background: rgb(80 24 20 / 80%);
+}
