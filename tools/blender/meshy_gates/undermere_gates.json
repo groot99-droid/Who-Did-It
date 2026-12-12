@@ -52,7 +52,7 @@
       "arrival": {
         "node": "Spawn_overworld_mouth_swallow",
         "xy": [-57.5, -22.1],
-        "facing_deg": -90.0,
+        "facing_deg": -15.0,
         "label": "At the Swallow Gate"
       },
       "cave_side": {

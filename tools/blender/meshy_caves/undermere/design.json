@@ -7244,7 +7244,7 @@
         "arrival": {
           "node": "Spawn_overworld_mouth_swallow",
           "at": [-57.5, -22.1, -0.5],
-          "facing_deg": -90.0
+          "facing_deg": -15.0
         },
         "walkable_today": {
           "portal": true,
@@ -7276,7 +7276,7 @@
       "cave": "swallow",
       "type": "notch",
       "portal_xy": [-57.5, -20.55],
-      "spawn_out": [-57.5, -22.1, -90.0],
+      "spawn_out": [-57.5, -22.1, -15.0],
       "spawn_in": [-57.5, -18.0, 90.0],
       "surface_cost": {
         "tris": 3000,

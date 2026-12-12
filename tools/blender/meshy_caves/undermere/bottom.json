@@ -23,7 +23,11 @@
       [104.0, -52.0, -43.875, 130.0, -26.0, -27.75],
       [126.0, -55.5, -33.0, 132.0, -49.375, -28.0],
       [127.5, -56.5, -30.0, 132.5, -51.5, -1.5],
-      [101.375, -44.0, -43.875, 104.125, -40.0, -31.0]
+      [101.375, -44.0, -43.875, 104.125, -40.0, -31.0],
+      [109.25, -27.375, -39.0, 112.375, -20.125, -36.125],
+      [109.25, -27.625, -39.0, 115.375, -24.125, -36.125],
+      [111.5, -31.875, -40.625, 116.25, -23.75, -33.625],
+      [101.75, -35.5, -35.75, 107.125, -32.25, -31.0]
     ]
   },
   "nodes": {},
@@ -70,7 +74,7 @@
     {
       "id": "bo_plug",
       "from": [110.8, -20.125, -38.2],
-      "to": [115.249, -22.677, -38.2],
+      "to": [113.8, -26.025, -38.2],
       "profile": "crawl",
       "width": 1.6,
       "clear": 1.05,
@@ -78,13 +82,13 @@
         "kind": "flat"
       },
       "geology": "flooded",
-      "notes": "the Last Plug (south half)",
-      "via": [[110.8, -22.525, -38.2]]
+      "notes": "the Last Plug (south half) (round 4: straight 5 m and more from the seam before it turns)",
+      "via": [[110.8, -25.725, -38.2]]
     },
     {
       "id": "bo_plugside",
-      "from": [115.249, -22.677, -38.2],
-      "to": [114.0, -29.5, -39.6],
+      "from": [113.8, -26.025, -38.2],
+      "to": [114.0, -29.6, -39.8],
       "profile": "tube",
       "width": 3.0,
       "clear": 3.5,
@@ -92,8 +96,7 @@
         "kind": "ramp"
       },
       "geology": "flooded",
-      "notes": "the Plug Passage",
-      "via": [[117.0, -24.0, -38.4]]
+      "notes": "the Plug Passage (round 4: straight 5 m and more from the seam before it turns)"
     },
     {
       "id": "bo_throat",
@@ -144,6 +147,19 @@
       "clear": 0.5,
       "walk": false,
       "notes": "the Throat"
+    },
+    {
+      "id": "bo_balcony",
+      "from": [103.32, -33.9, -35.0],
+      "to": [105.5, -33.9, -35.0],
+      "profile": "canyon",
+      "width": 1.6,
+      "clear": 3.0,
+      "floor": {
+        "kind": "flat"
+      },
+      "geology": "flooded",
+      "notes": "round 4: the ledge runs on 2 m to a railed lip over the Bottom, so the arrival from the Reach looks out over the lake"
     }
   ],
   "chambers": [
@@ -187,6 +203,17 @@
       "height": 1.0,
       "thickness": 0.3,
       "notes": "route 3: a breakdown kerb along the hall's west end, where the walker's rays stood it 0.4 m up the wall's foot over the lake chamber's floor"
+    },
+    {
+      "id": "bo_balcony_rail",
+      "line": [
+        [104.75, -34.85],
+        [104.75, -32.95]
+      ],
+      "base_z": -35.0,
+      "height": 1.1,
+      "thickness": 0.1,
+      "notes": "round 4: the timber rail across the ledge's lip over the Bottom"
     }
   ],
   "spawns": [
@@ -210,7 +237,7 @@
         "toward": "-"
       },
       "window": [-34.845, -35.145, -32.955, -31.855],
-      "stub_m": 3.9,
+      "stub_m": 8.0,
       "portal": [101.83, -33.9, -35.0],
       "arrival": {
         "at": [103.03, -33.9, -35.0],
@@ -230,7 +257,7 @@
         "toward": "+"
       },
       "window": [109.915, -38.286, 111.685, -37.065],
-      "stub_m": 4.4,
+      "stub_m": 6.625,
       "portal": [110.8, -20.57, -38.2],
       "arrival": {
         "at": [110.8, -21.77, -38.2],
@@ -277,6 +304,13 @@
     ["bo_lake_water", "bo_plugside"],
     ["bo_lake_water", "bo_throat"],
     ["bo_lake_water", "bo_drainway"],
-    ["bo_lake_water", "bo_lake"]
+    ["bo_lake_water", "bo_lake"],
+    ["bo_balcony", "bo_ledge"],
+    ["bo_balcony", "bo_lake"],
+    ["bo_balcony", "bo_cascade_face"],
+    ["bo_balcony", "bo_west"],
+    ["bo_balcony", "re_ledge"],
+    ["bo_balcony", "re_canyon"],
+    ["bo_balcony", "bo_lake_water"]
   ]
 }

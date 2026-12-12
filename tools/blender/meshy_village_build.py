@@ -938,7 +938,7 @@ LAMPS: dict[str, tuple[float, list[tuple[float, float, float, str, bool]]]] = {
 # held inside what the enlarged footprint and its neighbours leave free
 BUILDINGS = {
     "manor": ("Tycoon_s_Manor", 14.5, dict(front_grow=2.5, sink=0.10)),          # in mourning: no light of its own
-    "barn": ("Hale_Barn", 12.0, dict(front_grow=4.5, lod=0.6, sink=0.11)),       # stands forward in its yard, clear of the north wall
+    "barn": ("Hale_Barn", 8.9, dict(front_grow=0.7, lod=0.6, sink=0.11)),  # door on the game's (spawn within 0.7 m); back and keep-clear short of the lane and its pines
     "bakery": ("Frontier_Bakery", 9.5, dict(front_grow=0.5)),
     "apoth": ("Mallory_Apothecary", 7.3, dict(sink=0.09)),
     "widow": ("widow_cottage", 6.2, dict()),

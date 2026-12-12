@@ -3874,6 +3874,9 @@ def problems(report):
     col = report["collision"]["total"]
     if col > COLLISION_CEILING:
         out.append(f"collision: {col} triangles, over the ceiling of {COLLISION_CEILING}")
+    sg = ((report.get("formations") or {}).get("decor") or {}).get("shell_gap") or {}
+    if sg.get("floating"):
+        out.append(f"decor: {sg['floating']} pieces stand off the shell (worst {sg.get('worst')})")
     f = report.get("flood")
     if f:
         out += [f"flood: {s['kind']} {s['id']} not found" for s in f["seeds"] if not s["found"]]
@@ -3963,7 +3966,8 @@ def build(section_path, out_dir=None, network_path=None, flood=True, zone_checks
     drep = None
     if decor and sec.d.get("decor", True):
         t0 = time.time()
-        pieces, dprox, dsol, drep = rock.decor(sec, grid, zones, guard_segments(sec), sys.modules[__name__])
+        pieces, dprox, dsol, drep = rock.decor(sec, grid, zones, guard_segments(sec), sys.modules[__name__],
+                                                  shell=(V, Fs))
         for V_, F_, tag, gi in pieces:
             vis.add(V_, F_, tag, gi)
         for V_, F_, tag in dprox:
@@ -3972,6 +3976,11 @@ def build(section_path, out_dir=None, network_path=None, flood=True, zone_checks
         drep["seconds"] = round(time.time() - t0, 2)
         log(f"  decor: {drep['pieces']} pieces ({drep['triangles']} triangles), {drep['collide']} with collision "
             f"({drep['proxy_triangles']} triangles), {drep['seconds']} s")
+        # how far each piece stands off the shell you see (a wall sheet's rim, a hanging root): none may float
+        gp = rock.decor_gaps(sec.d, V, Fs, pieces)
+        drep["shell_gap"] = {k: gp[k] for k in ("pieces", "floating", "floating_by_kind", "by_kind_max", "worst")}
+        log(f"  decor on the shell: {gp['floating']} of {gp['pieces']} pieces off it by over {rock.GAP_MAX} m, "
+            f"worst {gp['worst']}")
     apply_solids(grid, sec, solids)
     fl_rep, fl_parts = (None, None)
     if flood:

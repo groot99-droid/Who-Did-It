@@ -6,6 +6,8 @@
 import { CylinderGeometry, Mesh, MeshStandardMaterial, type Group, type MeshBasicMaterial } from 'three';
 import type { StokePublic } from '@wdi/shared/rules';
 import type { Action } from './actions';
+import { surface } from './look';
+import { place as setModel, wear } from './models';
 import { box, dispose, gauge } from './parts';
 import type { StationView, ViewCtx } from './registry';
 
@@ -104,6 +106,12 @@ export function build(ctx: ViewCtx): StationView {
   const g: Group = ctx.group;
   const body = box(0.7, 0.8, 0.5, d.body);
   body.position.set(0, 0.4, -0.25);
+  // A brick oven's body is brick (look.ts, A625).
+  if (ctx.dress === 'ovenStoke') {
+    (body.material as MeshBasicMaterial).dispose();
+    body.material = surface('brick', 71);
+  }
+  let front = 0;
   const mouth = box(0.36, 0.26, 0.02, 0x140c08, true);
   mouth.position.set(0, 0.42, 0.005);
   const fire = box(0.3, 0.2, 0.01, 0xff7a1a, true);
@@ -113,6 +121,15 @@ export function build(ctx: ViewCtx): StationView {
     return l;
   });
   g.add(body, mouth, fire, ...logs);
+  // The 3D logs ride the drawn ones; the brick oven takes the body's place, mouth and fire drawn on it (models.ts).
+  for (const l of logs) void wear(l, 'oak_billet');
+  if (ctx.dress === 'ovenStoke') {
+    // The model is deeper than the drawn body: its mouth and fire come out to its face.
+    void wear(body, 'small_brick_oven', { fit: 'height' }).then((m) => {
+      if (m) front = 0.2;
+    });
+    void setModel(g, 'charcoal_sack', [0.8, 0, -0.2], 0.45, -0.3);
+  }
   const dial = gauge(g, GAUGE, 'y');
   dial.group.position.set(0.5, 0.35, 0.1);
   const lamp = box(0.06, 0.06, 0.02, 0x333333, true);
@@ -123,7 +140,8 @@ export function build(ctx: ViewCtx): StationView {
   const place = () => {
     const k = Math.max(0.02, hand.heat);
     fire.scale.set(1, k, 1);
-    fire.position.set(0, 0.3 + (0.2 * k) / 2, 0.012);
+    fire.position.set(0, 0.3 + (0.2 * k) / 2, front + 0.012);
+    mouth.position.z = front + 0.005;
     dial.set(pub.bandStart, pub.bandFrac, hand.heat);
     const lit = hand.held / pub.holdS;
     // The lamp above the gauge fills from dark to green as the heat is held.
