@@ -67,6 +67,7 @@ function play(page: Page, kind: string): Promise<void> {
             chop: [d.cut, d.glances, d.side, d.swinging],
             forage: [d.cursor, d.picked],
             break: [d.hit, d.misses, d.swinging],
+            saw: [d.cut, d.jams, d.lastSide],
           })[kind]?.join() ?? '';
         const want = (d: D): { hold: string[]; tap?: string | undefined } => {
           switch (kind) {
@@ -81,6 +82,12 @@ function play(page: Page, kind: string): Promise<void> {
               const c = n(d, 'cursor');
               return { hold: [], tap: next === c ? 'Space' : next > c ? 'ArrowRight' : 'ArrowLeft' };
             }
+            case 'pry':
+            case 'dig': {
+              const v = n(d, kind === 'pry' ? 'gauge' : 'depth');
+              const lo = n(d, 'lo');
+              return { hold: d.holding && v >= lo + (n(d, 'hi') - lo) * 0.3 ? [] : ['Space'] };
+            }
             case 'break': {
               const dx = n(d, 'cx') - n(d, 'rx');
               const dy = n(d, 'cy') - n(d, 'ry');
@@ -92,6 +99,22 @@ function play(page: Page, kind: string): Promise<void> {
                 hold,
                 tap: Math.hypot(dx, dy) < n(d, 'radius') * 0.5 && !d.swinging ? 'Space' : undefined,
               };
+            }
+            case 'saw':
+              if (n(d, 'lastSide') === 0) return { hold: [], tap: 'ArrowLeft' };
+              return {
+                hold: [],
+                tap:
+                  n(d, 'sinceS') >= n(d, 'strokeS') * 0.97
+                    ? n(d, 'lastSide') < 0
+                      ? 'ArrowRight'
+                      : 'ArrowLeft'
+                    : undefined,
+              };
+            case 'sharpen': {
+              const a = n(d, 'angle');
+              const b = n(d, 'band') * 0.3;
+              return { hold: a > b ? ['ArrowLeft'] : a < -b ? ['ArrowRight'] : [] };
             }
           }
           return { hold: [] };
@@ -162,7 +185,27 @@ test('forage: walk the patch and pick the true herbs', async ({ page, baseURL })
   expect(done.won).toBe(true);
 });
 
+test('pry: lean on the bar and let go in the give band, nail by nail', async ({ page, baseURL }) => {
+  await open(page, 'pryCrate', baseURL);
+  await playOut(page, 'pry', (d) => Number(d.nail) >= 1 || Number(d.gauge) > 0.2);
+});
+
+test('dig: dig down and let go in the ore band', async ({ page, baseURL }) => {
+  await open(page, 'tinOre', baseURL);
+  await playOut(page, 'dig', (d) => Number(d.got) >= 1 || Number(d.depth) > 0.25);
+});
+
 test('break: steer the ring onto the crack and swing', async ({ page, baseURL }) => {
   await open(page, 'breakBoulder', baseURL);
   await playOut(page, 'break', (d) => Number(d.hit) + Number(d.misses) >= 1);
+});
+
+test('saw: Left and Right in turn on the beat', async ({ page, baseURL }) => {
+  await open(page, 'sawLogs', baseURL);
+  await playOut(page, 'saw', (d) => Number(d.cut) >= 2);
+});
+
+test('sharpen: keep the needle in the green', async ({ page, baseURL }) => {
+  await open(page, 'sharpenTools', baseURL);
+  await playOut(page, 'sharpen', (d) => Number(d.inS) > 1);
 });
