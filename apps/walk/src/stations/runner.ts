@@ -243,6 +243,7 @@ export class Stations {
             ...hooked.slice(1),
           ]
         : hooked;
+      this.dress(world.root);
       const first = this.placed[0]!;
       if (
         (asked === 'station' || asked === 'board' || asked === 'craft' || asked === 'gather') &&

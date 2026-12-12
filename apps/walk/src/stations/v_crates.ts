@@ -171,6 +171,7 @@ export function build(ctx: ViewCtx): StationView {
       fenceCrates: ['fence_plank', { turn: [Math.PI / 2, Math.PI / 2, 0], fit: 'height' }],
       flourCrates: ['flour_sack', { fit: 'height' }],
       coldCrates: ['wooden_crate', { fit: 'height' }],
+      craftColdShelves: ['apothecary_jar', { fit: 'height' }],
     } as Record<string, [string, Wear]>
   )[ctx.dress ?? ''];
   if (model) for (const p of pieces) void wear(p, ...model);
