@@ -1,6 +1,6 @@
 // What the gathering views share (GDD 3.36): plain meshes, a gauge with its band, disposal, and the frame of a view
 // that runs a rule machine live. Three.js primitives only; no assets. Everything paints with tone mapping off in the
-// game palette (stations/look.ts, A625): the areas' exposures washed plain colours white and left lit ones black.
+// game palette (stations/look.ts, A632): the areas' exposures washed plain colours white and left lit ones black.
 import {
   BoxGeometry,
   CylinderGeometry,
