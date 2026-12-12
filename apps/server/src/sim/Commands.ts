@@ -1,6 +1,7 @@
 import type { Client } from '@colyseus/core';
-import { C2S } from '@wdi/shared';
+import { C2S, RATE_BURST_S, RATE_LIMITS } from '@wdi/shared';
 import type { PartyRoom } from '../rooms/PartyRoom';
+import { KeyedBuckets } from '../services/TokenBucket';
 import { runAction } from './Actions';
 import { handleBank } from './economy/bank';
 import { handleLedgerRead } from './economy/ledger';
@@ -38,12 +39,35 @@ export interface QueuedCommand {
 
 export class CommandQueue {
   private items: QueuedCommand[] = [];
+  /** R13.1 (A630): one token bucket per message type, keyed by seat, filled at the type's `RATE_LIMITS` a second,
+   * holding `RATE_BURST_S` seconds' worth. */
+  private limits = new Map<string, KeyedBuckets>();
+  /** Messages dropped over their rate, by seat: counted, never answered. */
+  readonly dropped = new Map<string, number>();
+
   /** `input.move` keeps only the newest per client: one is applied per tick, newest wins (5.6). */
   private moves = new Map<string, unknown>();
 
+  /** The clock in ms: the room's tick (`PartyRoom`); the wall clock by default. */
+  constructor(private readonly now: () => number = Date.now) {}
+
   push(client: Pick<Client, 'sessionId'>, type: string, payload: unknown): void {
+    // `input.move` keeps its newest-only rule; every other type is held to its rate (A630, ARCHITECTURE 5.5).
+    if (type !== C2S.move && !this.admit(client.sessionId, type)) {
+      this.dropped.set(client.sessionId, (this.dropped.get(client.sessionId) ?? 0) + 1);
+      return;
+    }
     if (type === C2S.move) this.moves.set(client.sessionId, payload);
     else this.items.push({ sessionId: client.sessionId, type, payload });
+  }
+
+  /** Whether a seat's message of `type` is within the type's rate; a type with no limit always is. */
+  private admit(seat: string, type: string): boolean {
+    const rate = (RATE_LIMITS as Record<string, number | undefined>)[type];
+    if (rate === undefined) return true;
+    let buckets = this.limits.get(type);
+    if (!buckets) this.limits.set(type, (buckets = new KeyedBuckets(rate * RATE_BURST_S, rate)));
+    return buckets.take(seat, this.now());
   }
 
   /** The newest queued `input.move` of every client; consumed by `applyInputs`. */

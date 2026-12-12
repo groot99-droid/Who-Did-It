@@ -9,6 +9,8 @@ import { type PlayerSim, simOf } from './RoomSim';
 import type { MatchSeeds } from './seeds';
 import { coinsProblem, isCoins, tickCoins } from './economy/coins';
 import { refusal, type Refusal } from './refusal';
+import { boardOpen, dealsBoard, openGatherBoard, type Paid } from './interact/boards';
+import { rowOfResource } from './interact/gatherRows';
 
 /**
  * Resource nodes and gathering (round 6, M5b, GDD 3.14; docs/round6/m5b-data.md 2.1): the node pool per match from
@@ -130,13 +132,20 @@ export function runResources(room: PartyRoom): void {
   }
 }
 
+/** The highest tier of the resource's `fastTool` tag the seat holds, or 0 for none. */
+function fastTier(player: PlayerState, resource: Resource): number {
+  const fast = resource.fastTool;
+  if (!fast) return 0;
+  let tier = 0;
+  for (const it of Object.values(items.items))
+    if (count(player, it.id) > 0) tier = Math.max(tier, it.tool?.[fast.tag] ?? 0);
+  return tier;
+}
+
 /** The gather hold in seconds: a held tool of the resource's `fastTool` tag shortens it, bare hands still gather. */
 function gatherSeconds(player: PlayerState, resource: Resource): number {
   const fast = resource.fastTool;
-  const tooled =
-    fast !== undefined &&
-    Object.values(items.items).some((it) => (it.tool?.[fast.tag] ?? 0) >= 1 && count(player, it.id) > 0);
-  return tooled ? fast.gatherS : resource.gatherS;
+  return fast !== undefined && fastTier(player, resource) >= 1 ? fast.gatherS : resource.gatherS;
 }
 
 /** Ticks a resource takes to respawn after a gather. */
@@ -179,11 +188,46 @@ export function handleGather(room: PartyRoom, sessionId: string, nodeId: string)
   // Pressing again on the same node keeps the original start; another target restarts.
   if (p.hold?.action === 'gather' && p.hold.targetId === nodeId) return;
   p.hold = { action: 'gather', targetId: nodeId, startTick: room.state.tick };
+  // R13.3 (A629, GDD 3.36): a human seat plays the node's gathering board in place of the wait; coins stay a pickup.
+  const row = nodeRow(room, player, p, nodeId);
+  if (row && dealsBoard(room, sessionId))
+    openGatherBoard(room, sessionId, 'gather', nodeId, row, () => settleNode(room, sessionId, p, nodeId));
+}
+
+/** The gathering board of a node hold, or null for a timed one (coins, a node of logs). */
+function nodeRow(room: PartyRoom, player: PlayerState, p: PlayerSim, nodeId: string) {
+  if (isCoins(room, p, nodeId)) return null;
+  const resource = resources.resources[nodeFor(room, p, nodeId)?.resource ?? ''];
+  if (!resource) return null;
+  return rowOfResource(resource, gatherSeconds(player, resource), Math.max(1, fastTier(player, resource)));
+}
+
+/** A solved node board's work (R13.3): checked again as the hold would be, then the yield goes in. */
+function settleNode(room: PartyRoom, sessionId: string, p: PlayerSim, nodeId: string): Paid {
+  const player = room.state.players.get(sessionId);
+  if (!player) return null;
+  const problem = gatherProblem(room, player, p, nodeId);
+  if (problem) {
+    reject(room, sessionId, problem);
+    return null;
+  }
+  return takeNode(room, player, p, nodeId);
+}
+
+/** The yield goes into the pockets and the node empties until its respawn. */
+function takeNode(room: PartyRoom, player: PlayerState, p: PlayerSim, nodeId: string): Paid {
+  const node = nodeFor(room, p, nodeId) as NodeState;
+  const resource = resources.resources[node.resource] as Resource;
+  addStack(player, resource.id, resource.yield); // `gatherProblem` just proved it fits
+  node.active = false;
+  node.respawnTick = room.state.tick + respawnTicks(resource.id);
+  return [{ item: resource.id, qty: resource.yield }];
 }
 
 /**
  * One tick of a gather hold (called by `runHolds`): moving, a crossing, a phase change, a node another seat emptied or
- * a full inventory cancel it and yield nothing; at the end of the cast the yield goes in and the node empties.
+ * a full inventory cancel it and yield nothing; at the end of the cast the yield goes in and the node empties. A human
+ * seat's hold on a node with a board waits for the board instead (R13.3, `interact/boards.ts`).
  */
 export function tickGather(room: PartyRoom, sessionId: string, p: PlayerSim): void {
   if (p.hold && isCoins(room, p, p.hold.targetId)) return tickCoins(room, sessionId, p); // round 8, 8C (locked)
@@ -194,11 +238,11 @@ export function tickGather(room: PartyRoom, sessionId: string, p: PlayerSim): vo
     p.hold = null;
     return;
   }
+  if (boardOpen(room, sessionId, 'gather', hold.targetId)) return;
+  if (dealsBoard(room, sessionId) && nodeRow(room, player, p, hold.targetId)) return void (p.hold = null);
   const node = nodeFor(room, p, hold.targetId) as NodeState;
   const resource = resources.resources[node.resource] as Resource;
   if (room.state.tick - hold.startTick < Math.round(gatherSeconds(player, resource) * TICK_RATE)) return;
   p.hold = null;
-  addStack(player, resource.id, resource.yield); // `gatherProblem` just proved it fits
-  node.active = false;
-  node.respawnTick = room.state.tick + respawnTicks(resource.id);
+  takeNode(room, player, p, hold.targetId);
 }

@@ -37,6 +37,7 @@ import {
   queued,
 } from './npcHelpers';
 import { fitting, tried } from './tribunalHelpers';
+import { playTicks } from './playHelpers';
 
 /**
  * The county jail's games (round 10, D8; GDD 3.27): the gym (Strength), the yard fight (maximum health or a little
@@ -129,8 +130,10 @@ async function answer(party: Party, seat: string, game: keyof typeof PROPS, payl
 async function play(party: Party, seat: string, game: keyof typeof PROPS, secondsIn = 2): Promise<void> {
   const board = await open(party, seat, game);
   expect(board).not.toBeNull();
-  advance(party, S(secondsIn));
-  await answer(party, seat, game, solve(board!.kind, board!.public));
+  const right = solve(board!.kind, board!.public);
+  // A hand takes as long as its record says (A630).
+  advance(party, Math.max(S(secondsIn), playTicks(board!.kind, board!.public, right)));
+  await answer(party, seat, game, right);
 }
 
 const nextDay = (party: Party): void => {

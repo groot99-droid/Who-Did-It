@@ -1,5 +1,6 @@
 // Message names, payloads and error codes of docs/ARCHITECTURE.md 5.5.
 import type { ErrorCode, RefusalArgs, RefusalReason } from './refusals';
+import type { GatherKind } from '../rules/gather/index';
 
 export const C2S = {
   move: 'input.move',
@@ -215,6 +216,11 @@ export type MinigameKind =
   | 'bell'
   | 'safe'
   | 'cipher';
+/**
+ * R13.3 (A629, GDD 3.36): the kind of a board the server deals, a mini-game's or one of the seven gathering games'
+ * (`rules/gather`). Only `minigameStart` and `minigameEnd` carry it; `MinigameKind` stays the station games' list.
+ */
+export type BoardKind = MinigameKind | GatherKind;
 /**
  * Why a meeting opened (GDD 3.3); `missing` is the roll-call of M4; `final` is the forced meeting after the Final
  * Night hunt.
@@ -526,7 +532,7 @@ export interface S2CPayloads {
    * Private, round 6 (M5b, GDD 3.16): a station task's hold opened its mini-game; `public` is the puzzle without
    * its solution (`rules/minigames.ts generate`). Answered with `minigame.result`.
    */
-  minigameStart: { taskId: string; kind: MinigameKind; public: unknown };
+  minigameStart: { taskId: string; kind: BoardKind; public: unknown };
   /**
    * Private (GDD 3.35, A620): the server's word on a station game the seat has open, after a `minigame.result`.
    * `done` false is a step of a served game (dice, cards): `reveal` is what the record so far has turned up and the
@@ -536,7 +542,7 @@ export interface S2CPayloads {
    */
   minigameEnd: {
     taskId: string;
-    kind: MinigameKind;
+    kind: BoardKind;
     done: boolean;
     won: boolean;
     reveal?: unknown;
@@ -639,6 +645,12 @@ export interface S2CPayloads {
 }
 
 export type ErrorPayload = S2CPayloads['error'];
+
+/**
+ * R13.1 (A630): the seconds' worth of a type's rate a seat may send at once before `RATE_LIMITS` holds it to the rate;
+ * a sustained sender gets the rate, a flood is dropped past the burst.
+ */
+export const RATE_BURST_S = 5;
 
 /** Per-type rate limits in messages per second (5.5 "Limit" column). */
 export const RATE_LIMITS: Partial<Record<C2SType, number>> = {
