@@ -63,8 +63,9 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
-    # About 40 minutes of specs on one worker (software WebGL) after the install, the browser and the client build.
-    timeout-minutes: 60
+    # The client suite (about 45 minutes) and the walk suite (about 16) on one worker (software WebGL), after the
+    # install, the browser and the client build: about an hour at worst, so the cap leaves room.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
