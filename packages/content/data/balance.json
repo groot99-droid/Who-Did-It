@@ -785,6 +785,33 @@
       "aimPerS": 1.6,
       "missesAt": 5
     },
+    "pry": {
+      "nailsPerS": 0.5,
+      "nailsPerLevel": 0.5,
+      "ratePerS": 0.4,
+      "accelPerS": 0.6,
+      "fallPerS": 0.5,
+      "band": 0.16,
+      "bandNarrowPerLevel": 0.02,
+      "slipsAt": 3
+    },
+    "saw": {
+      "strokesPerS": 1.5,
+      "strokeS": 0.55,
+      "strokeFasterPerLevelS": 0.03,
+      "band": 0.35,
+      "bandNarrowPerLevel": 0.04,
+      "handBandMult": 0.7,
+      "jamsAt": 4
+    },
+    "sharpen": {
+      "band": 0.3,
+      "bandNarrowPerLevel": 0.035,
+      "wobble": 0.7,
+      "wobblePerLevel": 0.15,
+      "pushPerS": 2.4,
+      "limitMult": 3
+    },
     "forage": {
       "patchMin": 6,
       "patchMax": 9,
@@ -792,6 +819,14 @@
       "lookAlikesPerLevel": 0.75,
       "tell": 0.5,
       "tellNarrowPerLevel": 0.08
+    },
+    "dig": {
+      "digsPerS": 0.5,
+      "ratePerS": 0.35,
+      "rateJitter": 0.3,
+      "band": 0.14,
+      "bandNarrowPerLevel": 0.018,
+      "breaksAt": 2
     },
     "gddRef": "3.36"
   }

@@ -352,8 +352,9 @@
       "spec": { "model": "box", "finish": "wood", "size": [7.98, 0.16, 0.22], "label": "Ceiling beam" }
     }
   ],
-  "views_note": "name: [eye x, y, z], [target x, y, z], the vertical field of view in degrees (EYE 1.6 and VFOV 70, the walk viewer's). spawn_door and spawn_trap are the spawns' own views; north, east, south and west look at one wall each from the middle of the room.",
+  "views_note": "name: [eye x, y, z], [target x, y, z], the vertical field of view in degrees (EYE 1.6 and VFOV 70, the walk viewer's). spawn_door and spawn_trap are the spawns' own views; north, east, south and west look at one wall each from the middle of the room. arrive_door is the door spawn's own arrival (the builder's spawn_arrive: the spawn stands at its eye facing due toward its target): the review of 2026-12-05 found the rules' place, (0.5, 3.15) facing south, cutting the dartboard on the east wall at the frame's left edge (52 degrees off the view, the frame's half width 51); at (1.2, 3.5), 0.86 m from the door's portal, it stands 45 degrees off and the view is as open (7.6 m on average).",
   "views": {
+    "arrive_door": [[1.2, 3.5, 1.6], [1.2, -4.0, 1.2], 70.0],
     "spawn_door": [[0.5, 3.5, 1.6], [0.5, -4.0, 1.2], 70.0],
     "spawn_trap": [[2.5, -1.5, 1.6], [-5.0, -1.0, 1.1], 70.0],
     "north": [[0.0, -2.6, 1.6], [0.0, 4.0, 1.3], 70.0],
