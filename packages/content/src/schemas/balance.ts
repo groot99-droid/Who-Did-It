@@ -997,5 +997,43 @@ export const BalanceFile = z.strictObject({
      */
     npc: z.strictObject({ setChancePer10s: z.number().min(0), buyChance: Frac, ropeChance: Frac }),
   }),
+  /**
+   * Round 11 (A624, GDD 3.36, approved A625): the gathering games of the 3D walk's practice. Read only by `apps/walk`
+   * (`src/practice/rules/bases.ts` names every field); the 2.5D server keeps its timed hold.
+   */
+  walkPractice: Section({
+    tickS: z.number().positive(),
+    maxS: z.number().positive(),
+    minActions: Count,
+    chop: z.strictObject({
+      cutsPerS: z.number().positive(),
+      riseS: z.number().positive(),
+      riseFasterPerLevelS: Seconds,
+      band: Frac,
+      bandNarrowPerLevel: Chance,
+      tierWiden: z.number().nonnegative(),
+      sticksAt: Count,
+    }),
+    break: z.strictObject({
+      hitsPerS: z.number().positive(),
+      handHitsMult: Count,
+      swingS: Seconds,
+      radius: Frac,
+      radiusNarrowPerLevel: Chance,
+      handRadiusMult: Frac,
+      wanderPerS: z.number().nonnegative(),
+      wanderPerLevel: z.number().nonnegative(),
+      aimPerS: z.number().positive(),
+      missesAt: Count,
+    }),
+    forage: z.strictObject({
+      patchMin: Count,
+      patchMax: Count,
+      lookAlikes: z.number().nonnegative(),
+      lookAlikesPerLevel: z.number().nonnegative(),
+      tell: Frac,
+      tellNarrowPerLevel: Chance,
+    }),
+  }),
 });
 export type BalanceFile = z.infer<typeof BalanceFile>;
