@@ -159,7 +159,8 @@ at once; `?debug` adds `window.__walk.station` (phase, row, kind, level, seed, w
 **Adding a kind** is one file `src/stations/v_<kind>.ts` and one line in `VIEWS` (`src/stations/registry.ts`), plus
 its test. A view module exports `stand` (metres from the game to the player, along +Z) and
 `build(ctx: ViewCtx): StationView`. `ctx` holds `group` (the station's frame: the game at the origin, the player
-toward +Z; add every mesh here), the board's `pub`, `level` and `still` (reduced motion). The view returns:
+toward +Z; add every mesh here), the board's `pub`, `level` and `still` (reduced motion); a served kind (dice, cards, the well) also gets `outcome(moves)`,
+the rule's `stationOutcome` on the board's solution, and shows only what it reveals. The view returns:
 
 | Member | What it does |
 |---|---|

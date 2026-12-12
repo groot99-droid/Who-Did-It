@@ -412,9 +412,11 @@ Every built area of HollowMere in one folder with one index: the six village sec
 rooms and the five wild areas, 45 files. How it is made, in order (Blender one at a time, through `bl.sh`):
 
 ```
-# the five wild areas (tools/blender/meshy_wild_walk.py; about 2 to 4.5 minutes each on the laptop)
+# the five wild areas (tools/blender/meshy_wild_walk.py; about 2 to 7.5 minutes each on the laptop). --shell-px sizes
+# the forests' ground map only: the three cave places (cave_entry, cave_gallery, sea_exit) ignore it; their rock and
+# floor tile scans (SHELL_TILE) and their water and lake maps are sized by area (all within SHELL_MB)
 bash tools/blender/bl.sh -b tools/blender/build/<scene>_base.blend --factory-startup -P tools/blender/meshy_wild_walk.py \
-    -- --scene <scene> --out tools/blender/build/wild/walk-<scene>.glb --shell-px 1024 --bake-samples 32
+    -- --scene <scene> --out tools/blender/build/wild/walk-<scene>.glb --bake-samples 32   # forests: --shell-px 1024
 # one folder (copies; the rooms get their contract name and Area extras)
 python tools/blender/walk_areas/whole_map.py --out tools/blender/build/whole_map --village <village_cut folder> \
     --caves <caves folder> --rooms <rooms folder> --wild tools/blender/build/wild
@@ -457,6 +459,150 @@ by an exporter of their own, not by `meshy_walk_export.py`'s village pipeline (w
 collision follows the game's own grid (its solid tiles as 4 m blocks, the door tiles open) rather than the 3D props, so
 a wild area walks exactly as the 2.5D scene does; the three cave places are indoors with the walker's lantern, their
 shell's light baked into its vertices; a cave place is not `wdi_baked`, so its props keep their live lights.
+The three cave places' fog colour is the ink `#12141C` (one value, baked or `--no-bake`), as the contract means for
+a cave.
+
+**Round 3 of the look sweep (2026-12-04)**, `meshy_wild_walk.py`, each fix checked in the walk viewer (the
+`walk-sea` build, `sweep.mjs` frames of every spawn against the live files):
+
+- *The cave shells tile their scans.* The viewer's lantern samples every unlit map it patches stochastically
+  (`apps/walk/src/lantern.ts`, `wdiStochastic`: each hex cell of the texture coordinates rotated and offset at random).
+  On the shell's packed albedo atlas that drew other islands' texels, which were the flat brown "card panels" with
+  hard edges, the beige cut-out and the tile patchwork in the Flooded Gallery, and the red-brown band in the Tin
+  Gallery mouth. Turning the lantern off on the shell in a copy of the live file removed all of them, which confirmed
+  the cause. `HM_Rock*` and `HM_Ground` now carry no atlas. Each material slot tiles its own scan (`tile_source`: the
+  material's first diffuse map at the scale its coordinates take, box-projected in object space, or the floor's own
+  UV map). The whole material's colour is in the vertices: `COLOR_0` is the baked light times the baked albedo over
+  the scan's mean, and `_TINT` is the lantern's grade of the same ratio (`export_attributes`). This is the form
+  `meshy_cave_build.py` writes. The water and the pools keep their small, flat maps. The sea door's lake and far shore
+  keep atlases and are written with `wdi_lantern: false`. All bakes now run before any material is replaced: an unlit
+  replacement had let the rock's light bake through the floor.
+- *The cave props' light.* Lit models away from a lamp were pure black, because the lantern lights unlit materials
+  only. Each now emits its own base colour (round 3b: scaled per material so that the emission alone draws
+  `CAVE_PROP_FILL`, 0.7, of the shell's brightness round it plus the lantern's at walking distance,
+  `PROP_FILL_LANTERN`; one flat 0.08 had drawn the pale mine timbers and boarded doors brighter than the rock). The
+  pine cards and the trees past a mouth keep a flat 0.08 (`IMPOSTOR_CAVE_FILL`): unfilled they drew black.
+- *The ink hull.* `HM_CaveHull` is drawn unlit in the ink in all three caves (`HULL_DRAWN`). It is open over the
+  sinkhole, at the mouth and at the sea arch. It covers the night sky the shells left in view: the gallery's fen spawn
+  and the sea door's roof.
+- *The pines.* A pine within 8 m of a spawn or a door is its whole master on its own Meshy UVs. Every other pine is
+  a crossed-card impostor rendered from the master (`pine_impostor`: 3 two-sided cards, 12 triangles, one
+  1536 x 512 map with an alpha mask). The 12,000, 2,500 and 600-triangle LODs, which drew the grey shards, are gone.
+  This is the same idea as the village's fix 14. The Fenwood went from 2.76 M to 2.32 M triangles loaded.
+- *Smaller items.* The forests' teal lights are toned to a cool white at half their power (`TEAL_LIGHT`). The cave
+  water's albedo floor is 0.8 of the floor's (`WATER_LIFT`). A spawn is nudged when anything is within 2.0 m (was
+  1.5), by up to 0.7 m. Draco texture coordinates are kept at 16 bits.
+
+**Round 3b (2026-12-04)**, the review of round 3's frames:
+
+- *The water.* The floor colour the cave water is lifted towards (`WATER_LIFT`) is now the floor's albedo inside the
+  walk's rectangle only. The whole tiled ground's mean took in the 90 x 82 m snowy apron round the Tin Gallery mouth,
+  and its puddles drew as pale grey cards (map 0.51; now 0.25, as the Flooded Gallery's).
+- *The shell's slots.* `Mesh.materials.clear()` sets every face's material index to 0, so round 3 drew every face
+  of a tiled shell in its first slot's scan (one primitive in the file; the Flooded Gallery's walls lost their second
+  scan). The indices are now set after the materials are replaced.
+- *Not fixed: the band in the Tin Gallery mouth.* The red-brown band across the back walls is the lower 3 m of
+  `HM_Rock` (the vertical wall under the vault, probed by rays from the frames' pixels), drawn in the `rock_face`
+  scan's red strata under the bake's dim light, under a vault the moss lamps light green. Tried and reverted, as
+  none changed it in the frames: a scan picked a face from the material's four by baked weights, the scan's chroma
+  at 0.3, the rock's own emission baked in (it has none there).
+- *The bat roost.* The black octagon at the mouth, east, was `WP_bat_roost`, a flat guano patch (albedo 0.03) drawn
+  lit. It is baked like the shell now (`CAVE_DECALS`), lantern on, its albedo lifted to 0.85 of the floor's.
+- *The pine cards, in part.* Each corner's normal leans out to its side of the trunk (`IMPOSTOR_ROUND`), which dims
+  the pale strips (a card facing the moon beside its dark crossed cards) but does not remove them. Normals without the
+  card's facing removed them but drew every pine flat pale grey, so that was reverted.
+- *The spawns.* A spawn whose tile centre is within 1.9 m of a door stays within it when nudged (`SPAWN_PROMPT_M`;
+  the walker's door prompt shows within 2 m): round 3's 0.7 m nudge had put six spawns 2.2 m from their doors.
+
+**Round 4 (2026-12-05)**, the review of round 3b's frames. Each change was tried first in the walk viewer on the live
+file (vertex colours or material values changed in the page), then built and swept against the live frames:
+
+- *The band in the Tin Gallery mouth.* It is the `HM_Rock_wall` slot of the back walls (below the vault's lip, which
+  is the slot's edge), its warm albedo lit by the fill alone. A scan change cannot move it: the vertex colours carry
+  the albedo over the scan's mean, so a duller scan only raises the ratio. In the page, a warm fill on the lower wall,
+  twice the light there and a green tilt each kept the strip; less and cooler light at the foot, graded up into the
+  vault's, took it away. So the fill on the rock is graded by height (`WALL_FILL_GRADE`: 0.45 of `WALK_FILL` at
+  z 0, cooler, all of it from z 3 m, smoothstep); the lamps' light is as it was. Only `cave_entry` takes it.
+- *The navy hole at the end of the gallery passage.* The passage (`HM_Rock`) runs to y 21.5 with its end open; the
+  drawn hull's wall at y 21.0 showed through it. A rock cap now closes it at y 20.45 (`PASSAGE_CAPS`,
+  `HM_Rock_cap_gallery`: a 9 x 6 m grid at 0.25 m, its surface wandering 0.3 m, the wall's slot, tiled and baked as the
+  shell). The passage now ends in dark rock.
+- *The puddle card at the mouth spawn.* A puddle (`HM_Water_*`) now draws as the wet floor round it
+  (`PUDDLE_FEATHER`, 0.5 m; `PUDDLE_DARK`, 0.7): its light is the floor's drawn colour at the nearest floor corner
+  over the puddle map's mean, its `_tint` the floor's albedo there over the same mean, both at 1 at the edge and going
+  down to 0.7 inside. Keeping its own bake inside (the first try) left it at half the floor's brightness, still a card.
+  The bat roost east of the mouth spawn (a decal, `CAVE_DECALS`) is left as it was.
+- *The sea door's boards.* `C_board` on `WP_sea_door` is toned to (0.70, 0.40, 0.24) before its map is baked
+  (`PROP_TONE`; (0.62, 0.45, 0.30) drew olive under the moss lamp) and its fill strength scaled by 0.6
+  (`PROP_FILL_SCALE`). The spawn stays as it was, 1.5 m from the door.
+- *Dark iron.* The models' fill is over the material's albedo but never over less than 0.05 (`PROP_FILL_ALB_MIN`):
+  the beam engine's iron (albedo 0.019) took 0.49 and drew mid-grey; it now takes 0.18 and draws as iron. Also on
+  the sea door's stalactites (0.04, now 0.75 of their fill) and a few dark rocks and the dry grass.
+- *GPU bakes.* The bakes run on `WDI_CYCLES_DEVICE` (CPU unless it names OPTIX or CUDA), as `meshy_walk_export.py`.
+
+`cave_entry` changed in light and geometry, so its file comes from a GPU job's bake; `cave_gallery` and `sea_exit`
+were rebuilt on the laptop at 32 samples as before (their bakes did not change); the woods did not change. A test set
+(the live set with the three files, `cave_entry` at 8 samples) gave the live set's notes exactly: `walk_index.py`
+1,257 pass, 0 fail, 123 notes; `check_areas.mjs` 1,325 pass, 0 fail, 101 notes.
+
+**Published 2026-12-06** (Pages run 47661258292; every area's sha256 in the live `walk-index.json` checked against
+the set): `cave_entry` from a rented 4090's bake (OPTIX, 384 samples), and 12 of the 16 Undermere caves from the same
+box's round-4 rebake (bottom, domes, gallery, highlevel, ice, north, reach, river, rising, spar, well, white). Two
+reviewers cleared each against the live frames. `cave_gallery`, `sea_exit`, the village sections and the rooms stay as
+they were. Held, so still live as before:
+
+- *swallow*: a new thin black bar at the `undermere_swallow` spawn, heading 180, and a white flowstone drape missing.
+- *killas*: the `swallow_killas_b` stub is now 34 m long and fades to near-black.
+- *adit*: one reviewer saw a flat right half at the adit spawn, heading 180.
+- *levels*: 15% more triangles. Live levels still has two navy holes (`seam_bottom_levels_b_1` heading 90,
+  `seam_white_levels_b_1` heading 180) that the round-4 levels fixes, so it is the first to publish once its triangles
+  are down.
+
+A cave's seams are stitched to its neighbours' seam light, so the six cleared caves that border a held one (gallery,
+river, domes, white, spar, bottom) were rebuilt from the box's bakes (`--raw`) and stitched to the held neighbour's
+live seam light. A control rebuild of gallery against the box's own light came out byte-identical to the box's
+file. On every held seam, the swept seam mismatch is no worse than live.
+The new-new seam `reach_bottom` measures 0.105 against live's 0.021 (both reviewers accepted it) and is worth a look in
+the next pass. Sweeps must hide the gamepads (`navigator.getGamepads`): a connected pad moves the walker in a headless
+sweep.
+
+**Round 5, published 2026-12-06** (Pages run 47699209875; all 45 per-area sha256 in the live `walk-index.json` checked
+against the set): `under_levels`, `under_adit`, `under_spar` and `room_manor_hall`.
+
+- *levels*: the round-4 file (which closes live's two navy holes, `seam_white_levels_b_1` heading 180 and
+  `seam_bottom_levels_b_1` heading 90) rebuilt `--raw` from the box's bake with the new `--stub-decimate`: the
+  vertex-lit stub faces past 1.25 m from each seam plane are collapsed in bands (35 %, 20 %, 4 % kept), the stitch band
+  and every lightmapped face locked. Render triangles 434,390 to 376,908 (live had 377,692). **Pass `--stub-decimate`
+  on every levels rebuild**, or it goes back to about 434k.
+- *adit*: the round-4 file (the Air Door's second opening closed) rebuilt `--raw` with the new `--card-fill`: wall
+  cards are vertex-lit, so they missed the viewer's dim-light fill (`LANTERN.fill`) that the lightmapped wall gets and
+  read as flat ochre plates at `undermere_adit` heading 180. The flag runs the same fill on the cards' light. Every
+  cave's cards have this mismatch; the flag is opt-in for now.
+- levels and adit are stitched to each other's and every neighbour's pass-1 seam light from the box. *spar* is the
+  box's round-4 final, which matches (spar_levels 0.035 to 0.022). The box's white, bottom and domes matched too, but
+  they draw the same as live and stay as they were.
+- *manor_hall*: the round-4 risers took the paint material and read flat grey; they use the joinery's wood again and
+  the treads take its ink-floor reference (rooms branch).
+- Not published: *swallow*/*killas*. Round 4's straight Killas slot ran into the Clay Hall's west wall, which caused
+  the black bar at the swallow spawn, the lost drape and killas' 34 m stub. The slot is back in its round-3b bend and
+  killas' `stub_m` back to 4.0, so both rebuild as live (killas byte for byte); nothing to ship.
+  `test_every_seam_arrival_sees_4m_of_passage_ahead` exempts that one seam. *tavern_bar*: its barrels go to lod 0.55
+  (rooms branch, +6.6k triangles over live instead of +34k). Rebaked the same day on a rented 4090 (OPTIX, 384
+  samples, the round-4 flags; about $0.07) and published (Pages run 47706803466): the torn hoops at heading 90 from
+  `tavern_bar_front` and `tavern_bar_alley` are gone and the baked light matches live (SSIM 0.995 or more); 508,884
+  render and 6,960 collision triangles.
+- Seam steps that moved (luma, `|ln(LA/LB)|`): levels_adit 0.092 to 0.122 and white_levels 0.038 to 0.067, both from
+  the new arrival views (a drive ahead where live had a wall) rather than the light; bottom_levels 0.243 to 0.255.
+- The index is a release asset too: upload `walk-index.json` with the GLBs, or Pages serves the new files under the
+  old hashes.
+
+**Village round 4 GPU bake, 2026-12-08** (rented 4090, OPTIX, 384 samples, about $0.10; export 308 s, cut 197 s):
+a fresh bake of the village with this branch's code (unchanged since round 3b's bake) cut with the round-4 cut. It
+reproduces the live sections: collision byte for byte, the same triangles, spawns, portals and seams, every baked
+lightmap byte for byte; only the tree impostor cards, the gate atlas and four ground textures re-render, under 1/255
+mean (largest 0.95/255). The live sections were already the round-4 cut of round 3b's bake, so nothing was published.
+
+**The barn's door, 2026-12-10** (51d4afbc; rented 4090, OPTIX, 384 samples): Hale_Barn at 8.9 m with front_grow 0.7 puts its facade on the game's door line, so `Spawn_overworld_barn` is 0.80 m from its tile (was 4.40 m) and arrives facing the yard. Only village_square changes (its collision and the barn's light); the other five sections walk as live. Re-swept against live at all 34 square spawns (median frame difference 0.06/255 away from the barn) and published to `walk-areas` with the index. Note: a built village base must be saved in `tools/blender/build/`, never copied there: its 21 ground textures are `//`-relative, and a copied base bakes without them (the first bake of this fix did; the job now stops when any image is missing).
 
 **The index of the whole map**: 45 areas, 26 seams, 66 doors (cave mouths and room and wild doors) all resolved,
 nothing pending. `walk_index.py` with `--decoded-collision`: 1,258 pass, 0 fail, 117 notes; `check_areas.mjs`: 1,325

@@ -41,6 +41,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -215,7 +216,21 @@ def contract_nodes(sec_d: dict, net: dict, zones: list, built: set, look: dict, 
     for z in zones:
         zn.append({"name": z["node"], "at": [float(v) for v in z["centre"]], "basis": zone_basis(z),
                    "extras": {"wdi_traverse": z["wdi_traverse"], "size": [float(v) for v in z["size"]]}})
-    # the contract's distances: every spawn over 1 m from every portal; a seam arrival 1.2 m
+    names = [aid, f"HM_Collision_{aid}"] + [n["name"] for n in spawns + portals + zn]
+    probs += name_problems(names)
+    extras = {"wdi_area": aid, "wdi_kind": "cave", "wdi_scene": SCENE,
+              "wdi_name": f"{net.get('name', 'The Undermere')}, {sec_d.get('name', sec_d['key'])}",
+              "wdi_walk_region": None, "wdi_indoor": bool(look.get("wdi_indoor", True)),
+              "wdi_baked": bool(look.get("wdi_baked", True)), "wdi_exposure": look["wdi_exposure"],
+              "fog_color": look["fog_color"], "fog_density": look["fog_density"]}
+    nodes = {"area": aid, "extras": extras, "spawns": spawns, "portals": portals, "zones": zn, "seams": seams,
+             "closed_seams": closed, "static_problems": probs}
+    return recheck_nodes(nodes, sec_d)
+
+
+def place_problems(spawns: list, portals: list) -> list:
+    """The contract's distances: every spawn over 1 m from every portal on its level; a seam arrival at least 1.2 m."""
+    probs = []
     for s in spawns:
         seam = "_seam_" in s["id"]
         lim = SEAM_ARRIVAL_CLEAR if seam else PORTAL_CLEAR
@@ -224,16 +239,35 @@ def contract_nodes(sec_d: dict, net: dict, zones: list, built: set, look: dict, 
             near = d < lim - 1e-6 if seam else d <= lim   # a seam arrival at least 1.2 m; a spawn over 1.0 m
             if abs(s["at"][2] - p["at"][2]) <= 2.0 and near:
                 probs.append(f"{s['name']} is {d:.2f} m from {p['name']} (needs {'at least' if seam else 'over'} {lim})")
-    names = [aid, f"HM_Collision_{aid}"] + [n["name"] for n in spawns + portals + zn]
-    probs += name_problems(names)
-    pts = [s["at"] for s in spawns] + [p["at"] for p in portals]
-    extras = {"wdi_area": aid, "wdi_kind": "cave", "wdi_scene": SCENE,
-              "wdi_name": f"{net.get('name', 'The Undermere')}, {sec_d.get('name', sec_d['key'])}",
-              "wdi_walk_region": walk_region(sec_d, pts), "wdi_indoor": bool(look.get("wdi_indoor", True)),
-              "wdi_baked": bool(look.get("wdi_baked", True)), "wdi_exposure": look["wdi_exposure"],
-              "fog_color": look["fog_color"], "fog_density": look["fog_density"]}
-    return {"area": aid, "extras": extras, "spawns": spawns, "portals": portals, "zones": zn, "seams": seams,
-            "closed_seams": closed, "problems": probs}
+    return probs
+
+
+def recheck_nodes(nodes: dict, sec_d: dict) -> dict:
+    """The checks that hang on where the nodes stand, (re)run on their present places: the distances
+    (place_problems) and the Area's wdi_walk_region; nodes["problems"] is the checks that do not move plus these.
+    Run by contract_nodes and again after aim_spawns has moved or turned any spawn."""
+    nodes["problems"] = list(nodes.get("static_problems", [])) + place_problems(nodes["spawns"], nodes["portals"])
+    pts = [s["at"] for s in nodes["spawns"]] + [p["at"] for p in nodes["portals"]]
+    nodes["extras"]["wdi_walk_region"] = walk_region(sec_d, pts)
+    return nodes
+
+
+def seam_travel(sec_d: dict) -> dict:
+    """{seam arrival's spawn id: the viewer's yaw of the direction of travel}: the seam plane's normal pointing into
+    this file (away from `toward`, the neighbour's side), what walk_index measures an arrival's facing against."""
+    out = {}
+    for sm in sec_d.get("seams", []):
+        if "arrival" not in sm or "plane" not in sm:
+            continue
+        pl = sm["plane"]
+        ax = 0 if pl["axis"] == "x" else 1
+        tw = pl.get("toward")
+        sign = -1.0 if tw == "+" else 1.0 if tw == "-" else \
+            (1.0 if float(sm["arrival"]["at"][ax]) >= float(pl["at"]) else -1.0)
+        d = [0.0, 0.0]
+        d[ax] = sign
+        out[f"{SCENE}_seam_{sm['id']}_{sm.get('side', 'a')}_1"] = round(yaw_of(d[0], d[1]), 6)
+    return out
 
 
 def name_problems(names: list) -> list:
@@ -248,6 +282,242 @@ def name_problems(names: list) -> list:
             out.append(f"name {n!r} is used twice")
         seen.add(n)
     return out
+
+
+# ---------------------------------------------------------------- the spawns' aim
+# A spawn's authored yaw was set from the plan: a seam arrival straight across its seam, a mouth's away from its gate,
+# the others by hand. Where the passage bends right after the seam, or the spawn stands by a chamber's wall, that
+# yaw looked point-blank at rock (the 2026-12-02 sweep: 25 arrivals filling the frame with wall). The builder now
+# casts rays at eye height into the rock you see (the shell, the collision and the formations) and keeps the authored
+# yaw only where the view has AIM_CLEAR metres of open cave ahead and is deep (AIM_KEEP); else it turns to the deepest
+# clear heading within the spawn's cone, the one nearest the authored yaw among the near-deepest. A seam arrival's cone is the contract's: it
+# faces the direction of travel within 15 degrees (docs/walk-areas.md section 6), so it turns AIM_SEAM_TOL at most;
+# a mouth's faces away from its gate (AIM_MOUTH_TOL); a chamber spawn may face anywhere. A walking spawn (not a seam
+# arrival, whose place the contract fixes) whose eye stands nearer the rock than NUDGE_NEAR is moved out, by
+# NUDGE_MAX at most, onto floor within NUDGE_DZ of its own and over PORTAL_CLEAR from every portal.
+AIM_CLEAR = 2.0        # metres of open cave the view needs ahead at eye height (the centre and +-AIM_SPREAD)
+AIM_CAP = 12.0         # metres: rays are cast this far; a farther view counts no more
+AIM_SPREAD = 10.0      # degrees either side of the centre that must be open as well
+AIM_STEP = 2.0         # degrees between the headings tried
+AIM_KEEP = 5.0         # metres: an authored view this deep (the mean across its middle) is kept
+AIM_KEEP_SHARE = 0.85  # ... or one this share of the deepest heading the spawn may turn to
+AIM_NEAR_BEST = 0.9    # a heading this share of the deepest counts as good as it (the nearest to the authored wins)
+AIM_SEAM_TOL = 14.0    # degrees: a seam arrival turns at most this off its travel (the contract allows 15)
+AIM_MOUTH_TOL = 75.0   # degrees: a mouth's spawn turns at most this off the way away from its gate
+AIM_SEAM_GAIN = 0.5    # metres: a seam arrival still short after turning keeps its yaw unless it gains this much clear
+AIM_FREE_CAP = 120.0   # degrees: a chamber spawn turns at most this off its authored yaw ...
+AIM_BLIND = 1.0        # ... unless its authored view is open for less than this (metres): then any way round
+NUDGE_NEAR = 0.5       # metres: an eye nearer the rock than this is moved out
+NUDGE_MAX = 0.6        # metres: the most a spawn is moved
+NUDGE_DZ = 0.3         # metres: the floor under the moved spawn is within this of its own
+
+
+def ray_dist(V: np.ndarray, F: np.ndarray, o, D: np.ndarray, far: float) -> np.ndarray:
+    """The distance from o along each unit direction of D (k, 3) to the first triangle of (V, F) (either side),
+    capped at far (Moller-Trumbore over the triangles within reach)."""
+    o = np.asarray(o, np.float64)
+    D = np.atleast_2d(np.asarray(D, np.float64))
+    out = np.full(len(D), float(far))
+    if not len(F):
+        return out
+    tri = V[F]
+    c = tri.mean(1)
+    r = np.sqrt(((tri - c[:, None, :]) ** 2).sum(2)).max(1)
+    tri = tri[np.sqrt(((c - o) ** 2).sum(1)) <= far + r]
+    if not len(tri):
+        return out
+    e1 = tri[:, 1] - tri[:, 0]
+    e2 = tri[:, 2] - tri[:, 0]
+    s = o - tri[:, 0]
+    q = np.cross(s, e1)
+    for i, d in enumerate(D):
+        p = np.cross(d, e2)
+        det = (e1 * p).sum(1)
+        ok = np.abs(det) > 1e-12
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        u = (s * p).sum(1) * inv
+        v = (q @ d) * inv
+        t = (q * e2).sum(1) * inv
+        hit = ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t > 1e-4) & (t < far)
+        if hit.any():
+            out[i] = float(t[hit].min())
+    return out
+
+
+def yaw_dir(yaw_deg: float) -> np.ndarray:
+    """The viewer's yaw (0 north, + left) as a plan direction in Blender axes (x east, y north)."""
+    a = math.radians(yaw_deg)
+    return np.array([-math.sin(a), math.cos(a), 0.0])
+
+
+def yaw_of(dx: float, dy: float) -> float:
+    return math.degrees(math.atan2(-dx, dy))
+
+
+def ang_diff(a: float, b: float) -> float:
+    return (a - b + 180.0) % 360.0 - 180.0
+
+
+def eye_ring(V: np.ndarray, F: np.ndarray, eye, far: float = AIM_CAP, step: float = AIM_STEP):
+    """(yaws, distances): the open distance at eye height every `step` degrees round."""
+    yaws = np.arange(0.0, 360.0, step)
+    D = np.stack([yaw_dir(y) for y in yaws])
+    return yaws, ray_dist(V, F, eye, D, far)
+
+
+def ring_view(yaws: np.ndarray, dist: np.ndarray, yaw: float, spread: float = AIM_SPREAD) -> tuple:
+    """(clear, depth) of the view at a heading: the least open distance of the centre and the rays `spread` degrees
+    either side, and the mean of five rays across that window (how far the eye sees round the frame's middle)."""
+    step = float(yaws[1] - yaws[0])
+
+    def at(off):
+        return float(dist[int(round(((yaw + off) % 360.0) / step)) % len(yaws)])
+    clear = min(at(-spread), at(0.0), at(spread))
+    depth = sum(at(f * spread) for f in (-1.0, -0.5, 0.0, 0.5, 1.0)) / 5.0
+    return clear, depth
+
+
+def best_yaw(yaws: np.ndarray, dist: np.ndarray, pref: float, tol: float, authored: float) -> tuple:
+    """(yaw, clear, depth, kept). The authored yaw stays where it is within tol of pref, its view clear for
+    AIM_CLEAR and deep (AIM_KEEP, or AIM_KEEP_SHARE of the deepest heading in the cone); else the yaw turns to the
+    deepest clear heading within tol of pref (to AIM_STEP), the nearest to the authored among the near-deepest."""
+    a_clear, a_depth = ring_view(yaws, dist, authored)
+    a_in = abs(ang_diff(authored, pref)) <= tol + 1e-9
+    n = int(math.floor(tol / AIM_STEP))
+    cands = [(pref + k * AIM_STEP,) + ring_view(yaws, dist, pref + k * AIM_STEP) for k in range(-n, n + 1)]
+    if a_in:
+        cands.append((authored, a_clear, a_depth))
+    ok = [c for c in cands if c[1] >= AIM_CLEAR - 1e-9] or cands
+    top = max(c[2] for c in ok)
+    if a_in and a_clear >= AIM_CLEAR - 1e-9 and (a_depth >= AIM_KEEP or a_depth >= AIM_KEEP_SHARE * top):
+        return float(authored), a_clear, a_depth, True
+    good = [(abs(ang_diff(c[0], authored)), c) for c in ok if c[2] >= AIM_NEAR_BEST * top]
+    _d, (y, cl, de) = min(good, key=lambda t: t[0])
+    if a_in and de <= a_depth + 1e-9 and cl <= a_clear + 1e-9:
+        return float(authored), a_clear, a_depth, True
+    return round(float((y + 180.0) % 360.0 - 180.0), 2), cl, de, False
+
+
+def free_yaw(yaws: np.ndarray, dist: np.ndarray, authored: float) -> tuple:
+    """(yaw, clear, depth, kept) for a chamber spawn: the authored yaw stays where it already sees AIM_CLEAR of open
+    cave. A blocked one turns for clearance, not depth: to the heading nearest the authored among those within
+    AIM_NEAR_BEST of the clearest (the deeper on a tie), at most AIM_FREE_CAP off the authored yaw, any way round
+    only where the authored view is open for less than AIM_BLIND. It stays where no heading is clearer."""
+    a_clear, a_depth = ring_view(yaws, dist, authored)
+    if a_clear >= AIM_CLEAR - 1e-9:
+        return float(authored), a_clear, a_depth, True
+    tol = 180.0 if a_clear < AIM_BLIND else AIM_FREE_CAP
+    n = int(math.floor(tol / AIM_STEP + 1e-9))
+    cands = [(authored + k * AIM_STEP,) + ring_view(yaws, dist, authored + k * AIM_STEP) for k in range(-n, n + 1)]
+    top = max(c[1] for c in cands)
+    if top <= a_clear + 1e-9:
+        return float(authored), a_clear, a_depth, True
+    good = [c for c in cands if c[1] >= AIM_NEAR_BEST * top]
+    y, cl, de = min(good, key=lambda c: (round(abs(ang_diff(c[0], authored)), 6), -c[2]))
+    return round(float((y + 180.0) % 360.0 - 180.0), 2), cl, de, False
+
+
+def nudge_out(V: np.ndarray, F: np.ndarray, at, eye_h: float, portals: list):
+    """A spawn whose eye stands within NUDGE_NEAR of the rock, moved straight out from it (the near rays' mean, as far
+    as needed, NUDGE_MAX at most) onto floor found within NUDGE_DZ of its own, over PORTAL_CLEAR from every portal on
+    its level and with more room round the eye than before; or None."""
+    at = np.asarray(at, np.float64)
+    eye = at + np.array([0.0, 0.0, eye_h])
+    yaws, dist = eye_ring(V, F, eye, far=2.0 * NUDGE_NEAR + NUDGE_MAX, step=10.0)
+    near = dist < NUDGE_NEAR
+    if not near.any():
+        return None
+    push = -sum(yaw_dir(float(y)) * (NUDGE_NEAR - d) for y, d in zip(yaws[near], dist[near]))
+    if float(np.linalg.norm(push[:2])) < 1e-6:
+        return None
+    push = push / float(np.linalg.norm(push))
+    step = min(NUDGE_MAX, NUDGE_NEAR - float(dist.min()) + 0.1)
+    for f in (1.0, 0.75, 0.5):
+        q = at + push * step * f
+        down = float(ray_dist(V, F, q + np.array([0.0, 0.0, eye_h]), np.array([[0.0, 0.0, -1.0]]),
+                              eye_h + NUDGE_DZ + 0.05)[0])
+        if down > eye_h + NUDGE_DZ:
+            continue
+        foot = q + np.array([0.0, 0.0, eye_h - down])
+        if any(plan_dist(foot, p) <= PORTAL_CLEAR + 0.05 and abs(foot[2] - p[2]) <= 2.0 for p in portals):
+            continue
+        _y2, d2 = eye_ring(V, F, foot + np.array([0.0, 0.0, eye_h]), far=2.0 * NUDGE_NEAR + NUDGE_MAX, step=10.0)
+        if float(d2.min()) <= float(dist.min()) + 0.05:
+            continue
+        return [round(float(v), 3) for v in foot]
+    return None
+
+
+def aim_spawns(nodes: dict, V: np.ndarray, F: np.ndarray, travel: dict | None = None) -> list:
+    """Turn (and where needed move) the contract's spawns so each looks down open cave (the block above); the
+    spawns' yaw_deg, wdi_facing_deg and at are changed in place. A seam arrival's cone is centred on its direction of
+    travel from `travel` (seam_travel: the seam plane's normal), or else on the way from its return portal. Returns a
+    row per spawn for the manifest. Rerun recheck_nodes afterwards: a moved spawn's checks are not redone here."""
+    travel = travel or {}
+    rows = []
+    portals = [p["at"] for p in nodes["portals"]]
+    mouths = [p for p in nodes["portals"] if p["extras"].get("kind") == "cave_mouth"]
+    seam_of = {s["arrival"]: s["portal"] for s in nodes["seams"]}
+    port_at = {p["id"]: p["at"] for p in nodes["portals"]}
+    for s in nodes["spawns"]:
+        mode = s["extras"].get("wdi_mode", "walk")
+        eye_h = CRAWL_EYE if mode == "crawl" else EYE
+        authored = float(s["yaw_deg"])
+        row = {"spawn": s["id"], "mode": mode, "authored": authored}
+        if s["id"] in seam_of:
+            if s["id"] in travel:
+                pref = float(travel[s["id"]])
+            else:
+                pa = port_at[seam_of[s["id"]]]
+                pref = yaw_of(s["at"][0] - pa[0], s["at"][1] - pa[1])
+            tol, row["cone"] = AIM_SEAM_TOL, "seam"
+            row["travel"] = round(pref, 2)
+        elif s["id"].startswith(f"{SCENE}_mouth_") and mouths:
+            m = min(mouths, key=lambda p: plan_dist(p["at"], s["at"]))
+            pref, tol, row["cone"] = yaw_of(s["at"][0] - m["at"][0], s["at"][1] - m["at"][1]), AIM_MOUTH_TOL, "mouth"
+        else:
+            pref, tol, row["cone"] = authored, 180.0, "free"
+        if row["cone"] != "seam" and mode == "walk":
+            q = nudge_out(V, F, s["at"], eye_h, portals)
+            if q is not None:
+                row["moved_from"] = list(s["at"])
+                s["at"] = q
+        yaws, dist = eye_ring(V, F, np.asarray(s["at"], np.float64) + np.array([0.0, 0.0, eye_h]))
+        ac, ad = ring_view(yaws, dist, authored)
+        if mode == "sidle":
+            # the viewer turns a sidling arrival to face its fissure's wall at once (traverse.ts ViewTurn.snap):
+            # its yaw is not what the walker sees, so it stays as authored
+            y, cl, de, kept = authored, ac, ad, True
+        elif row["cone"] == "free":
+            y, cl, de, kept = free_yaw(yaws, dist, authored)
+        else:
+            y, cl, de, kept = best_yaw(yaws, dist, pref, tol, authored)
+            if row["cone"] == "seam" and not kept and cl < AIM_CLEAR and cl < ac + AIM_SEAM_GAIN:
+                # still short whichever way the cone allows: no turn for less than AIM_SEAM_GAIN of clear view
+                y, cl, de, kept = authored, ac, ad, True
+        row.update(clear_authored=round(ac, 2), depth_authored=round(ad, 2), yaw=y, clear=round(cl, 2),
+                   depth=round(de, 2), kept=kept, short=cl < AIM_CLEAR and mode != "sidle")
+        if not kept:
+            s["yaw_deg"] = y
+            s["extras"]["wdi_facing_deg"] = y
+        rows.append(row)
+    return rows
+
+
+def aim_mesh(z) -> tuple:
+    """The rock the view meets, from the core's arrays: the shell, the collision and the formations but the wall cards
+    (card_faces: at most ~12 cm proud of the wall, dressed as the wall itself; left out so the aim is the fix pass's)."""
+    parts = [(z["shell_verts_q"], z["shell_faces"]), (z["coll_verts_q"], z["coll_faces"])]
+    if "form_faces" in z and len(z["form_faces"]):
+        Ff = np.asarray(z["form_faces"])
+        drop = card_faces(z["form_kind"], z["form_piece"] if "form_piece" in z else None)
+        parts.append((z["form_verts_q"], Ff[~drop]))
+    Vs, Fs, n = [], [], 0
+    for Vq, Fq in parts:
+        Vs.append(np.asarray(Vq, np.float64) / core.Q)
+        Fs.append(np.asarray(Fq, np.int64) + n)
+        n += len(Vq)
+    return np.concatenate(Vs), np.concatenate(Fs)
 
 
 def fill_points(sec_d: dict, look: dict) -> list:
@@ -913,6 +1183,10 @@ def build_shell(z: dict, sec, look: dict, out_dir: str, mouth_boxes: list, mouth
     # the ink floor's darkest-texel ratio per vertex, continuous across the materials' edges (lmap.relax_floor)
     r_mat = np.array([float(_rb().lum(MATS[m.name]["dark"] / np.maximum(MATS[m.name]["mean"], 1e-4))) for m in mats])
     r_vert = lmap.relax_floor(V, F, r_mat[fidx], float(look["ink_lift"].get("floor_blend_per_m", 0.25)))
+    vkey = np.zeros(len(V), np.int32)
+    vkey[F.ravel()] = np.repeat(fidx, 3)
+    SHELL_NEAR.clear()
+    SHELL_NEAR.update(V=V, tint=tint_lin, wet=wet_v, key=vkey, keys=list(keys))
     owner = first_chunk(z["chunk_offsets"], z["chunk_faces"], len(F))
     uv = z["shell_uv"]
     objs = []
@@ -952,6 +1226,7 @@ MOSS_FACE = 0.45   # a face whose vertices' mean moss weight is over this takes 
 MOSS_R = {"mouth": 18.0, "shaft": 9.0, "lamp": 6.0}   # metres the light of each kind of source grows moss
 MOSS: dict = {}
 SHELL_WET: dict = {}
+SHELL_NEAR: dict = {}   # the shell's vertices (V), linear albedo (tint), wetness (wet), material key (key into keys)
 
 
 def vertex_normals(V: np.ndarray, F: np.ndarray) -> np.ndarray:
@@ -1429,11 +1704,184 @@ def form_objects(z, sec, look: dict, out_dir: str) -> list:
         wet = wetv[np.searchsorted(np.unique(kv), kv)]
         wet = np.where(np.array([geo_names[int(g)] == "ice" for g in gv]), np.maximum(wet, 0.5), wet)
         Nv = vertex_normals(Vg, Fl)
-        col = form_colour(group, gv, kv, pv, Vg, Nv, geo_names, sec, look, wet, seed)
-        set_point_colour(ob, TINT_ATTR, srgb_to_lin(col))
+        col = srgb_to_lin(form_colour(group, gv, kv, pv, Vg, Nv, geo_names, sec, look, wet, seed))
+        card = card_faces(kind[fs], piece[fs])
+        if card.any() and SHELL_NEAR:
+            col, wet = relief_cards(ob, Vg, Fl, card, piece[fs], gv, col, wet, geo_names, sec, look, out_dir)
+        set_point_colour(ob, TINT_ATTR, col)
         WET[ob.name] = wet
+        FORM_FKIND[ob.name] = kind[fs]
+        FORM_FPIECE[ob.name] = piece[fs]
         objs.append(ob)
     return objs
+
+
+# The wall-mounted open sheets (flowstone sheets, shelfstone, bosses and crusts, meshy_cave_rock.OPEN_KINDS) are
+# seated in the rock you see since 98267c0f, but the sweep of 2026-12-02 still read them as flat cards pasted on the
+# wall: pale calcite rectangles (the flowstone scan, cropped per piece) on darker rock, and dark bosses and crusts.
+# Dropping them after the bake (169fe716) left their baked shadow on the wall behind as a dark imprint (the sweep of
+# 2026-12-03: under_north, under_river, under_reach ...; the 'dark blue-grey' patches are the same imprints on the
+# cooler walls). So they stay in the file, lit by the bake that saw them, but dressed as the rock they swell from
+# (relief_cards): each card vertex takes the albedo and wetness of the nearest shell vertex, each card the scan of the
+# wall material most of its vertices sit on, and its texture coordinates the shell's own projection (core.face_uv:
+# world position over the geology's repeat_m, along the card's dominant axis), so the scan runs on from the wall
+# into the swelling and the card reads as relief, not as a pasted card. The object split and the vertex order do not
+# change, so a saved bake still fits.
+# The 'cascade' showpieces are a big flowstone sheet (meshy_cave_rock wall_feature(..., big=True): 1.4-3.4 m wide,
+# up to ~0.29 m proud, on a 13 x 13 grid, 288 faces) over rimstone terraces: they keep their calcite. An ordinary card
+# is a 9 x 9 grid (128 faces), so a card-kind piece of more than CARD_PIECE_MAX faces is a showpiece.
+CARD_KINDS = ("sheet", "shelf", "boss", "crust")
+CARD_PIECE_MAX = 2 * (9 - 1) ** 2
+FORM_FKIND: dict = {}   # formation object name -> per-face formation tag (meshy_cave_rock.TAG)
+FORM_FPIECE: dict = {}  # formation object name -> per-face piece number (the core's form_piece)
+RELIEF: dict = {}       # formation object name -> {"faces": card faces dressed as rock, "scans": [scan slugs]}
+
+
+def card_faces(fkind: np.ndarray, fpiece: np.ndarray | None = None) -> np.ndarray:
+    """The faces of the wall cards (CARD_KINDS) among a formation object's per-face tags; given the per-face piece
+    numbers, a piece of more than CARD_PIECE_MAX faces (a cascade showpiece's big sheet) is not a card."""
+    fk = np.asarray(fkind)
+    out = np.isin(fk, [core.rock.TAG[k] for k in CARD_KINDS])
+    if fpiece is not None and out.any():
+        fp = np.asarray(fpiece)
+        ids, inv, cnt = np.unique(fp[out], return_inverse=True, return_counts=True)
+        big = cnt[inv] > CARD_PIECE_MAX
+        idx = np.nonzero(out)[0]
+        out[idx[big]] = False
+    return out
+
+
+def showpiece_sheets(fkind: np.ndarray, fpiece: np.ndarray) -> int:
+    """How many card-kind pieces are big enough to be showpieces (kept by card_faces)."""
+    fk, fp = np.asarray(fkind), np.asarray(fpiece)
+    m = np.isin(fk, [core.rock.TAG[k] for k in CARD_KINDS])
+    if not m.any():
+        return 0
+    _ids, cnt = np.unique(fp[m], return_counts=True)
+    return int((cnt > CARD_PIECE_MAX).sum())
+
+
+def nearest_index(P: np.ndarray, Q: np.ndarray, r: float = 1.0) -> np.ndarray:
+    """For each point of P (N, 3) the index of the nearest point of Q (M, 3): a grid of r-metre cells (no scipy in
+    Blender's Python), then a plain search for the points with nothing within r (a cell's neighbours hold every point
+    within r, not every nearest)."""
+    P, Q = np.asarray(P, np.float64), np.asarray(Q, np.float64)
+    best = np.full(len(P), np.inf)
+    idx = np.zeros(len(P), np.int64)
+    if not len(P) or not len(Q):
+        return idx
+    K = np.int64(1 << 20)
+
+    def key(c):
+        return ((c[:, 0] + 512) * K + (c[:, 1] + 512)) * K + (c[:, 2] + 512)
+    kq = key(np.floor(Q / r).astype(np.int64))
+    o = np.argsort(kq, kind="stable")
+    ks = kq[o]
+    cp = np.floor(P / r).astype(np.int64)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                kk = key(cp + np.array([dx, dy, dz]))
+                lo = np.searchsorted(ks, kk, "left")
+                hi = np.searchsorted(ks, kk, "right")
+                for t in range(int((hi - lo).max()) if len(lo) else 0):
+                    ok = lo + t < hi
+                    if not ok.any():
+                        break
+                    j = o[np.where(ok, lo + t, 0)]
+                    d = ((P - Q[j]) ** 2).sum(1)
+                    better = ok & (d < best)
+                    best = np.where(better, d, best)
+                    idx = np.where(better, j, idx)
+    for i in np.nonzero(~(best <= r * r))[0]:   # nothing within r: a nearer point may sit beyond the cells searched
+        idx[i] = int(np.argmin(((Q - P[i]) ** 2).sum(1)))
+    return idx
+
+
+def wall_key(key: str) -> str:
+    """A shell material key's wall form ('<kit>_floor' -> '<kit>_wall'): a card hangs on a wall."""
+    kit, part = key.rsplit("_", 1)
+    return f"{kit}_wall" if part == "floor" else key
+
+
+def relief_rows(V: np.ndarray, F: np.ndarray, card: np.ndarray, fpiece: np.ndarray, repeat_f: np.ndarray,
+                near: dict) -> dict:
+    """The rock a formation object's wall cards are dressed in (no Blender): `card` the card faces, `fpiece` every
+    face's piece, `repeat_f` every face's metres per scan repeat, `near` the shell (SHELL_NEAR: V, tint, wet, key,
+    keys). Returns the card vertices (bool), their linear albedo and wetness from the nearest shell vertex (rows for
+    every vertex; only the card ones are meant), each card face's wall material key (majority of its piece's
+    vertices) and each card face's corners' texture coordinates (core.face_uv's projection along the piece's dominant
+    axis: card faces x 3 x 2)."""
+    V, F = np.asarray(V, np.float64), np.asarray(F, np.int64)
+    card = np.asarray(card, bool)
+    cf = np.nonzero(card)[0]
+    verts = np.zeros(len(V), bool)
+    verts[F[cf].ravel()] = True
+    vi = np.nonzero(verts)[0]
+    j = nearest_index(V[vi], near["V"])
+    tint = np.zeros((len(V), 3))
+    wet = np.zeros(len(V))
+    tint[vi] = np.asarray(near["tint"])[j]
+    wet[vi] = np.asarray(near["wet"])[j]
+    vkey = np.full(len(V), -1, np.int64)
+    vkey[vi] = np.asarray(near["key"])[j]
+    keys = [wall_key(k) for k in near["keys"]]
+    fp = np.asarray(fpiece)[cf]
+    a, b, c = V[F[cf, 0]], V[F[cf, 1]], V[F[cf, 2]]
+    n = np.cross(b - a, c - a)
+    face_key = np.empty(len(cf), object)
+    axis = np.zeros(len(cf), np.int64)
+    for p in np.unique(fp):
+        m = fp == p
+        pv = np.unique(F[cf[m]].ravel())
+        votes = {}
+        for k in vkey[pv]:
+            votes[keys[int(k)]] = votes.get(keys[int(k)], 0) + 1
+        face_key[m] = max(sorted(votes), key=lambda k_: votes[k_])
+        axis[m] = int(np.argmax(np.abs(n[m].sum(0))))
+    uv, _ax = core.face_uv(V, F[cf], np.asarray(repeat_f, np.float64)[cf], axis)
+    return {"verts": verts, "tint": tint, "wet": wet, "faces": cf, "face_key": face_key.astype(str), "uv": uv}
+
+
+def relief_cards(ob, V: np.ndarray, F: np.ndarray, card: np.ndarray, fpiece: np.ndarray, gv: np.ndarray,
+                 col: np.ndarray, wet: np.ndarray, geo_names: list, sec, look: dict, out_dir: str) -> tuple:
+    """Dress a formation object's wall cards as the rock they swell from (relief_rows): the wall's scan as more
+    material slots, the shell's projection as their texture coordinates, the scan factor per vertex; returns the
+    linear albedo and wetness rows with the card vertices' replaced."""
+    rep_g = np.array([float(sec.geo_of(nm)[1]["repeat_m"]) for nm in geo_names])
+    rel = relief_rows(V, F, card, fpiece, rep_g[np.asarray(gv)[np.asarray(F)[:, 0]]], SHELL_NEAR)
+    kits = look["kits"]
+    me = ob.data
+    slugs = sorted({scan_of(k, kits) for k in rel["face_key"]})
+    base = len(me.materials)
+    fac = np.array(TEXFAC[ob.name], np.float64, copy=True)
+    for slug in slugs:
+        me.materials.append(piece_material(slug, look, out_dir)["mat"])
+    slot = {s_: base + i for i, s_ in enumerate(slugs)}
+    fmat = np.zeros(len(me.polygons), np.int32)
+    me.polygons.foreach_get("material_index", fmat)
+    fslug = np.array([scan_of(k, kits) for k in rel["face_key"]])
+    fmat[rel["faces"]] = [slot[s_] for s_ in fslug]
+    me.polygons.foreach_set("material_index", fmat)
+    for s_ in slugs:
+        vs = np.unique(np.asarray(F)[rel["faces"][fslug == s_]].ravel())
+        fac[vs] = 1.0 / np.maximum(MATS[f"cave_piece_{s_}"]["mean"], 1e-4)
+    TEXFAC[ob.name] = fac
+    lay = me.uv_layers[0]
+    uv = np.empty(len(me.loops) * 2, np.float32)
+    lay.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 3, 2)   # from_pydata's triangles: three loops per face, in face order
+    uv[rel["faces"]] = rel["uv"]
+    lay.data.foreach_set("uv", uv.ravel())
+    me.update()
+    m = rel["verts"]
+    col = np.array(col, np.float64, copy=True)
+    wet = np.array(wet, np.float64, copy=True)
+    col[m] = rel["tint"][m]
+    wet[m] = rel["wet"][m]
+    RELIEF[ob.name] = {"faces": int(len(rel["faces"])), "scans": slugs}
+    CARD_ROWS[ob.name] = (np.asarray(rel["faces"], np.int64), np.asarray(rel["face_key"]).astype(str), m)
+    return col, wet
 
 
 TEXFAC: dict = {}     # object name -> per-vertex 1 / scan mean (linear), so texture x COLOR_0 averages to the albedo
@@ -1480,18 +1928,23 @@ def box_uvs(V, F, repeat: float):
     return (np.take_along_axis(corners, pick[:, None, :].repeat(3, axis=1), axis=2) / repeat).reshape(-1, 2)
 
 
-def textured(name: str, V, F, slug: str, albedo_hex: str, look: dict, out_dir: str, repeat: float = 1.5, uvs=None):
-    """A small mesh with one scanned material (kerbs, decks, the outcrop, the snow), baked like the shell."""
-    key = f"piece_{slug}"
-    if f"cave_{key}" not in MATS:
+def piece_material(slug: str, look: dict, out_dir: str) -> dict:
+    """The vertex-lit scanned material of a scan (`cave_piece_<slug>`, made once): its MATS row."""
+    key = f"cave_piece_{slug}"
+    if key not in MATS:
         sc = derive_scan(slug, out_dir, float(look["ink_lift"]["dark_percentile"]),
                          float(look["ink_lift"].get("texture_lift", 0.45)), float(look["ink_lift"]["margin_luma"]))
-        m = bpy.data.materials.new(f"cave_{key}")
+        m = bpy.data.materials.new(key)
         m.use_nodes = True
         bake_tree(m)
         MATS[m.name] = {"mat": m, "scan": slug, "kind": "rock", "image": sc["image"], "mean": sc["mean"],
                         "dark": sc["dark"], "ratio": sc["ratio"], "rel_r3": sc["rel_r3"]}
-    md = MATS[f"cave_{key}"]
+    return MATS[key]
+
+
+def textured(name: str, V, F, slug: str, albedo_hex: str, look: dict, out_dir: str, repeat: float = 1.5, uvs=None):
+    """A small mesh with one scanned material (kerbs, decks, the outcrop, the snow), baked like the shell."""
+    md = piece_material(slug, look, out_dir)
     ob = mesh_object(name, V, F, "cave", uvs=box_uvs(np.asarray(V, float), np.asarray(F), repeat) if uvs is None else uvs,
                      mats=[md["mat"]])
     alb = np.tile(hex_lin(albedo_hex), (len(ob.data.vertices), 1))
@@ -1698,8 +2151,9 @@ def water_grey(Lw: np.ndarray) -> np.ndarray:
 
 
 def water_colour(Lw: np.ndarray, look: dict, E: float, k: float) -> tuple:
-    """COLOR_0 for water (no texture: the colour is the light's grey (water_grey) times WATER, times k as the rock's
-    is), its display held at or over the ink floor; returns (rows, report)."""
+    """The water's light for COLOR_0 (the light's grey (water_grey) times k, as the rock's is; WATER itself is the
+    material's texture, water_image), its display held at or over the ink floor; returns (rows, report). The rows
+    are not yet scaled under 1: water_objects does that for the section's water together."""
     R = _rb()
     alb = np.tile(hex_lin(WATER), (len(Lw), 1))
     ink_t = (float(R.lum(np.array(INK, float))) + float(look["ink_lift"]["margin_luma"])) / 255.0
@@ -1714,7 +2168,7 @@ def water_colour(Lw: np.ndarray, look: dict, E: float, k: float) -> tuple:
     hot = want < d - 1e-6
     if hot.any():
         L2[hot] *= R.solve_display(E * alb[hot] * L2[hot], want[hot], lo=1e-4, hi=1.0, iters=40)[:, None]
-    c0, _f, _n = unit_colour(L2 * k * alb)
+    c0 = L2 * k
     disp = R.agx(E * alb * L2)
     rep = {"vertices": int(len(c0)), "display_luma": {f"p{q}": round(float(np.percentile(R.lum(disp), q)), 4)
                                                       for q in (5, 50, 95)} if len(c0) else {},
@@ -1723,22 +2177,22 @@ def water_colour(Lw: np.ndarray, look: dict, E: float, k: float) -> tuple:
     return c0, rep
 
 
-def water_tree(m) -> None:
-    """The water's export tree: an emission of its COLOR_0 alone (no texture), the unlit shape the glTF exporter
-    writes as KHR_materials_unlit (as the grille's iron)."""
-    nt = m.node_tree
-    nt.nodes.clear()
-    o_ = nt.nodes.new("ShaderNodeOutputMaterial")
-    em = nt.nodes.new("ShaderNodeEmission")
-    lp = nt.nodes.new("ShaderNodeLightPath")
-    mx = nt.nodes.new("ShaderNodeMixShader")
-    vc = nt.nodes.new("ShaderNodeVertexColor")
-    vc.layer_name = ATTR
-    nt.links.new(vc.outputs["Color"], em.inputs["Color"])
-    nt.links.new(lp.outputs["Is Camera Ray"], mx.inputs[0])
-    nt.links.new(nt.nodes.new("ShaderNodeBsdfTransparent").outputs[0], mx.inputs[1])
-    nt.links.new(em.outputs[0], mx.inputs[2])
-    nt.links.new(mx.outputs[0], o_.inputs["Surface"])
+def water_image(lin) -> "bpy.types.Image":
+    """A 4 x 4 texture of one linear colour (sRGB, packed): the water's albedo for the unlit export tree. With no
+    texture the water's base colour was white, and the viewer's lantern, which lights the base colour (apps/walk
+    lantern.ts), drew a lit stream as a pale beige slab (owner, 2026-12-01: the Drowned Reach)."""
+    lin = np.clip(np.asarray(lin, np.float64), 0.0, 1.0)
+    srgb = np.where(lin <= 0.0031308, 12.92 * lin, 1.055 * np.power(lin, 1 / 2.4) - 0.055)
+    img = bpy.data.images.new("cave_water_albedo", 4, 4, alpha=False)
+    img.colorspace_settings.name = "sRGB"
+    rgba = np.ones((16, 4), np.float32)
+    rgba[:, :3] = srgb
+    img.pixels.foreach_set(rgba.ravel())
+    img.filepath_raw = os.path.join(tempfile.mkdtemp(prefix="wdi_water_"), "cave_water_albedo.png")
+    img.file_format = "PNG"
+    img.save()
+    img.pack()
+    return img
 
 
 def water_objects(sec, look: dict, E: float, k: float, objs: list) -> tuple:
@@ -1762,19 +2216,30 @@ def water_objects(sec, look: dict, E: float, k: float, objs: list) -> tuple:
         m.use_nodes = True
         MATS["cave_water"] = {"mat": m, "scan": "water", "kind": "water"}
     mat = MATS["cave_water"]["mat"]
-    obs, rep = [], {}
+    obs, rep, rows = [], {}, []
     for s in surf:
-        ob = mesh_object(f"um_{sec.key}_water_{s['id']}", s["V"], s["F"], "cave", mats=[mat])
+        # one UV at the texture's corner for every corner: the albedo texture is one colour
+        ob = mesh_object(f"um_{sec.key}_water_{s['id']}", s["V"], s["F"], "cave", mats=[mat],
+                         uvs=np.full((len(s["F"]) * 3, 2), 0.5, np.float32))
         c0, r = water_colour(water_light(s["V"], P, L), look, E, k)
-        me = ob.data
-        a = me.color_attributes.new(ATTR, "FLOAT_COLOR", "POINT")
-        rgba = np.ones((len(me.vertices), 4), np.float32)
-        rgba[:, :3] = c0
-        a.data.foreach_set("color", rgba.ravel())
+        rows.append(c0)
         area = float(np.abs(np.cross(s["V"][s["F"][:, 1]] - s["V"][s["F"][:, 0]],
                                      s["V"][s["F"][:, 2]] - s["V"][s["F"][:, 0]])[:, 2]).sum() * 0.5)
         rep[s["id"]] = dict(r, kind=s["kind"], triangles=int(len(s["F"])), area_m2=round(area, 1))
         obs.append(ob)
+    # The light goes in COLOR_0 (clipped at 1 by the export) and WATER in the texture: where the light passes 1 the
+    # texture takes the excess (s), so texture x COLOR_0 is the light times WATER as before, s at most 1 / WATER.
+    alb = hex_lin(WATER)
+    top = max([float(c.max()) for c in rows if len(c)] or [1.0])
+    scale = float(min(max(1.0, top), 1.0 / float(alb.max())))
+    for ob, c0 in zip(obs, rows):
+        me = ob.data
+        a = me.color_attributes.new(ATTR, "FLOAT_COLOR", "POINT")
+        rgba = np.ones((len(me.vertices), 4), np.float32)
+        rgba[:, :3], _f, _n = unit_colour(c0 / scale)
+        a.data.foreach_set("color", rgba.ravel())
+    MATS["cave_water"]["image"] = water_image(alb * scale)
+    rep["_texture"] = dict(albedo_scale=round(scale, 4), light_max=round(top, 4))
     return obs, rep
 
 
@@ -1817,6 +2282,28 @@ def guard_pieces(z: dict, sec, look: dict, out_dir: str) -> list:
     if rail_parts or deck_parts:
         V, F = merge(rail_parts + deck_parts)
         out.append(textured(f"um_{sec.key}_timber", V, F, kits["timber"], TIMBER, look, out_dir, repeat=1.2))
+    return out
+
+
+VISTA_SNOW = "#B4B1AA"     # the snow beyond a gate's grille (the look's sky snow, #C8D2E6, read lilac under the sky)
+VISTA_GRAVEL = "#8C8478"   # the Adit cutting's gravel
+VISTA_WALL = "#857F74"     # the dry-stone and ravine walls beyond a grille (were #7E7A70 and #8A857A, read lilac too)
+LAMP_GLASS_HALF = (0.05, 0.05, 0.075)   # metres: the gate lamp's glass, inside an iron cage (was a 14 cm peach box)
+# the glass's emitter (linear, at most 1): a lantern's yellow-white, #E8D2AA through the viewer's exposure and AgX. The
+# look's glass_emit, [1, 0.2, 0] (#F0B481), read peach inside the cage (review of round 3, 2026-12-04)
+LAMP_GLASS_EMIT = (1.0, 0.55, 0.1)
+
+
+def lamp_cage(lamp_at, along) -> list:
+    """The gate lamp's iron cage round its glass: four corner bars and a band at mid height."""
+    hx, hy, hz = LAMP_GLASS_HALF
+    out = []
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            u = np.array([along[0], along[1]]) * sx * (hx + 0.012) + np.array([-along[1], along[0]]) * sy * (hy + 0.012)
+            out.append(box_mesh((lamp_at[0] + u[0], lamp_at[1] + u[1], lamp_at[2]), 0.01, 0.01, hz + 0.02,
+                                along[0], along[1]))
+    out.append(box_mesh((lamp_at[0], lamp_at[1], lamp_at[2]), hx + 0.02, hy + 0.02, 0.008, along[0], along[1]))
     return out
 
 
@@ -1873,8 +2360,8 @@ def gate_piece(sec, look: dict, out_dir: str, design_gate: dict | None) -> dict:
     # the lamp: a glass on the cave side above the grille, lit (an emitter at the look's lamp glass colour), under
     # an iron cap, on an iron base and a bracket back to the grille's top rail; the bake's lamp stands inside it
     lamp_at = np.array([gmid[0] + 0.25 * inward[0], gmid[1] + 0.25 * inward[1], gz + 2.05])
-    hv, hf = box_mesh(tuple(lamp_at), 0.07, 0.07, 0.09, along[0], along[1])
-    glass_c = np.array(look["lamp"]["glass_emit"], float)
+    hv, hf = box_mesh(tuple(lamp_at), *LAMP_GLASS_HALF, along[0], along[1])
+    glass_c = np.array(LAMP_GLASS_EMIT, float)
     glass = flat_material("cave_lamp_glass", glass_c, emit=False)
     MATS[glass.name] = {"mat": glass, "kind": "emit_raw", "colour": glass_c}
     housing = mesh_object(f"um_{sec.key}_lamp", hv, hf, "cave", mats=[glass])
@@ -1885,7 +2372,7 @@ def gate_piece(sec, look: dict, out_dir: str, design_gate: dict | None) -> dict:
           box_mesh((gmid[0] + 0.125 * inward[0], gmid[1] + 0.125 * inward[1], gz + 1.95), 0.015, 0.125, 0.015,
                    along[0], along[1]),
           box_mesh((lamp_at[0], lamp_at[1], 0.5 * (gz + 1.95 + lamp_at[2] - 0.12)), 0.015, 0.015,
-                   0.5 * (lamp_at[2] - 0.12 - gz - 1.95) + 0.015, along[0], along[1])]
+                   0.5 * (lamp_at[2] - 0.12 - gz - 1.95) + 0.015, along[0], along[1])] + lamp_cage(lamp_at, along)
     iv, if_ = merge(ip)
     iron_c = np.array(look["lamp"]["iron_emit"], float)
     lamp_iron = flat_material("cave_lamp_iron", iron_c, emit=False)
@@ -1945,8 +2432,16 @@ def gate_piece(sec, look: dict, out_dir: str, design_gate: dict | None) -> dict:
     else:
         sv = np.array([pt(cu - R, g0), pt(cu + R, g0), pt(cu + R, g0 - 1.5, far), pt(cu - R, g0 - 1.5, far)])
         sf = [(0, 1, 2), (0, 2, 3)]
-    snow = textured(f"um_{sec.key}_vista_snow", sv, facing(sv, sf, (0, 0, 1)),
-                    look["kits"]["snow"], look["sky"]["snow"], look, out_dir, repeat=3.0)
+    # the ground beyond the grille: the sweep of 2026-12-04 read the pale snow under the bake's blue sky as a lilac
+    # corridor, a placeholder. The Adit's cutting is the quarried gravel of its mouth kit (mouth_adit's floor scan);
+    # the other gates' snow keeps its scan at a grey, a little warm, that the moonlight does not turn lilac
+    if gtype == "adit":
+        g_slug = look["kits"][mouth_kit_name(look["kits"], design_gate)]["floor"]
+        g_alb = VISTA_GRAVEL
+    else:
+        g_slug, g_alb = look["kits"]["snow"], VISTA_SNOW
+    snow = textured(f"um_{sec.key}_vista_snow", sv, facing(sv, sf, (0, 0, 1)), g_slug, g_alb, look, out_dir,
+                    repeat=3.0)
     out["extras"], out["extra_coll"] = gate_extras(sec, look, out_dir, design_gate, fr, gz, gmid, inward, along, W)
     bd = hex_lin(look["sky"]["backdrop_display"])
     back = flat_material("cave_vista_sky", bd)
@@ -2056,7 +2551,7 @@ def gate_extras(sec, look: dict, out_dir: str, gate_d: dict, fr: dict, gz: float
             wp.append((np.array(Vw, float), np.array(Fw)))
         V, F = merge(wp)
         objs.append(textured(f"um_{sec.key}_vista_walls", V, facing_out(V, F),
-                             kits[mouth_kit_name(kits, gate_d)]["wall"], "#7E7A70", look, out_dir, repeat=1.5))
+                             kits[mouth_kit_name(kits, gate_d)]["wall"], VISTA_WALL, look, out_dir, repeat=1.5))
     elif t == "arch":
         # the icicle fringe on the arch's lip, just outside the grille: cones hung from the roof the field finds
         rng = np.random.default_rng(20261121)
@@ -2092,7 +2587,7 @@ def gate_extras(sec, look: dict, out_dir: str, gate_d: dict, fr: dict, gz: float
         V, F = merge(rw)
         F = facing_point(V, F, g2 - 8.0 * inw + np.array([0, 0, 2.0]))
         objs.append(textured(f"um_{sec.key}_vista_ravine", V, F, kits[mouth_kit_name(kits, gate_d)]["wall"],
-                             "#8A857A", look, out_dir, repeat=3.0))
+                             VISTA_WALL, look, out_dir, repeat=3.0))
         # the broken trestle across the ravine: two bents (the far one has lost a leg), a snapped stringer hanging
         tp = []
         deck = gz + 7.0
@@ -3092,6 +3587,501 @@ def seam_vertex_faces(shell: list, planes: list) -> dict:
     return rep
 
 
+# ---------------------------------------------------------------- the stubs' far ends and the wall cards, after the light
+
+# A seam stub is the neighbour's passage meshed stub_m past the plane and then open: the viewer draws the hole at its
+# far end in the clear colour (the ink), and the sweep of 2026-12-04 read it as a flat navy rectangle closing every
+# crawl and tunnel at a seam, because the lantern and the stitched light keep the stub's rock lit right up to the hole.
+# So the stub's rock fades towards the ink along its length: its vertex light (the stub is drawn vertex-lit: the
+# page's seam weight is 0 over the whole stub, so seam_vertex_faces moved every stub face to its `_seamv` copy) falls from STUB_FADE_START past the plane to STUB_FADE_END before the far end,
+# by STUB_FADE_MAX at most, and `_occl` rises with it (the lantern is scaled by mix(1, 1 - occl, 0.9)). The first smoke
+# (2026-12-04) faded only the last 2.4 m to nothing: where a stub runs into a bend its far wall went flat ink at once
+# behind lit tube walls, a hard navy rectangle again (under_rising, domes_rising_b 180). Over the whole stub, and
+# keeping a little of the light, the passage darkens as it goes and the far rock keeps a trace of its grain, and the
+# hole meets rock already near the ink. The stitch band (SEAM_BAND, 1 m) is left alone: both files share it. Only this
+# file's stub changes: the walker never stands in it (the seam wall is 1.65 m behind the arrival) and the neighbour's
+# file has its own passage there. A stub that bends (rays down its middle hit rock before its far end) shows its far
+# wall face on. Near the plane (the Adit's levels_adit, 3.6 m) the lantern still reaches it and the full fade reads as
+# the passage going dark round the bend (accepted in the review of round 3); far down a long crawl (under_rising,
+# domes_rising_b 180, 7.8 m) only the vertex light shows it, and the full fade made it a near-black rounded plug
+# with a hard edge. So a bent stub's fade is at most STUB_FADE_MAX for a bend wall within STUB_BEND_NEAR of the
+# plane, falling to STUB_BEND_MAX for one at STUB_BEND_FAR or beyond: the far wall stays a dim lit wall.
+STUB_FADE_START = 1.0   # metres past the plane where the fade begins (past the stitch band)
+STUB_FADE_END = 0.3     # metres before the stub's far end where it is complete
+STUB_FADE_MAX = 0.85    # the share of the light taken off at the far end (the ink floor holds the rest over the ink)
+STUB_FADE_SIDE = 0.6    # metres round the seam window (the stub's rock closes at STUB_CLIP) a vertex may lie and fade
+STUB_OPEN_FROM = 0.3    # metres past the plane the straightness rays start
+STUB_OPEN_SLACK = 0.1   # metres short of the stub's end a ray may stop and still count as reaching the hole
+STUB_OPEN_SHARE = 0.6   # the share of the rays that must reach that far for the stub to count as straight
+STUB_BEND_NEAR = 4.0    # metres past the plane: a bend wall this near takes the full fade
+STUB_BEND_FAR = 7.0     # metres past the plane: a bend wall this far or farther takes STUB_BEND_MAX
+STUB_BEND_MAX = 0.45    # the fade's most on a far bend wall (it keeps over half its light)
+STUB_HOLE_TOL = 0.2     # metres from a stub's far face where its open end's boundary edges lie
+# Round 4 (2026-12-05): the sweep of round 3b still read a navy rectangle at five stub ends (north_highlevel_b,
+# well_north_a, well_white_b, reach_spar_b, reach_bottom_b). A full fade on a straight stub did not hide it (round 4's
+# smoke, under_highlevel 180: the hole stays a flat navy plate under the lantern and the mist), nor on a bent one
+# with a partly open end (under_rising 180: a near-black plug). So round 4 ends every stub in rock in the sections
+# (stub_m set where the neighbour's passage has left the window's prism; tests/test_cave_build.py
+# test_every_stub_ends_in_rock), and stub_hole reports any far face still open.
+
+
+def stub_ends(sec_d: dict) -> list:
+    """Each seam with a stub: (seam id, axis, plane, sign towards the stub, stub length, fade length, window)."""
+    rows = []
+    for sm in sec_d.get("seams", []):
+        stub = float(sm.get("stub_m", 0.0))
+        if stub <= 0.0:
+            continue
+        ax = 0 if sm["plane"]["axis"] == "x" else 1
+        sign = 1.0 if sm["plane"].get("toward", "+") == "+" else -1.0
+        L = max(stub - STUB_FADE_END - STUB_FADE_START, 0.5)
+        rows.append((sm["id"], ax, float(sm["plane"]["at"]), sign, stub, L, tuple(float(v) for v in sm["window"])))
+    return rows
+
+
+def stub_fade_weight(P: np.ndarray, ends: list) -> np.ndarray:
+    """0 to STUB_FADE_MAX per point (or the row's own most, an 8th field: bent_fade_max): how far it has faded to the
+    ink (the most at the stub's far end; 0 before the fade and outside every stub's prism: past the plane by 0 to
+    stub + 0.5 m, within STUB_FADE_SIDE of the window)."""
+    P = np.asarray(P, np.float64)
+    w = np.zeros(len(P))
+    for row in ends:
+        _sid, ax, at, sign, stub, L, (u0, z0, u1, z1) = row[:7]
+        top = float(row[7]) if len(row) > 7 else STUB_FADE_MAX
+        s = (P[:, ax] - at) * sign
+        m = STUB_FADE_SIDE
+        inside = ((s > 0.0) & (s <= stub + 0.5) & (P[:, 1 - ax] >= u0 - m) & (P[:, 1 - ax] <= u1 + m)
+                  & (P[:, 2] >= z0 - m) & (P[:, 2] <= z1 + m))
+        t = np.clip((s - (stub - STUB_FADE_END - L)) / max(L, 1e-6), 0.0, 1.0)
+        w = np.maximum(w, np.where(inside, top * t * t * (3.0 - 2.0 * t), 0.0))
+    return w
+
+
+def _point_rgba(o) -> np.ndarray:
+    a = o.data.color_attributes[ATTR]
+    rgba = np.empty(len(a.data) * 4, np.float32)
+    a.data.foreach_get("color", rgba)
+    return rgba.reshape(-1, 4)
+
+
+def _point_occl(o) -> np.ndarray:
+    me = o.data
+    if OCCL not in me.attributes:
+        return np.zeros(len(me.vertices))
+    v = np.empty(len(me.vertices), np.float32)
+    me.attributes[OCCL].data.foreach_get("value", v)
+    return v.astype(np.float64)
+
+
+def _verts(o) -> np.ndarray:
+    co = np.empty(len(o.data.vertices) * 3, np.float32)
+    o.data.vertices.foreach_get("co", co)
+    return co.reshape(-1, 3).astype(np.float64)
+
+
+def _point_light(o) -> bool:
+    return o.type == "MESH" and ATTR in o.data.color_attributes and o.data.color_attributes[ATTR].domain == "POINT"
+
+
+VISTA_NEUTRAL = 0.9                   # the share of the way a vista piece's light is taken to the village's blue ink
+VISTA_INK = (0.026, 0.034, 0.058)     # its hue: the village sections' fog_color (walk-index, Area_village_* extras)
+
+
+def neutral_rows(rgb: np.ndarray, share: float = VISTA_NEUTRAL) -> np.ndarray:
+    """Light rows taken `share` of the way to VISTA_INK's hue at their own luminance (no Blender)."""
+    rgb = np.asarray(rgb, np.float64)
+    g = np.array(VISTA_INK)
+    lum = rgb @ np.array([0.2126, 0.7152, 0.0722])
+    ink = lum[:, None] * g[None, :] / float(g @ np.array([0.2126, 0.7152, 0.0722]))
+    return (1.0 - share) * rgb + share * ink
+
+
+def neutral_vista(objs: list) -> int:
+    """The world beyond a gate's grille (the `_vista_` pieces: snow or gravel, the cutting's and the ravine's walls)
+    lit by the bake's night sky came out a saturated blue, which the sweep of 2026-12-04 read as a lilac corridor;
+    round 3 took it to a warm grey, which round 3b's sweep read as a grey world where the village is blue (mouth_adit
+    90, the Rising's mouth 180 and 90). So its COLOR_0 is taken most of the way to the village's own blue ink (its
+    fog's hue: green over red, so the lilac guard keeps it) at the same luminance. Returns the objects."""
+    n = 0
+    for o in objs:
+        if "_vista_" not in o.name or not _point_light(o):
+            continue
+        rgba = _point_rgba(o)
+        rgba[:, :3] = np.clip(neutral_rows(rgba[:, :3]), 0.0, 1.0)
+        o.data.color_attributes[ATTR].data.foreach_set("color", rgba.ravel())
+        n += 1
+    return n
+
+
+def stub_rays(end: tuple) -> tuple:
+    """The straightness rays of a stub (stub_ends' row): origins STUB_OPEN_FROM past the plane over the window's
+    middle (its centre and four points a quarter of the way out, across and up) and the direction along the stub."""
+    _sid, ax, at, sign, _stub, _L, (u0, z0, u1, z1) = end
+    uc, zc, du, dz = 0.5 * (u0 + u1), 0.5 * (z0 + z1), 0.25 * (u1 - u0), 0.25 * (z1 - z0)
+    O = []
+    for u, z in ((uc, zc), (uc - du, zc), (uc + du, zc), (uc, zc - dz), (uc, zc + dz)):
+        q = np.zeros(3)
+        q[ax], q[1 - ax], q[2] = at + sign * STUB_OPEN_FROM, u, z
+        O.append(q)
+    D = np.zeros(3)
+    D[ax] = sign
+    return np.array(O), D
+
+
+def stub_open(V: np.ndarray, F: np.ndarray, end: tuple) -> tuple:
+    """Whether a stub runs straight to its hole (most of its rays reach within STUB_OPEN_SLACK of its far end
+    without hitting rock), and the rays' free lengths."""
+    stub = float(end[4])
+    O, D = stub_rays(end)
+    want = stub - STUB_OPEN_FROM - STUB_OPEN_SLACK
+    free = np.array([float(ray_dist(V, F, o_, D[None, :], stub + 1.0)[0]) for o_ in O])
+    return bool((free >= want).mean() >= STUB_OPEN_SHARE), free
+
+
+def stub_hole(V: np.ndarray, F: np.ndarray, end: tuple, cell: float = 0.125) -> int:
+    """The boundary edges of the shell (V, F) at a stub's far face (within STUB_HOLE_TOL of it, over the window plus
+    STUB_FADE_SIDE): how open its far end is (0 when it ends in rock)."""
+    _sid, ax, at, sign, stub, _L, (u0, z0, u1, z1) = end[:7]
+    F = np.asarray(F, np.int64)
+    E = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
+    key = E[:, 0] * (int(len(V)) + 1) + E[:, 1]
+    u, c = np.unique(key, return_counts=True)
+    b = u[c == 1]
+    if not len(b):
+        return 0
+    B = np.stack([b // (int(len(V)) + 1), b % (int(len(V)) + 1)], 1)
+    P = 0.5 * (V[B[:, 0]] + V[B[:, 1]])
+    s_far = float(stub) + (cell if sign > 0 else 0.0)
+    s = (P[:, ax] - at) * sign
+    m = STUB_FADE_SIDE
+    sel = ((np.abs(s - s_far) <= STUB_HOLE_TOL) & (P[:, 1 - ax] >= u0 - m) & (P[:, 1 - ax] <= u1 + m)
+           & (P[:, 2] >= z0 - m) & (P[:, 2] <= z1 + m))
+    return int(sel.sum())
+
+
+def bent_fade_max(hit: float) -> float:
+    """The fade's most on a bent stub whose bend wall lies `hit` metres past the plane (the block above)."""
+    t = float(np.clip((hit - STUB_BEND_NEAR) / (STUB_BEND_FAR - STUB_BEND_NEAR), 0.0, 1.0))
+    return STUB_FADE_MAX + (STUB_BEND_MAX - STUB_FADE_MAX) * t
+
+
+def fade_stubs(objs: list, ends: list, shell: list = ()) -> dict:
+    """The stubs' far ends faded into the ink (the block above): a straight stub (stub_open) by STUB_FADE_MAX, a bent
+    one by at most bent_fade_max of its bend wall's distance, COLOR_0 times 1 - w and `_occl` at least w. Each stub's
+    report gives stub_hole's count of open edges at its far face (0 when it ends in rock)."""
+    rep = {"vertices": 0, "objects": 0, "stubs": {}}
+    if not ends:
+        return rep
+    shell = [o for o in shell if o.type == "MESH"]
+    if shell:
+        Vs, Fs, n0 = [], [], 0
+        for o in shell:
+            v = _verts(o)
+            lp = np.empty(len(o.data.loops), np.int32)
+            o.data.loops.foreach_get("vertex_index", lp)
+            Vs.append(v)
+            Fs.append(lp.reshape(-1, 3).astype(np.int64) + n0)
+            n0 += len(v)
+        V, F = np.concatenate(Vs), np.concatenate(Fs)
+        keep = []
+        for e in ends:
+            ok, free = stub_open(V, F, e)
+            hole = stub_hole(V, F, e)
+            top = STUB_FADE_MAX if ok else bent_fade_max(STUB_OPEN_FROM + float(np.median(free)))
+            rep["stubs"][e[0]] = {"straight": ok, "hole_edges": hole, "free_m": [round(float(x), 2) for x in free],
+                                  "stub_m": e[4], "fade_max": round(top, 3)}
+            keep.append(tuple(e[:7]) + (top,))
+        ends = keep
+    if not ends:
+        return rep
+    for o in objs:
+        if not _point_light(o):
+            continue
+        w = stub_fade_weight(_verts(o), ends)
+        if not (w > 0).any():
+            continue
+        rgba = _point_rgba(o)
+        rgba[:, :3] *= (1.0 - w)[:, None].astype(np.float32)
+        o.data.color_attributes[ATTR].data.foreach_set("color", rgba.ravel())
+        set_occlusion(o, 1.0 - np.maximum(_point_occl(o), w))
+        rep["vertices"] += int((w > 0).sum())
+        rep["objects"] += 1
+    return rep
+
+
+# Round 5 (2026-12-06): round 4 ended every stub in rock (stub_m to where the neighbour's passage leaves the window's
+# prism), and under_levels' white_levels stub ran 34.6 m down the White Gallery (5.5 m live): the file had 15 % more
+# triangles than live, nearly all of them stub rock meshed at the core's 0.125 m cells (68 k faces past the stitch
+# band). The stub is seen only through its seam, drawn vertex-lit (`_seamv`) and fading to the ink; down a long one
+# it is mostly the prism's flat clip walls. So --stub-decimate collapses the stubs' `_seamv` faces after the light
+# (on the final vertex light, the fade done; no bake is needed again): faces wholly STUB_DEC_BANDS' lo to hi metres
+# past the plane, within STUB_DEC_SIDE of the window, to the band's share (Blender's collapse in edit mode, which
+# interpolates the point attributes: COLOR_0, `_occl`, `_tint`, `_wet`). Locked (never moved): every vertex nearer
+# the plane than the band (the stitch band, SEAM_BAND, both files share stays exact), every vertex of a face left
+# out (the page's faces, the formations' bases) and every vertex on an object's open edge (the chunks meet there).
+STUB_DEC_SIDE = 0.75    # metres round the seam window a stub face may lie and be decimated
+STUB_DEC_BANDS = ((1.25, 4.0, 0.35), (4.0, 7.0, 0.2), (7.0, 1.0e9, 0.04))  # (from m, to m, share of faces kept)
+
+
+def stub_depth(P: np.ndarray, ends: list) -> np.ndarray:
+    """Per point: metres past the plane of the stub whose prism (within STUB_DEC_SIDE of the window, to stub + 0.5 m)
+    holds it, the most of any; -1 outside every stub."""
+    P = np.asarray(P, np.float64)
+    d = np.full(len(P), -1.0)
+    for row in ends:
+        _sid, ax, at, sign, stub, _L, (u0, z0, u1, z1) = row[:7]
+        s = (P[:, ax] - at) * sign
+        m = STUB_DEC_SIDE
+        inside = ((s > 0.0) & (s <= stub + 0.5) & (P[:, 1 - ax] >= u0 - m) & (P[:, 1 - ax] <= u1 + m)
+                  & (P[:, 2] >= z0 - m) & (P[:, 2] <= z1 + m))
+        d = np.where(inside, np.maximum(d, s), d)
+    return d
+
+
+def decimate_stubs(shell: list, ends: list, bands=STUB_DEC_BANDS) -> dict:
+    """The stubs' vertex-lit faces collapsed band by band (the block above), the farthest band first. Returns the
+    faces before and after, per band and in all, and the locked vertices that moved (0: none may)."""
+    import bmesh
+    rep = {"faces_before": 0, "faces_after": 0, "objects": 0, "bands": [], "locked_moved": 0}
+    if not ends:
+        return rep
+    shell = [o for o in shell if o.type == "MESH" and len(o.data.polygons)]
+    rep["faces_before"] = rep["faces_after"] = sum(len(o.data.polygons) for o in shell)
+    if bpy.context.object is not None and bpy.context.object.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    for lo, hi, share in sorted(bands, key=lambda b: -b[0]):
+        brow = {"from_m": lo, "to_m": hi, "share": share, "selected": 0, "removed": 0}
+        for o in shell:
+            me = o.data
+            seamv = np.array([m is not None and m.name.endswith(SEAMV) for m in me.materials] or [False])
+            pm = np.empty(len(me.polygons), np.int32)
+            me.polygons.foreach_get("material_index", pm)
+            lp = np.empty(len(me.loops), np.int32)
+            me.loops.foreach_get("vertex_index", lp)
+            F = lp.reshape(-1, 3)
+            d = stub_depth(_verts(o), ends)
+            sel = seamv[pm] & ((d[F] >= lo) & (d[F] < hi)).all(axis=1)
+            if not sel.any():
+                continue
+            bpy.ops.object.select_all(action="DESELECT")
+            o.select_set(True)
+            bpy.context.view_layer.objects.active = o
+            bpy.ops.object.mode_set(mode="EDIT")
+            bm = bmesh.from_edit_mesh(me)
+            bm.select_mode = {"FACE"}
+            bm.faces.ensure_lookup_table()
+            for f in bm.faces:
+                f.select_set(False)
+            for i in np.flatnonzero(sel).tolist():
+                bm.faces[i].select_set(True)
+            locked = []
+            for v in bm.verts:
+                if v.select and (v.is_boundary or not all(f.select for f in v.link_faces)):
+                    v.select = False
+                if not v.select:
+                    locked.append(v.co.copy())
+            bmesh.update_edit_mesh(me)
+            n0 = len(me.polygons)
+            bpy.ops.mesh.decimate(ratio=share)
+            bm = bmesh.from_edit_mesh(me)
+            have = {tuple(round(c, 5) for c in v.co) for v in bm.verts}
+            rep["locked_moved"] += sum(1 for c in locked if tuple(round(x, 5) for x in c) not in have)
+            bpy.ops.object.mode_set(mode="OBJECT")
+            brow["selected"] += int(sel.sum())
+            brow["removed"] += n0 - len(me.polygons)
+            rep["objects"] += 1
+        rep["bands"].append(brow)
+        rep["faces_after"] -= brow["removed"]
+    return rep
+
+
+# The wall cards (relief_cards) kept their own baked light: standing up to ~12 cm off the wall, they catch more of it
+# than the wall behind, and the sweep of 2026-12-04 still read them as ochre plates and flat rectangles (under_north,
+# rising, white, well, domes, highlevel). Their light cannot be baked again without the card (a saved bake is reused),
+# and dropping them leaves their shadow on the wall. So each card is drawn as the wall it swells from: its faces take
+# the shell's own material (the vertex-lit `_seamv` copy: the same scan at the same texel scale), and each card vertex
+# takes the final COLOR_0 and `_occl` of the wall round it (card_light_rows: a robust mean of the ring of wall
+# vertices round the card, never darker than the card's own light). The card then shows the wall's colour, and only
+# its form (the lantern's surface-angle term) tells it from the wall.
+CARD_ROWS: dict = {}   # formation object name -> (card faces, their wall material keys, card vertices)
+
+
+CARD_RING = (0.05, 0.6)   # metres past a card's radius (from its centre) where the wall it takes its light from lies
+CARD_RING_MAX = 1.2       # metres: the ring grows (doubling) to this at most; past it the card keeps its own look
+CARD_RING_MIN = 6         # shell vertices a ring needs to be trusted; with fewer the card keeps its own look
+CARD_K = 8                # nearest ring vertices each card vertex takes its light from (luminance-weighted)
+CARD_RING_PCT = 75        # the ring's luminance percentile a card vertex's light never falls far under ...
+CARD_RING_SHARE = 0.85    # ... (this share of it): a ring vertex in a formation's shadow does not print on the card
+CARD_OWN_FLOOR = 1.0      # nor under this share of the card's own baked light: never darker than its round-2 self
+_LUM3 = np.array([0.2126, 0.7152, 0.0722])
+
+
+def card_light_rows(Pc: np.ndarray, pc: np.ndarray, Ps: np.ndarray, Cs: np.ndarray, Os: np.ndarray,
+                    Cc: np.ndarray | None = None, Oc: np.ndarray | None = None) -> tuple:
+    """For each card vertex (positions Pc, piece numbers pc, its own baked COLOR_0 rows Cc and `_occl` Oc) the
+    COLOR_0 (rgba rows) and `_occl` of the wall in a ring round its card: shell vertices farther from the card's
+    centre than its radius plus CARD_RING[0] and nearer than its radius plus CARD_RING[1] (doubled while the ring
+    has fewer than CARD_RING_MIN vertices, up to CARD_RING_MAX). Not the vertex right under the card: the wall there
+    lies in the card's own shadow in the bake (the dark imprint), and the wall you see is the one round it.
+
+    The light is robust (round 3 took the single nearest ring vertex, and where that lay in a formation's shadow it
+    printed a black smudge on the card: under_rising, 2026-12-04): each card vertex takes the luminance-weighted mean
+    of its CARD_K nearest ring vertices, raised to at least CARD_RING_SHARE of the ring's CARD_RING_PCT percentile
+    and to at least CARD_OWN_FLOOR of its own baked light, and its `_occl` is never over its own. A piece whose ring
+    stays too thin keeps its own light (and match_cards its own material). Returns (C, O, ok): ok per vertex is
+    whether its piece took the wall's light."""
+    Pc, Ps = np.asarray(Pc, np.float64), np.asarray(Ps, np.float64)
+    Cs = np.asarray(Cs)
+    Os = np.asarray(Os, np.float64)
+    Cc = np.zeros((len(Pc), Cs.shape[1]), Cs.dtype) if Cc is None else np.asarray(Cc)
+    Oc = np.ones(len(Pc)) if Oc is None else np.asarray(Oc, np.float64)
+    C = np.array(Cc, Cs.dtype, copy=True)
+    O = np.array(Oc, np.float64, copy=True)
+    ok = np.zeros(len(Pc), bool)
+    top = max(float(Cs[:, :3].max()) if len(Cs) else 1.0, float(Cc[:, :3].max()) if len(Cc) else 1.0, 1.0)
+    for p in np.unique(pc):
+        m = np.nonzero(pc == p)[0]
+        c = Pc[m].mean(0)
+        r = float(np.sqrt(((Pc[m] - c) ** 2).sum(1)).max())
+        near = np.nonzero((np.abs(Ps - c) <= r + CARD_RING_MAX).all(1))[0]
+        d = np.sqrt(((Ps[near] - c) ** 2).sum(1))
+        out = CARD_RING[1]
+        ring = near[(d > r + CARD_RING[0]) & (d < r + out)]
+        while len(ring) < CARD_RING_MIN and out < CARD_RING_MAX:
+            out = min(out * 2.0, CARD_RING_MAX)
+            ring = near[(d > r + CARD_RING[0]) & (d < r + out)]
+        if len(ring) < CARD_RING_MIN:
+            continue
+        lr = Cs[ring, :3].astype(np.float64) @ _LUM3
+        ref = CARD_RING_SHARE * float(np.percentile(lr, CARD_RING_PCT))
+        k = min(CARD_K, len(ring))
+        for lo in range(0, len(m), 256):
+            mm = m[lo:lo + 256]
+            d2 = ((Pc[mm][:, None, :] - Ps[ring][None, :, :]) ** 2).sum(2)
+            idx = np.argpartition(d2, k - 1, axis=1)[:, :k]
+            w = lr[idx] + 1e-6
+            rows = (Cs[ring][idx].astype(np.float64) * w[..., None]).sum(1) / w.sum(1)[:, None]
+            occ = (Os[ring][idx] * w).sum(1) / w.sum(1)
+            have = rows[:, :3] @ _LUM3
+            own = Cc[mm, :3].astype(np.float64) @ _LUM3
+            want = np.maximum(ref, CARD_OWN_FLOOR * own)
+            low = have < want
+            # under the floor: the wall's hue scaled up to it (or the card's own light where the wall is black)
+            sc = np.where(low, want / np.maximum(have, 1e-9), 1.0)
+            rows[:, :3] = np.where((low & (have < 1e-6))[:, None], Cc[mm, :3], rows[:, :3] * sc[:, None])
+            C[mm] = np.clip(rows, 0.0, top).astype(Cs.dtype)
+            O[mm] = np.minimum(occ, Oc[mm])
+        ok[m] = True
+    return C, O, ok
+
+
+def vertex_lit_copy(src: str):
+    """The vertex-lit copy (`<name>_seamv`) of a shell material, made once (seam_vertex_faces makes the same)."""
+    cname = src + SEAMV
+    if cname not in MATS:
+        cp = MATS[src]["mat"].copy()
+        cp.name = cname
+        MATS[cname] = dict(MATS[src], mat=cp)
+    return MATS[cname]["mat"]
+
+
+# Round 5 (2026-12-06): the cards still read as ochre plates on a plain wall (under_adit, undermere_adit 180, where
+# round 4 closed the Air Door's old branch and four cards stand on the new wall in the middle of the view). Their
+# light is the wall's, but the viewer does not draw the two the same: the wall's light comes from the page, and the
+# viewer's dim-light fill (apps/walk/src/lantern.ts at <aomap_fragment>, LANTERN.fill in apps/walk/src/config.ts)
+# takes most of its colour off where it is dim, cools it and lifts it; the cards' vertex light (COLOR_0, a `_seamv`
+# material) multiplies the scan and never meets that fill, so a card keeps the light's full warmth (a cave's light
+# is dim: at the Adit's spawn the fill leaves the wall 35 % of the colour the card shows). With --card-fill each card
+# vertex's light is passed through the same fill first, weighted by the page's own share of the light there
+# (lmap.seam_weight: 0 in the seam's vertex-lit band, where the wall is drawn from COLOR_0 too and has no fill).
+VIEWER_FILL = {"chroma": 0.35, "cool": 0.3, "knee": 0.8, "lift": 0.05}   # LANTERN.fill (apps/walk/src/config.ts)
+VIEWER_COOL = np.array([0.80, 0.95, 1.20])                               # lantern.ts: the fill's cold hue
+
+
+def viewer_fill_rows(rgb: np.ndarray, w=1.0, fill: dict = VIEWER_FILL) -> np.ndarray:
+    """Linear light rows (N, 3) as the viewer's dim-light fill draws a page's light (lantern.ts, AO_ANCHOR): the
+    colour kept falls to `chroma` and a `cool` share of a cold grey comes in as the light's luminance falls under
+    `knee`, and `lift` x dim^2 of the cold hue is added. `w` (scalar or per row) is how much of it to take."""
+    rgb = np.asarray(rgb, np.float64)
+    L = rgb @ _LUM3
+    t = np.clip(L / float(fill["knee"]), 0.0, 1.0)
+    dim = 1.0 - t * t * (3.0 - 2.0 * t)
+    grey = L[:, None] + (1.0 + (float(fill["chroma"]) - 1.0) * dim)[:, None] * (rgb - L[:, None])
+    out = grey + (L[:, None] * VIEWER_COOL[None, :] - grey) * (float(fill["cool"]) * dim)[:, None]
+    out = out + float(fill["lift"]) * (dim * dim)[:, None] * VIEWER_COOL[None, :]
+    w = np.broadcast_to(np.asarray(w, np.float64), (len(rgb),))
+    return rgb + w[:, None] * (out - rgb)
+
+
+def match_cards(forms: list, shell: list, fill_seams: list | None = None) -> dict:
+    """The block above: the cards drawn in the shell's material, lit as the wall round them (card_light_rows). With
+    `fill_seams` (lm_seams' rows: the shell is drawn from the page) each card's light is also taken through the
+    viewer's dim-light fill (viewer_fill_rows) by the page's share of the light there (lmap.seam_weight)."""
+    rep = {}
+    if not shell or not CARD_ROWS:
+        return rep
+    Ps, Cs, Os = [], [], []
+    for o in shell:
+        if _point_light(o):
+            Ps.append(_verts(o))
+            Cs.append(_point_rgba(o))
+            Os.append(_point_occl(o))
+    if not Ps:
+        return rep
+    Ps, Cs, Os = np.concatenate(Ps), np.concatenate(Cs), np.concatenate(Os)
+    for o in forms:
+        rows = CARD_ROWS.get(o.name)
+        if rows is None or not _point_light(o):
+            continue
+        faces, fkeys, verts = rows
+        vi = np.nonzero(verts)[0]
+        if not len(vi):
+            continue
+        me = o.data
+        fpc = np.asarray(FORM_FPIECE[o.name])[faces]
+        piece_v = np.full(len(me.vertices), -1, np.int64)
+        loops = np.empty(len(me.loops), np.int32)
+        me.loops.foreach_get("vertex_index", loops)
+        piece_v[loops.reshape(-1, 3)[faces].ravel()] = np.repeat(fpc, 3)
+        rgba = _point_rgba(o)
+        occ = _point_occl(o)
+        c_, o_, ok_ = card_light_rows(_verts(o)[vi], piece_v[vi], Ps, Cs, Os, rgba[vi], occ[vi])
+        if fill_seams is not None and ok_.any():
+            wf = lmap.seam_weight(_verts(o)[vi].astype(np.float64), fill_seams) if fill_seams else np.ones(len(vi))
+            c_ = np.array(c_, copy=True)
+            c_[ok_, :3] = viewer_fill_rows(c_[ok_, :3], wf[ok_]).astype(c_.dtype)
+        lum0 = rgba[vi, :3].astype(np.float64) @ _LUM3
+        rgba[vi] = c_
+        me.color_attributes[ATTR].data.foreach_set("color", rgba.ravel())
+        occ[vi] = o_
+        set_occlusion(o, 1.0 - occ)
+        # the pieces whose ring was too thin keep their own material (round 2's card) as well as their light
+        kept = set(piece_v[vi][~ok_].tolist())
+        fkeep = np.isin(fpc, list(kept)) if kept else np.zeros(len(faces), bool)
+        lum1 = c_[:, :3].astype(np.float64) @ _LUM3
+        pm = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("material_index", pm)
+        moved = 0
+        for key in sorted(set(fkeys.tolist())):
+            if f"cave_{key}" not in MATS:
+                continue
+            cm = vertex_lit_copy(f"cave_{key}")
+            names = [m.name for m in me.materials]
+            if cm.name not in names:
+                me.materials.append(cm)
+                names.append(cm.name)
+            sel = faces[(fkeys == key) & ~fkeep]
+            pm[sel] = names.index(cm.name)
+            moved += int(len(sel))
+        me.polygons.foreach_set("material_index", pm)
+        me.update()
+        rep[o.name] = {"vertices": int(len(vi)), "faces_in_wall_material": moved,
+                       "pieces_kept_own": len(kept), "pieces": int(len(np.unique(piece_v[vi]))),
+                       "light_ratio_min": round(float((lum1 / np.maximum(lum0, 1e-9)).min()), 3),
+                       "light_ratio_median": round(float(np.median(lum1 / np.maximum(lum0, 1e-9))), 3)}
+    return rep
+
+
 def lm_still_trees() -> None:
     """For the stills: each lightmapped material shows its scan x the saved page (decoded) x its scale, as the
     viewer will (the scan on the first UVs, the page on the `lightmap` UVs)."""
@@ -3209,7 +4199,7 @@ def to_export(objs: list, look: dict) -> None:
         elif md["kind"] == "emit_raw":
             unlit_tree(m, image=None, colour=np.minimum(md["colour"], 1.0))
         elif md["kind"] == "water":
-            water_tree(m)
+            unlit_tree(m, image=md["image"], vertex=True)
     for o in objs:
         me = o.data
         if TINT_ATTR in me.color_attributes:
@@ -3531,6 +4521,10 @@ def parse(argv):
     ap.add_argument("--journey", action="store_true", help="also write <area>_journey.glb (walker's nodes, no Draco)")
     ap.add_argument("--no-lightmap", action="store_true", help="the shell's light per vertex (COLOR_0), as route 3")
     ap.add_argument("--lm-tpm", type=float, default=None, help="the lightmap's texels per metre (else the rule's)")
+    ap.add_argument("--card-fill", action="store_true",
+                    help="take the wall cards' vertex light through the viewer's dim-light fill (viewer_fill_rows)")
+    ap.add_argument("--stub-decimate", action="store_true",
+                    help="collapse the stubs' vertex-lit faces after the light (decimate_stubs; a --raw rebuild may)")
     return ap.parse_args(argv)
 
 
@@ -3568,6 +4562,17 @@ def main(argv) -> int:
     nodes = contract_nodes(sec.d, net, zones, built, look, widths)
     for p in nodes["problems"]:
         log("contract problem:", p)
+    # every spawn looks down open cave (aim_spawns): turned within its cone, a walking one moved off the wall
+    aim = aim_spawns(nodes, *aim_mesh(z), travel=seam_travel(sec.d))
+    for r_ in aim:
+        if not r_["kept"] or "moved_from" in r_ or r_["short"]:
+            log(f"aim: {r_}")
+    # the contract's checks again, on the places and yaws the aim left (a moved spawn's distances, the walk region)
+    before = set(nodes["problems"])
+    recheck_nodes(nodes, sec.d)
+    for p in nodes["problems"]:
+        if p not in before:
+            log("contract problem after the aim:", p)
     # 2. the scene
     clear_scene()
     _rb()
@@ -3705,6 +4710,12 @@ def main(argv) -> int:
                     gr["ink_target_luma"] / 255.0)
         gr["stitch"] = st
         log(f"stitch: {st}")
+    water, wrep = water_objects(sec, look, float(E), gr["k"], bake_objs)
+    # the wall cards stay, dressed as the rock they swell from (relief_cards); the cascades' big sheets keep calcite
+    shows_kept = sum(showpiece_sheets(FORM_FKIND[o.name], FORM_FPIECE[o.name]) for o in forms
+                     if o.name in FORM_FKIND and o.name in FORM_FPIECE)
+    if RELIEF:
+        log(f"wall cards dressed as rock relief: {RELIEF}")
     if use_lm:
         lm_finish(lm_seams(sec.d, built), look, a.out, aid, int(lmc.get("quality", 100)))
         if planes:
@@ -3713,20 +4724,31 @@ def main(argv) -> int:
             LM["report"]["seam_vertex"] = seam_vertex_faces(shell, lm_seams(sec.d, built))
             log(f"seam faces drawn vertex-lit: {LM['report']['seam_vertex']}")
         LM["report"]["bake_seconds"] = lsecs
+    # the wall cards drawn as the wall behind them, then the stubs' far ends faded into the ink (both on the final
+    # vertex light: the stitch and the page are done)
+    cards_rep = match_cards(forms, shell, lm_seams(sec.d, built) if (use_lm and a.card_fill) else None)
+    if cards_rep:
+        log(f"wall cards lit and drawn as the wall: {cards_rep}")
+    fade_rep = fade_stubs(bake_objs, stub_ends(sec.d), shell)
+    log(f"stub ends faded into the ink: {fade_rep}")
+    log(f"vista pieces taken to the village's blue ink: {neutral_vista(bake_objs)}")
     lk = look_report(bake_objs, look, float(E))
     lk["rock_colour"] = tint_stats(bake_objs, sec.key)
     lk["rock_colour"]["wet_share_shell"] = SHELL_WET.get("share")
     log(f"look: {lk}")
-    water, wrep = water_objects(sec, look, float(E), gr["k"], bake_objs)
     if water:
         lk["water"] = wrep
         log(f"water: {wrep}")
+    dec_rep = None
+    if a.stub_decimate:
+        dec_rep = decimate_stubs(shell, stub_ends(sec.d))
+        log(f"stub faces decimated: {dec_rep}")
     # 4. export
     out = {"section": sec.key, "area": aid, "core": {"geometry_md5": report["geometry_md5"], "ok": report["ok"],
                                                      "problems": report["problems"]},
            "nodes": {"spawns": [s["name"] for s in nodes["spawns"]], "portals": [p["name"] for p in nodes["portals"]],
                      "zones": [zz["name"] for zz in nodes["zones"]], "seams": nodes["seams"],
-                     "closed_seams": nodes["closed_seams"], "problems": nodes["problems"]},
+                     "closed_seams": nodes["closed_seams"], "problems": nodes["problems"], "aim": aim},
            "light": {"mode": "raw" if a.raw else ("none" if a.no_bake else "bake"), "samples": samples,
                      "bake_seconds": round(t_bake, 1), "group_seconds": secs,
                      "device": (rb.RAW_META.get("device") or "unknown") if a.raw
@@ -3737,6 +4759,8 @@ def main(argv) -> int:
            "scan_hold": dict(HOLD_LOG),
            "collision_triangles": coll_tris, "extras": nodes["extras"],
            "rock": {"moss": dict(MOSS), "formation_objects": {o.name: len(o.data.polygons) for o in forms},
+                    "wall_cards_relief": dict(RELIEF), "showpiece_sheets_kept": shows_kept,
+                    "wall_cards_as_wall": cards_rep, "stub_fade": fade_rep, "stub_decimate": dec_rep,
                     "decor": report.get("formations", {}).get("decor")}}
     if a.glb:
         to_export(bake_objs + others + water, look)

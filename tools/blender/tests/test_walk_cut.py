@@ -48,11 +48,11 @@ class Cut(unittest.TestCase):
     def test_seam_nodes_as_the_build_list_places_them(self):
         N = wc.all_seam_nodes(self.cut)
         want = {  # build_list.md step 7: side a portals, then side b's x or y
-            "shore_trail_gate": ([(-48.65, -18.53), (-48.65, -20.00), (-48.65, -21.47)], -49.55, -50.75, -47.45),
+            "shore_trail_gate": ([(-48.65, -21.53), (-48.65, -23.00), (-48.65, -24.47)], -49.55, -50.75, -47.45),
             "station_crossing": ([(46.55, 6.53), (46.55, 8.00), (46.55, 9.47)], 47.45, 48.65, 45.35),
-            "mill_lane_gate": ([(69.55, -17.17), (69.55, -15.70), (69.55, -14.23)], 70.45, 71.65, 68.35),
+            "mill_lane_gate": ([(69.55, -15.17), (69.55, -13.70), (69.55, -12.23)], 70.45, 71.65, 68.35),
             "outlaws_trail_stile": ([(129.55, 19.60)], 130.45, 131.65, 128.35),
-            "beck_gate": ([(129.55, -2.47), (129.55, -1.00), (129.55, 0.47)], 130.45, 131.65, 128.35),
+            "beck_gate": ([(129.55, 9.53), (129.55, 11.00), (129.55, 12.47)], 130.45, 131.65, 128.35),
             "mass_path_gate": ([(-48.65, 54.97), (-48.65, 53.50), (-48.65, 52.03)], -49.55, -50.75, -47.45),
         }
         for sid, (pa, bx, barr, aarr) in want.items():
@@ -100,7 +100,7 @@ class Cut(unittest.TestCase):
         for p in pieces:
             by.setdefault(p["kind"], 0)
             by[p["kind"]] += 1
-        self.assertEqual(by["drystone_wall"], 153)
+        self.assertEqual(by["drystone_wall"], 152)  # round 4: b01a gone, the west gate moved 3 m south
         self.assertEqual(by["fence"], 14)     # 16 priced: the two box-built stubs (b04, b08a) are gate leaves and a post
         self.assertEqual(by["rock_line"], 2)
         self.assertEqual(by["box_gate"], 1)
@@ -116,7 +116,7 @@ class Cut(unittest.TestCase):
     def test_a_trunk_splits_a_stretch(self):
         trunks = [("pine", -49.21, 35.02, 0.47)]
         pieces = [p for p in wc.barrier_pieces(self.cut, MODELS, trunks) if p["barrier"] == "b01b_west_wall"]
-        self.assertTrue(all(p["along"][1] <= 52.82 - 0.47 + 1e-6 or p["along"][0] >= 52.82 + 0.47 - 1e-6 for p in pieces))
+        self.assertTrue(all(p["along"][1] <= 55.82 - 0.47 + 1e-6 or p["along"][0] >= 55.82 + 0.47 - 1e-6 for p in pieces))
         self.assertTrue(any("pine" in p["blocked_by"] for p in pieces))
 
     def test_lay(self):

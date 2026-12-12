@@ -11,7 +11,13 @@ Plain Python with numpy, no Blender; meshy_cave_core.py calls it. Two parts:
   straws to large, stalagmites under them, columns where the two meet, flowstone curtains, rimstone pools, crystals,
   icicles, breakdown blocks and fallen rocks. Anything you could bump into above STEP_FREE stands at least COLLIDE_MIN
   tall, with a collision proxy and a flood solid; nothing stands on a route, in a zone, by a seam, a spawn, a portal,
-  a drop, a guard or a bridge; hanging things end DECOR_HEAD above the floor under them.
+  a drop, a guard or a bridge; hanging things end DECOR_HEAD above the floor under them. Pieces are placed by the
+  walker's columns but laid on the rock you see (the shell's field: `seen_hit`): wall sheets, bosses, crusts and wall
+  crystals march to the seen wall with their open rim RIM_BURY into it, roof crystals and helictites start in the seen
+  roof, loose rock sits on the seen floor, a hanging piece whose root would not reach the seen roof is left out, and a
+  last guard (`off_shell`) drops anything that still stands off the field.
+- `decor_gaps` (ShellIndex, piece_gaps, gap_report): each piece's distance off the meshed shell, the check that no
+  piece floats (the core's report `formations.decor.shell_gap`; a floating piece is a problem).
 
 Geometry stays repeatable: integer hashing and splitmix64 only, no sin, exp, log or fractional power in a geometry
 path, positions rounded by the core to 1e-5 m.
@@ -67,6 +73,8 @@ TAG = {"stalactite": 0, "stalagmite": 1, "column": 2, "block": 3, "straw": 5, "c
        "crystal": 8, "icicle": 9, "rock": 13, "pool": 14, "helictite": 15, "flower": 16, "sheet": 17, "shelf": 18,
        "boss": 19, "crust": 20}
 WALL_KINDS = ("sheet", "shelf", "boss", "crust", "crystal", "flower", "helictite")   # wall-mounted: no collision
+OPEN_KINDS = ("sheet", "shelf", "boss", "crust")   # open sheets: their rim must be in the rock
+WATER_KINDS = ("pool",)   # a pool's water stands in its rim dam, over the floor by design: not measured
 
 SCALLOP_M = 0.6     # metres between scallops (feature points of a jittered lattice)
 RUBBLE_MAX = 0.3    # the rubble edge never stands higher than this: the walker steps over it (STEP is 0.35)
@@ -90,7 +98,12 @@ NARROW_WALL = 1.3   # metres: a spot this near a wall is in a narrow place (a pa
 # ROUTE_KEEP for a tall one, a quarter metre for a small one) and so only stand where they leave the core clear
 NARROW_MIN = {"stalagmite": 6.0, "stalactite": 1.5, "rocks": 2.5}
 NARROW_POOR = 0.5
-SNUG_KEEP = 0.1     # metres from the clear core a small (step-free, collision-free) item may stand in such a place
+RIM_BURY = 0.07    # metres: a wall sheet's open rim lies this deep in the rock you see
+ROOT_IN = 0.24     # metres: a hanging piece's root is 0.3 m into the walker's roof; the roof you see may be this higher
+RIM_GUARD = 0.04   # metres: an open rim's every vertex this deep in the field (the mesh sits up to ~3 cm off it)
+SEAT_TOL = 0.01    # metres: a piece must reach this near the rock you see (the field)
+SEEN_STEP = 0.04    # metres between the samples of the seen field when a piece is laid on the shell
+SNUG_KEEP = 0.1    # metres from the clear core a small (step-free, collision-free) item may stand in such a place
 
 
 def profile(name, geo=None):
@@ -787,11 +800,13 @@ class Placed:
         self.cells.setdefault((int(np.floor(x)), int(np.floor(y))), []).append((x, y, z, r))
 
 
-def decor(sec, grid, zones, guards, C):
+def decor(sec, grid, zones, guards, C, shell=None):
     """The section's formations, fallen rock and breakdown, placed by geology (see the module's docstring). Returns
-    (pieces [(V, F, tag, geology index)], proxies [(V, F, tag)], flood solids, report)."""
+    (pieces [(V, F, tag, geology index)], proxies [(V, F, tag)], flood solids, report). `shell`, the meshed shell
+    (V m, F), lets the last guard measure each piece against the mesh as decor_gaps does."""
     seed = int(sec.seed) * 1000003 + (C.zlib.crc32(sec.key.encode("utf-8")) & 0xFFFFFF)
     cols = Cols(grid)
+    sidx = shell_index(sec.d, *shell) if shell is not None else None
     cand = candidates(sec, cols, seed)
     rep = {"candidates": int(len(cand)), "made": {k: 0 for k in TAG}, "collide": 0, "skipped": {}}
     if not len(cand):
@@ -822,7 +837,24 @@ def decor(sec, grid, zones, guards, C):
         r, fo, _ = keep_out(np.array([x]), np.array([y]), np.array([z]))
         return float(r[0]) if fo[0] else -1.0
 
+    def off_shell(kind, V, F):
+        """Whether a piece would stand off the rock you see: none of its vertices reaches the shell's field (to
+        SEAT_TOL), or, for an open wall sheet, a vertex of its rim is out in the air."""
+        V = np.asarray(V, np.float64)
+        f = sec.field_points(V)
+        s_ = sidx.signed(V) if sidx is not None else None
+        if float(f.min()) > SEAT_TOL or (s_ is not None and float(s_.min()) > 0.5 * GAP_MAX):
+            return True
+        if kind in OPEN_KINDS:
+            rim = open_rim(F)
+            if len(rim) and (float(f[rim].max()) > -RIM_GUARD or (s_ is not None and float(s_[rim].max()) > 0.0)):
+                return True
+        return False
+
     def made(kind, V, F, g, coll=None):
+        if coll is None and kind not in WATER_KINDS and off_shell(kind, V, F):
+            skip("off_shell")   # the last guard: a piece that cannot be seated on the shell is left out
+            return
         pieces.append((V, F, TAG[kind], g))
         rep["made"][kind] += 1
         if coll is not None:
@@ -860,6 +892,42 @@ def decor(sec, grid, zones, guards, C):
 
     placed_w = Placed()   # wall-mounted pieces, so no two overlap
 
+    def seen_hit(P0, D, reach, step=SEEN_STEP):
+        """The distance from each point of P0 (M, 3) along the unit direction D to the rock you see (the shell's
+        field, + is air), refined between the last air sample and the first rock one; NaN where P0 starts in the rock
+        or no rock is met within `reach`."""
+        P0 = np.asarray(P0, np.float64).reshape(-1, 3)
+        t = step * np.arange(int(round(reach / step)) + 1)
+        Q = P0[:, None, :] + t[None, :, None] * np.asarray(D, np.float64)
+        f = sec.field_points(Q.reshape(-1, 3)).reshape(len(P0), len(t))
+        rock_ = f <= 0.0
+        k = rock_.argmax(1)
+        ok = rock_.any(1) & (k > 0)
+        k = np.where(ok, k, 1)
+        r = np.arange(len(P0))
+        fa, fb = f[r, k - 1], f[r, k]
+        out = t[k - 1] + step * fa / np.maximum(fa - fb, 1e-12)
+        return np.where(ok, out, np.nan)
+
+    def seen_roof(x, y, z):
+        """The roof you see over (x, y) from z (in the air), None when there is none within 1.5 m."""
+        h = float(seen_hit(np.array([[x, y, z]]), np.array([0.0, 0.0, 1.0]), 1.5)[0])
+        return z + h if np.isfinite(h) else None
+
+    def roof_off(x, y, cm):
+        """Whether the roof you see over (x, y) is higher than the walker's roof cm by more than a hanging piece's
+        root reaches into it (0.3 m, less a margin): the piece would hang in the air under the rock."""
+        cs = seen_roof(x, y, cm - 0.3)
+        if cs is not None and cs > cm + ROOT_IN:
+            skip("roof_off")
+            return True
+        return False
+
+    def seen_floor(x, y, z):
+        """The floor you see under (x, y) from z (in the air), None when there is none within 1.0 m."""
+        h = float(seen_hit(np.array([[x, y, z]]), np.array([0.0, 0.0, -1.0]), 1.0)[0])
+        return z - h if np.isfinite(h) else None
+
     def wall_hit(x, y, z, dx, dy, reach=2.4):
         """The distance from (x, y, z) along (dx, dy) to the first rock, None when there is none within `reach`."""
         st = 0.04 * np.arange(1, int(reach / 0.04))
@@ -874,15 +942,13 @@ def decor(sec, grid, zones, guards, C):
         tx, ty = -dy, dx
         Sg, Hg = np.meshgrid(np.asarray(s_vals, np.float64), np.asarray(h_vals, np.float64), indexing="ij")
         px, py, pz = cx + Sg * tx, cy + Sg * ty, cz + Hg
-        d = 0.04 * np.arange(0, 70)
-        X = px[..., None] + d * dx
-        Y = py[..., None] + d * dy
-        Z = np.broadcast_to(pz[..., None], X.shape)
-        fl, _c = cols.interval(X.ravel(), Y.ravel(), Z.ravel())
-        rock_ = ~np.isfinite(fl).reshape(X.shape)
-        if rock_[..., 0].any() or not rock_.any(-1).all():
+        # the wall you see (the shell's field, with its ledges, scallops and joints), not the walker's smoother one:
+        # a piece laid on the walker's wall stood off the recessed rock as a card (the owner's bug of 2026-12-01)
+        P0 = np.stack([px, py, pz], -1).reshape(-1, 3)
+        dist = seen_hit(P0, np.array([dx, dy, 0.0]), 2.8)
+        if not np.isfinite(dist).all():
             return None
-        dist = d[rock_.argmax(-1)] - 0.02
+        dist = dist.reshape(px.shape)
         S = np.stack([px + dist * dx, py + dist * dy, pz], -1)
         a = np.gradient(S, axis=0)
         b = np.gradient(S, axis=1)
@@ -959,6 +1025,8 @@ def decor(sec, grid, zones, guards, C):
                 m_ = np.clip((edge - rr) / 0.3, 0.0, 1.0)
                 rough = 1.0 + 0.5 * (forms.saw(sg * 23.0 + vg * 17.0) - 0.5)
                 hv = -0.02 + (hb + 0.02) * m_ * rough
+            for e_ in (hv[0], hv[-1], hv[:, 0], hv[:, -1]):   # the rim well into the rock, between the samples too
+                np.minimum(e_, -RIM_BURY, out=e_)
             V, F = forms.wall_mesh(S, N, hv)
             if not inside(x, y) or not pieces_ok(V):
                 return False
@@ -1148,6 +1216,9 @@ def decor(sec, grid, zones, guards, C):
                         continue
                     s = 0.06 + 0.26 * rng.uniform() ** 2
                     sx, sy, sz = s, s * rng.uniform(0.55, 1.0), s * rng.uniform(0.3, 0.65)
+                    fs = seen_floor(bx, by, fz + 0.3)   # on the floor you see (its scallops lower it a little)
+                    if fs is not None and fs < fz:
+                        fz = fs
                     if route_at(bx, by, fz) < 0.2 + s or not placed.free(bx, by, fz, 0.5 * s):
                         continue
                     V, F, _L = block(bx, by, fz, sx, sy, sz, rng.turn(), rng, C.TC_V, C.TC_F, rng.uniform(0.2, 0.4))
@@ -1195,6 +1266,8 @@ def decor(sec, grid, zones, guards, C):
                     continue
                 q = rng.uniform()
                 L = min((0.08 + 1.3 * q * q * q) if ice else (0.06 + 2.4 * q * q * q * q), room)
+                if roof_off(xm, ym, cm):
+                    continue
                 if ice:
                     rb = 0.012 + 0.05 * L
                 elif L < 0.4 and rng.uniform() < 0.55:
@@ -1246,6 +1319,7 @@ def decor(sec, grid, zones, guards, C):
                 _, cm = iv(bx, by, c - 0.2)
                 if cm is None or cm - 0.3 < tipmin:
                     continue
+                cm = seen_roof(bx, by, cm - 0.3) or cm   # on the roof you see
                 V, F = crystal((bx, by, cm), (rng.uniform(-0.6, 0.6), rng.uniform(-0.6, 0.6), -1.0),
                                rng.uniform(0.06, 0.25), rng.uniform(0.012, 0.04))
                 made("crystal", V, F, g)
@@ -1257,6 +1331,7 @@ def decor(sec, grid, zones, guards, C):
                 _, cm = iv(bx, by, c - 0.2)
                 if cm is None or cm - 0.3 < tipmin:
                     continue
+                cm = seen_roof(bx, by, cm - 0.3) or cm   # on the roof you see
                 V, F = forms.helictite((bx, by, cm), (rng.uniform(-0.5, 0.5), rng.uniform(-0.5, 0.5), -1.0),
                                        rng.uniform(0.12, 0.5), rng.uniform(0.008, 0.02), rng)
                 if float(V[:, 2].min()) < tipmin or not pieces_ok(V):
@@ -1313,7 +1388,7 @@ def decor(sec, grid, zones, guards, C):
                 if cm is None or fm is None or abs(cm - c_) > 0.8:
                     continue
                 room = cm - (max(fm, f_) + DECOR_HEAD)
-                if room < 0.5:
+                if room < 0.5 or roof_off(xm, ym, cm):
                     continue
                 near = 1.0 - (ox * ox + oy * oy) / (spread * spread)
                 L = min(room, Lmax) * (0.3 + 0.7 * near) * rng.uniform(0.7, 1.0)
@@ -1477,3 +1552,143 @@ def decor(sec, grid, zones, guards, C):
     rep["triangles"] = int(sum(len(p[1]) for p in pieces))
     rep["proxy_triangles"] = int(sum(len(p[1]) for p in proxies))
     return pieces, proxies, solids, rep
+
+
+# ---------------------------------------------------------------- how far each piece sits off the shell
+
+GAP_CELL = 0.5      # metres: the hash grid the shell's vertices are sorted into (the search reaches one cell round)
+GAP_MAX = 0.03      # metres: a piece whose nearest vertex is further than this off the shell floats (the checks')
+
+
+def shell_normals(V, F):
+    """Area-weighted unit vertex normals of the shell, turned toward the air (the field's + side: the core's shell is
+    wound with its faces' normals into the rock, so they are flipped)."""
+    a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    fn = np.cross(b - a, c - a)
+    N = np.zeros_like(V)
+    for k in range(3):
+        np.add.at(N, F[:, k], fn)
+    return N / np.maximum(np.sqrt((N * N).sum(1)), 1e-12)[:, None]
+
+
+class ShellIndex:
+    """The shell's vertices by GAP_CELL cell, for the signed distance of points to the shell (+ in the air): the
+    distance along the nearest vertex's normal (exact on a plane; the shell's vertices are 0.125 m apart). A point
+    with no shell vertex within a cell round gets +GAP_CELL (at least that far)."""
+
+    def __init__(self, V, F, air_sign=1.0):
+        self.V = np.asarray(V, np.float64)
+        self.N = shell_normals(self.V, np.asarray(F, np.int64)) * air_sign
+        self.code = self._code(np.floor(self.V / GAP_CELL).astype(np.int64))
+        self.order = np.argsort(self.code, kind="stable")
+        self.sorted = self.code[self.order]
+
+    @staticmethod
+    def _code(k):
+        o = 1 << 19
+        return ((k[:, 0] + o) << 40) | ((k[:, 1] + o) << 20) | (k[:, 2] + o)
+
+    def signed(self, P):
+        P = np.asarray(P, np.float64).reshape(-1, 3)
+        kc = np.floor(P / GAP_CELL).astype(np.int64)
+        best = np.full(len(P), np.inf)
+        arg = np.full(len(P), -1, np.int64)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    q = self._code(kc + np.array([dx, dy, dz]))
+                    lo = np.searchsorted(self.sorted, q, "left")
+                    hi = np.searchsorted(self.sorted, q, "right")
+                    for j in range(int((hi - lo).max()) if len(q) else 0):
+                        m = lo + j < hi
+                        idx = self.order[lo[m] + j]
+                        d2 = ((self.V[idx] - P[m]) ** 2).sum(1)
+                        w = np.nonzero(m)[0]
+                        better = d2 < best[w]
+                        best[w[better]] = d2[better]
+                        arg[w[better]] = idx[better]
+        s = np.full(len(P), GAP_CELL)
+        ok = arg >= 0
+        s[ok] = ((P[ok] - self.V[arg[ok]]) * self.N[arg[ok]]).sum(1)
+        return s
+
+
+def air_sign(V, F, air_points):
+    """+1 when the shell's vertex normals (as `shell_normals` makes them) point into the air at the given points in
+    the air (spawns), else -1."""
+    idx = ShellIndex(V, F)
+    s = idx.signed(air_points)
+    near = np.abs(s) < GAP_CELL
+    return 1.0 if not near.any() or float(np.median(s[near])) > 0 else -1.0
+
+
+def open_rim(F):
+    """The vertices on a mesh's open edges (edges of one face)."""
+    Fa = np.asarray(F, np.int64)
+    e = np.sort(np.concatenate([Fa[:, [0, 1]], Fa[:, [1, 2]], Fa[:, [2, 0]]]), 1)
+    u, cnt = np.unique(e, axis=0, return_counts=True)
+    return np.unique(u[cnt == 1])
+
+
+def shell_index(sec_d, V, F):
+    """A ShellIndex of the shell (V m, F) with its air side found from the section's spawns and seam arrivals (sec_d
+    is the section's JSON)."""
+    air = np.array([np.add(s["at"], [0.0, 0.0, 1.0]) for s in sec_d.get("spawns", [])]
+                   + [np.add(sm["arrival"]["at"], [0.0, 0.0, 1.0]) for sm in sec_d.get("seams", [])])
+    return ShellIndex(V, F, air_sign(V, F, air) if len(air) else 1.0)
+
+
+def piece_gaps(index, V, F, kind, piece):
+    """Per piece of the formations (form verts V, faces F, per-face tag `kind` and piece number `piece`): its tag, its
+    gap (the least signed distance of its vertices to the shell, 0 when it reaches into the rock) and, for an open
+    sheet, its rim's (the greatest signed distance of its open edge's vertices, which must be in the rock)."""
+    s = index.signed(V)
+    out = []
+    order = np.argsort(piece, kind="stable")
+    starts = np.r_[0, np.nonzero(np.diff(piece[order]))[0] + 1, len(order)]
+    names = {v: k for k, v in TAG.items()}
+    for a, b in zip(starts[:-1], starts[1:]):
+        fi = order[a:b]
+        Fp = F[fi]
+        vs = np.unique(Fp)
+        tag = int(kind[fi[0]])
+        if names.get(tag) in WATER_KINDS:
+            continue
+        row = {"piece": int(piece[fi[0]]), "kind": names.get(tag, str(tag)), "gap": max(float(s[vs].min()), 0.0),
+               "at": [round(float(x), 2) for x in V[vs].mean(0)]}
+        if row["kind"] in OPEN_KINDS:
+            rim = open_rim(Fp)
+            row["rim"] = float(s[rim].max()) if len(rim) else 0.0
+        out.append(row)
+    return out
+
+
+def gap_report(rows, limit=GAP_MAX):
+    """Sums of piece_gaps' rows: pieces, how many float (gap over `limit`, or an open sheet whose rim stands out of
+    the rock by more than it), the worst, and the largest by kind."""
+    bad = [r for r in rows if r["gap"] > limit or r.get("rim", -1.0) > limit]
+    by = {}
+    for r in rows:
+        by[r["kind"]] = round(max(by.get(r["kind"], 0.0), r["gap"], r.get("rim", 0.0)), 3)
+    worst = max(rows, key=lambda r: max(r["gap"], r.get("rim", 0.0))) if rows else None
+    return {"pieces": len(rows), "floating": len(bad), "by_kind_max": by,
+            "worst": None if worst is None else {k: (round(v, 3) if isinstance(v, float) else v)
+                                                 for k, v in worst.items()},
+            "floating_by_kind": {k: sum(1 for r in bad if r["kind"] == k) for k in sorted({r["kind"] for r in bad})}}
+
+
+def decor_gaps(sec_d, V, F, pieces, limit=GAP_MAX):
+    """gap_report of decor's pieces [(V, F, tag, geology)] over the shell (V, F in metres): the shell's air side found
+    from the section's spawns and seam arrivals (sec_d is the section's JSON), so `floating` must be 0."""
+    index = shell_index(sec_d, V, F)
+    if not pieces:
+        return gap_report([], limit)
+    PV, PF, kind, piece, n = [], [], [], [], 0
+    for i, (V_, F_, tag, _g) in enumerate(pieces):
+        PV.append(np.asarray(V_, np.float64))
+        PF.append(np.asarray(F_, np.int64) + n)
+        kind.append(np.full(len(F_), tag, np.int64))
+        piece.append(np.full(len(F_), i, np.int64))
+        n += len(V_)
+    rows = piece_gaps(index, np.concatenate(PV), np.concatenate(PF), np.concatenate(kind), np.concatenate(piece))
+    return gap_report(rows, limit)

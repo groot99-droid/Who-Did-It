@@ -3,6 +3,7 @@ import { balance } from '@wdi/content';
 import { Phase, TICK_RATE } from '@wdi/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { avatarMemory } from '../src/sim/Avatars';
+import { npcMemory } from '../src/sim/npc/memory';
 import { simOf } from '../src/sim/RoomSim';
 import {
   type Human,
@@ -110,6 +111,12 @@ describe('NPC and figure barks', () => {
     const npc = [...sim.players.keys()].filter((id) => id !== a.id);
     for (const id of npc) placeSeat(party, id, 'overworld', 11, 11);
     placeSeat(party, a.id, 'overworld', 10, 11);
+    // The NPC seats stand where they were put. A bark reaches only a client within the quick-chat radius and in sight
+    // (`emitBark`), and a seat's idle barks come every `bark.idleGapS` on its own crypto-seeded stream, so a seat left
+    // to its routine could walk out of earshot before its first one: every seat did, once in CI (#641, 2026-12-07).
+    // Standing, each of the four barks within the 60 s, as the longest idle gap is shorter (`manhunt.test.ts` holds
+    // its NPC seats the same way).
+    for (const id of npc) npcMemory(party.room).brain(id).pauseUntilTick = Number.POSITIVE_INFINITY;
     advance(party, 60 * TICK_RATE);
     await flush(party);
     const heard = barks(a);
