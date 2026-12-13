@@ -311,12 +311,8 @@
       "id": "tk.flour_sacks",
       "face": "N",
       "place": ["wall", "S", 0.5],
-      "spec": {
-        "model": "box",
-        "size": [1.0, 0.6, 0.7],
-        "label": "Flour sacks: three filled hessian sacks slumped against the wall"
-      },
-      "note": "at their tile (6,8), against the south wall. No model (a grey box, the plan's sack pile, Tier 1)."
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.95 },
+      "note": "at their tile (6,8), against the south wall."
     },
     {
       "id": "tk.crate_pile",
