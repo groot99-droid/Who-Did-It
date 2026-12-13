@@ -4,6 +4,18 @@
     {
       "check": "cc_geom:walkable_tiles_standable",
       "why": "148 of the map's 150 walkable tiles can be stood on. (17,4) and (18,4) lie under the farmhand's straw pallet (ba.bed, a grey box 1.85 x 0.8 m), which lies east to west from the east wall: along the wall it would stand on the bales at (18,3) and the bucket at (18,5). The same kind as the bedroom's tiles under its bed. Listed for the owner (2026-11-22), not yet ruled on."
+    },
+    {
+      "check": "cc_geom:no_invisible_walls_over_5cm",
+      "why": "81 of 2240 boundary cells stop the walker more than 5 cm before the piece is touched, 7.3 cm at most: the collision boxes round the Meshy props' soft or narrow shapes (sacks, bales, a clock's hood). Listed for the owner (2026-12-12), not yet ruled on."
+    },
+    {
+      "check": "r7_extra:no_piece_intersects_another_or_the_shell",
+      "why": "The three lit globes (ba.lt_lantern*) stand inside the storm lanterns' wire guards, where the models' glass was cut out for them. Listed for the owner (2026-12-12), not yet ruled on."
+    },
+    {
+      "check": "r7_extra:nothing_floats",
+      "why": "The same three globes: each stands in its lantern's frame, 12 cm over the floor of the font, with no model glass under it. Listed for the owner (2026-12-12), not yet ruled on."
     }
   ]
 }
