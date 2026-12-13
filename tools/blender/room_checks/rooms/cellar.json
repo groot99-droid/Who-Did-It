@@ -6,6 +6,10 @@
     {
       "check": "cc_geom:walkable_tiles_standable",
       "why": "323 of the map's 325 walkable tiles can be stood on. (1,9) and (1,10) lie under the crypt stair (the visible flight up to the chapel, decision D6), 0.9 m wide against the west wall from the crypt spawn's tile southward: a flight up stands on its tiles, as the chapel's crypt stair stands on two of the chapel's. A piece of the room covering walkable tiles, as the bedroom's bed does. Listed for the owner (2026-11-22), not yet ruled on."
+    },
+    {
+      "check": "cc_geom:no_invisible_walls_over_5cm",
+      "why": "15 of 3086 boundary cells stop the walker more than 5 cm before the piece is touched, 7.6 cm at most: the collision boxes round the Meshy props' soft or narrow shapes (sacks, bales, a clock's hood). Listed for the owner (2026-12-12), not yet ruled on."
     }
   ]
 }

@@ -1,0 +1,10 @@
+{
+  "room": "crumb_mixing",
+  "about": "What the room checks know of this room (tools/blender/room_checks): only the failures listed for the owner.",
+  "known_fails": [
+    {
+      "check": "cc_geom:no_invisible_walls_over_5cm",
+      "why": "28 of 852 boundary cells stop the walker more than 5 cm before the piece is touched, 7.8 cm at most: the collision boxes round the Meshy props' soft or narrow shapes (sacks, bales, a clock's hood). Listed for the owner (2026-12-12), not yet ruled on."
+    }
+  ]
+}

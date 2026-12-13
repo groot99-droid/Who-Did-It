@@ -621,6 +621,18 @@ by sha256). One rented RTX 4090 for 49 minutes, about $0.39.
   `/opt/blender/lib/libbf_intern_draco_bridge.so` to `io_scene_gltf2/bf_intern_draco_bridge.dll` and set
   `LD_LIBRARY_PATH=/opt/blender/lib`.
 
+**Meshy props in thirteen rooms, 2026-12-12** (Pages run 49047218630; all 53 release files checked by sha256). 55 of the
+110 grey boxes are models now: sacks, hay, show cases, clocks, coat stands, herb racks, harness, storm lanterns, the goat,
+the piano, the still, the dough mixer, the pulpit, the font, the confessional and the Vane safe. 21 models, 296 Meshy
+credits; baked at 384 samples on a rented RTX 4090 in 55 minutes, about $0.44.
+
+- A dark Meshy texture goes flat and garish under the ink floor (it is lifted until it shows). Raise its mid-tones and
+  pull its wood to the room's brown first; a texture change needs only a `--raw` rebuild.
+- A lamp inside a model's glass bakes dark: the storm lantern's glass is cut out and the room's lit globe stands in it.
+- `walk_index.py`: 1,256 pass, 0 fail; `check_areas.mjs`: 1,325 pass, 0 fail. Swept at all 27 spawns of the thirteen rooms
+  against live (108 frames): nothing black or magenta.
+- Over a planning target, not a viewer limit: the barn's collision (13,140 triangles against 10,000).
+
 **The index of the whole map**: 45 areas, 26 seams, 66 doors (cave mouths and room and wild doors) all resolved,
 nothing pending. `walk_index.py` with `--decoded-collision`: 1,258 pass, 0 fail, 117 notes; `check_areas.mjs`: 1,325
 pass, 0 fail, 96 notes. 281 MB of area files in all.
