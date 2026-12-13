@@ -210,33 +210,21 @@
       "spot": true,
       "face": "E",
       "place": ["wall", "W", 2.5],
-      "spec": {
-        "model": "box",
-        "size": [0.9, 0.7, 0.9],
-        "label": "Flour sacks (the body spot): a deeper pile of filled hessian sacks of farine"
-      },
-      "note": "the body spot at its tile (1,2), against the west wall: a pile a little taller and deeper than the others (the mixing room's hide pile). No model (a grey box, the plan's sack pile, Tier 1)."
+      "spec": { "model": "meshy", "name": "flour_sack_pile", "size": 0.9 },
+      "note": "the body spot at its tile (1,2), against the west wall: a pile a little taller and deeper than the others (the mixing room's hide pile)."
     },
     {
       "id": "cp.flour_sacks_0",
       "face": "E",
       "place": ["wall", "W", 1.5],
-      "spec": {
-        "model": "box",
-        "size": [0.9, 0.6, 0.7],
-        "label": "Flour sacks (FARINE): three filled hessian sacks slumped against the wall"
-      },
-      "note": "at its tile (1,3), against the west wall. No model (a grey box)."
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.9 },
+      "note": "at its tile (1,3), against the west wall."
     },
     {
       "id": "cp.flour_sacks_1",
       "face": "E",
       "place": ["wall", "W", 0.5],
-      "spec": {
-        "model": "box",
-        "size": [0.9, 0.6, 0.7],
-        "label": "Flour sacks (FARINE): three filled hessian sacks slumped against the wall"
-      },
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.9 },
       "note": "at its tile (1,4)"
     }
   ],

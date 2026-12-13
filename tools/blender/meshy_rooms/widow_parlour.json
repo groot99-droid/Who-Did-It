@@ -173,11 +173,7 @@
       "id": "wp.clock",
       "face": "S",
       "place": ["wall", "N", -5.55],
-      "spec": {
-        "model": "box",
-        "size": [0.5, 0.32, 2.19],
-        "label": "Longcase clock (grey box until the .blend model can be built, G8)"
-      },
+      "spec": { "model": "meshy", "name": "longcase_clock", "size": 2.19 },
       "note": "guess: the lock gives the clock 0.997 x 0.795 x 2.191 m, which looks wrong for a longcase clock (the survey says size it by its height). The box is 0.5 x 0.32 and the first no-bake build measures the .blend. 0.28 m clear of the bedroom door's architrave and of the pantry."
     },
     {
@@ -266,11 +262,7 @@
       "id": "wp.coat_stand",
       "face": "S",
       "place": ["wall", "E", -2.0],
-      "spec": {
-        "model": "box",
-        "size": [0.5, 0.5, 1.8],
-        "label": "Coat stand (bentwood; a greatcoat and a top hat)"
-      }
+      "spec": { "model": "meshy", "name": "coat_stand", "size": 1.8 }
     },
     {
       "id": "wp.boot_rack",

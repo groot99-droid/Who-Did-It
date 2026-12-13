@@ -273,11 +273,7 @@
       "id": "bk.clock",
       "face": "S",
       "place": ["wall", "N", 3.5],
-      "spec": {
-        "model": "box",
-        "size": [0.5, 0.32, 2.0],
-        "label": "Longcase clock (a grey box until the .blend model can be built, G8)"
-      },
+      "spec": { "model": "meshy", "name": "longcase_clock", "size": 2.0 },
       "note": "at its tile (12,0), on the north wall between the proofing-room and cold-room doors: the parlour's longcase clock box"
     },
     {
@@ -312,12 +308,8 @@
       "id": "bk.flour_sacks_0",
       "face": "W",
       "place": ["wall", "E", 4.0],
-      "spec": {
-        "model": "box",
-        "size": [0.9, 0.6, 0.7],
-        "label": "Flour sacks (FARINE): three filled hessian sacks slumped against the wall"
-      },
-      "note": "at its tile (16,1), in the north-east corner beside the hide. No model (a grey box, the plan's sack pile, Tier 1)."
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.9 },
+      "note": "at its tile (16,1), in the north-east corner beside the hide."
     },
     {
       "id": "bk.hq_ovens",
@@ -416,12 +408,8 @@
       "id": "bk.flour_sacks_1",
       "face": "S",
       "place": ["at", -3.5, 1.0],
-      "spec": {
-        "model": "box",
-        "size": [0.9, 0.6, 0.7],
-        "label": "Flour sacks (FARINE): three filled hessian sacks slumped together"
-      },
-      "note": "at its tile (5,4), free-standing south of the oven-room door, beside the lamp table. No model (a grey box)."
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.9 },
+      "note": "at its tile (5,4), free-standing south of the oven-room door, beside the lamp table."
     },
     {
       "id": "bk.lamp_table",
@@ -442,12 +430,8 @@
       "id": "bk.flour_sacks",
       "face": "E",
       "place": ["wall", "W", -3.0],
-      "spec": {
-        "model": "box",
-        "size": [0.9, 0.5, 0.7],
-        "label": "Flour sacks (FARINE): the sacks you fetch the flour from (a task source: keep it legible)"
-      },
-      "note": "the task node Fetch the flour (tasks.json: bk.flour_sacks) at its tile (0,8), in the west wall's row: against the west wall at y -3.0, its tile's centre 0.5 m behind the wall face; 0.5 m deep, so the floor tile (1,8) before it can be stood on (0.6 m deep, the no-bake build's walk could not reach it). No model (a grey box, the plan's sack pile, Tier 1)."
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.9 },
+      "note": "the task node Fetch the flour (tasks.json: bk.flour_sacks) at its tile (0,8), in the west wall's row: against the west wall at y -3.0, its tile's centre 0.5 m behind the wall face; 0.5 m deep, so the floor tile (1,8) before it can be stood on (0.6 m deep, the no-bake build's walk could not reach it)."
     },
     {
       "id": "bk.bread_basket_1",
