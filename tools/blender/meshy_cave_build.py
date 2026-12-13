@@ -3991,7 +3991,8 @@ def vertex_lit_copy(src: str):
 # viewer's dim-light fill (apps/walk/src/lantern.ts at <aomap_fragment>, LANTERN.fill in apps/walk/src/config.ts)
 # takes most of its colour off where it is dim, cools it and lifts it; the cards' vertex light (COLOR_0, a `_seamv`
 # material) multiplies the scan and never meets that fill, so a card keeps the light's full warmth (a cave's light
-# is dim: at the Adit's spawn the fill leaves the wall 35 % of the colour the card shows). With --card-fill each card
+# is dim: at the Adit's spawn the fill leaves the wall 35 % of the colour the card shows). With --card-fill (the
+# default for every cave since A634, the owner's call of 2026-12-12) each card
 # vertex's light is passed through the same fill first, weighted by the page's own share of the light there
 # (lmap.seam_weight: 0 in the seam's vertex-lit band, where the wall is drawn from COLOR_0 too and has no fill).
 VIEWER_FILL = {"chroma": 0.35, "cool": 0.3, "knee": 0.8, "lift": 0.05}   # LANTERN.fill (apps/walk/src/config.ts)
@@ -4521,8 +4522,9 @@ def parse(argv):
     ap.add_argument("--journey", action="store_true", help="also write <area>_journey.glb (walker's nodes, no Draco)")
     ap.add_argument("--no-lightmap", action="store_true", help="the shell's light per vertex (COLOR_0), as route 3")
     ap.add_argument("--lm-tpm", type=float, default=None, help="the lightmap's texels per metre (else the rule's)")
-    ap.add_argument("--card-fill", action="store_true",
-                    help="take the wall cards' vertex light through the viewer's dim-light fill (viewer_fill_rows)")
+    ap.add_argument("--card-fill", action=argparse.BooleanOptionalAction, default=True,
+                    help="take the wall cards' vertex light through the viewer's dim-light fill (viewer_fill_rows); "
+                         "on for every cave since A634, --no-card-fill leaves it out")
     ap.add_argument("--stub-decimate", action="store_true",
                     help="collapse the stubs' vertex-lit faces after the light (decimate_stubs; a --raw rebuild may)")
     return ap.parse_args(argv)
