@@ -307,12 +307,8 @@
       "rise": 2.755,
       "face": "S",
       "place": ["at", 6.6, 3.4],
-      "spec": {
-        "model": "box",
-        "size": [2.8, 1.6, 0.6],
-        "label": "Loose hay in the loft"
-      },
-      "note": "loose hay heaped on the loft's boards, so the loft reads as one from below (a grey box: the plan's hay heap has no model)"
+      "spec": { "model": "meshy", "name": "hay_loose", "size": 2.6 },
+      "note": "loose hay heaped on the loft's boards, so the loft reads as one from below"
     },
     {
       "id": "ba.hay_door",
@@ -511,27 +507,19 @@
     },
     {
       "id": "ba.harness_rack",
-      "rise": 0.5,
+      "rise": 0.9,
       "face": "S",
       "place": ["wall", "N", -6.5],
-      "spec": {
-        "model": "box",
-        "size": [1.1, 0.3, 1.3],
-        "label": "Harness rack: collars, bridles and the harness on pegs, the wolf's pelt hung over it"
-      },
-      "note": "the tack rack at its tile (3,0), x -6.5 on the north wall (the plan's tack rack: a grey box)"
+      "spec": { "model": "meshy", "name": "harness_rack", "size": 1.1 },
+      "note": "the tack rack at its tile (3,0), x -6.5 on the north wall"
     },
     {
       "id": "ba.lantern_hook_0",
-      "rise": 1.8,
+      "rise": 1.805,
       "face": "S",
-      "place": ["wall", "N", -4.5],
-      "spec": {
-        "model": "box",
-        "size": [0.18, 0.3, 0.12],
-        "label": "Storm lantern on its hook: its iron font on a bracket out from the boards (lit, the glass a glowing globe over it)"
-      },
-      "note": "the west storm lantern at its tile (5,0), hung on the north boards, its font and frame 1.8 to 1.92 m up and the lit glass a globe on it, its foot over the capsule's 1.75 m top (at 1.75 its collision box ran to the floor, a 14 cm invisible wall: the first no-bake build): a grey box (the lantern models on disk are .blend files, G8), the light ba.lt_lantern_w just in front of it"
+      "place": ["at", -4.5, 4.8],
+      "spec": { "model": "meshy", "name": "storm_lantern", "size": 0.38 },
+      "note": "the west storm lantern at its tile (5,0), its middle 20 cm out from the north boards, so the room's lit globe (ba.lt_lantern_w) stands where its glass was cut out; its foot is over the capsule's 1.75 m top (a lower one's collision box ran to the floor)"
     },
     {
       "id": "ba.tool_rack",
@@ -546,83 +534,55 @@
     },
     {
       "id": "ba.lantern_hook_1",
-      "rise": 1.8,
+      "rise": 1.805,
       "face": "S",
-      "place": ["wall", "N", 0.5],
-      "spec": {
-        "model": "box",
-        "size": [0.18, 0.3, 0.12],
-        "label": "Storm lantern on its hook: its iron font on a bracket out from the boards (lit, the glass a glowing globe over it)"
-      },
+      "place": ["at", 0.5, 4.8],
+      "spec": { "model": "meshy", "name": "storm_lantern", "size": 0.38 },
       "note": "the middle lantern at its tile (10,0), over the aisle"
     },
     {
       "id": "ba.harness_rack_1",
-      "rise": 0.5,
+      "rise": 0.9,
       "face": "S",
       "place": ["wall", "N", 2.5],
-      "spec": {
-        "model": "box",
-        "size": [1.1, 0.3, 1.3],
-        "label": "Harness rack: collars and traces on pegs"
-      },
+      "spec": { "model": "meshy", "name": "harness_rack", "size": 1.1 },
       "note": "the second tack rack at its tile (12,0)"
     },
     {
       "id": "ba.lantern_hook_2",
-      "rise": 1.8,
+      "rise": 1.805,
       "face": "S",
-      "place": ["wall", "N", 5.5],
-      "spec": {
-        "model": "box",
-        "size": [0.18, 0.3, 0.12],
-        "label": "Storm lantern on its hook: its iron font on a bracket out from the boards (lit, the glass a glowing globe over it)"
-      },
+      "place": ["at", 5.5, 4.8],
+      "spec": { "model": "meshy", "name": "storm_lantern", "size": 0.38 },
       "note": "the east lantern at its tile (15,0), under the loft's boards"
     },
     {
       "id": "ba.hay_bale_2",
       "face": "E",
       "place": ["wall", "W", 1.5],
-      "spec": {
-        "model": "box",
-        "size": [0.95, 0.5, 1.2],
-        "label": "Hay bales, three high"
-      },
-      "note": "bales stacked against the west wall at their tiles (1,4) and (1,5) (the plan's hay bales: grey boxes)"
+      "spec": { "model": "meshy", "name": "hay_bales_3", "size": 1.22 },
+      "note": "bales stacked against the west wall at their tiles (1,4) and (1,5)"
     },
     {
       "id": "ba.hay_bale_3",
       "face": "E",
       "place": ["wall", "W", 0.5],
-      "spec": {
-        "model": "box",
-        "size": [0.95, 0.5, 0.8],
-        "label": "Hay bales, two high"
-      }
+      "spec": { "model": "meshy", "name": "hay_bales_2", "size": 0.96 }
     },
     {
       "id": "ba.hay_w",
       "spot": true,
       "face": "S",
       "place": ["at", -6.5, 2.5],
-      "spec": {
-        "model": "box",
-        "size": [1.0, 1.0, 1.3],
-        "label": "Hay heap (a hide spot): loose hay heaped high to crouch behind"
-      },
-      "note": "the west hide spot at its tile (3,3): a hay heap (the plan's hay heap: no model, a grey box)"
+      "spec": { "model": "meshy", "name": "hay_heap", "size": 1.3 },
+      "note": "the west hide spot at its tile (3,3): a hay heap"
     },
     {
       "id": "ba.hay_body",
       "spot": true,
       "face": "S",
       "place": ["at", -6.5, -2.5],
-      "spec": {
-        "model": "box",
-        "size": [1.0, 1.0, 0.9],
-        "label": "Hay heap (the body spot)"
-      },
+      "spec": { "model": "meshy", "name": "hay_heap", "size": 1.15 },
       "note": "the body spot at its tile (3,8), a lower heap"
     },
     {
@@ -653,12 +613,8 @@
       "id": "ba.flour_sacks",
       "face": "E",
       "place": ["at", -3.09, 1.5],
-      "spec": {
-        "model": "box",
-        "size": [0.95, 0.6, 0.7],
-        "label": "Grain sacks: three filled hessian sacks against the boards"
-      },
-      "note": "the grain sacks at their tile (7,4), against the west partition's aisle face (the plan's sack pile: a grey box)"
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.95 },
+      "note": "the grain sacks at their tile (7,4), against the west partition's aisle face"
     },
     {
       "id": "ba.planks",
@@ -699,33 +655,21 @@
       "id": "ba.hay_bale_1",
       "face": "S",
       "place": ["at", 3.5, 3.5],
-      "spec": {
-        "model": "box",
-        "size": [0.95, 0.5, 0.4],
-        "label": "Hay bale"
-      },
+      "spec": { "model": "meshy", "name": "hay_bale", "size": 0.95 },
       "note": "a bale at its tile (13,2), north of the east partition"
     },
     {
       "id": "ba.hay_bale_4",
       "face": "E",
       "place": ["at", 4.5, 1.5],
-      "spec": {
-        "model": "box",
-        "size": [0.95, 0.5, 0.4],
-        "label": "Hay bale"
-      },
+      "spec": { "model": "meshy", "name": "hay_bale", "size": 0.95 },
       "note": "a bale at its tile (14,4), inside the east stall by its partition"
     },
     {
       "id": "ba.hay_bale_0",
       "face": "W",
       "place": ["wall", "E", 2.5],
-      "spec": {
-        "model": "box",
-        "size": [0.95, 0.5, 0.8],
-        "label": "Hay bales, two high, thrown down from the loft"
-      },
+      "spec": { "model": "meshy", "name": "hay_bales_2", "size": 0.96 },
       "note": "the bales thrown down under the loft at their tile (18,3), against the east wall"
     },
     {
@@ -768,23 +712,15 @@
       "spot": true,
       "face": "S",
       "place": ["at", 5.5, -2.5],
-      "spec": {
-        "model": "box",
-        "size": [1.0, 1.0, 1.3],
-        "label": "Hay heap (a hide spot): loose hay heaped high to crouch behind"
-      },
+      "spec": { "model": "meshy", "name": "hay_heap", "size": 1.3 },
       "note": "the east hide spot at its tile (15,8)"
     },
     {
       "id": "ba.goat",
       "face": "W",
       "place": ["at", 7.5, -3.5],
-      "spec": {
-        "model": "box",
-        "size": [1.05, 0.4, 0.85],
-        "label": "Goat: Pennock's nanny goat, who bleats when anyone comes in"
-      },
-      "note": "the goat at her tile (17,9) in the east stall, facing west toward the door (the plan's goat, a Tier 1 hero: no model, a grey box)"
+      "spec": { "model": "meshy", "name": "goat", "size": 1.05 },
+      "note": "the goat at her tile (17,9) in the east stall, facing west toward the door"
     },
     {
       "id": "ba.log_basket",

@@ -221,12 +221,8 @@
       "spot": true,
       "face": "E",
       "place": ["wall", "W", 3.5],
-      "spec": {
-        "model": "box",
-        "size": [0.95, 0.95, 2.2],
-        "label": "Confessional: a panelled oak booth with a curtained door, room to hide inside (a hide spot)"
-      },
-      "note": "the hide spot at its tile (1,2), against the west wall (the plan's confessional, Tier 2: no model, a grey box)"
+      "spec": { "model": "meshy", "name": "confessional", "size": 2.1 },
+      "note": "the hide spot at its tile (1,2), against the west wall"
     },
     {
       "id": "ch.flower_stand_0",
@@ -316,12 +312,8 @@
       "id": "ch.pulpit",
       "face": "S",
       "place": ["at", 4.5, 4.5],
-      "spec": {
-        "model": "box",
-        "size": [1.0, 0.9, 1.6],
-        "label": "Pulpit: an oak drum pulpit up three steps, its sounding board over it"
-      },
-      "note": "the pulpit at its tile (13,1), at the chancel step (the plan's pulpit, Tier 1: a grey box)"
+      "spec": { "model": "meshy", "name": "pulpit", "size": 2.4 },
+      "note": "the pulpit at its tile (13,1), at the chancel step"
     },
     {
       "id": "ch.flower_stand_1",
@@ -422,12 +414,8 @@
       "id": "ch.font",
       "face": "S",
       "place": ["at", 6.5, -3.5],
-      "spec": {
-        "model": "box",
-        "size": [0.7, 0.7, 1.0],
-        "label": "Font: an octagonal stone bowl on its pillar, a wooden cover on it"
-      },
-      "note": "the font at its tile (15,9), by the door (the plan's font, Tier 2: a grey box)"
+      "spec": { "model": "meshy", "name": "font", "size": 1.0 },
+      "note": "the font at its tile (15,9), by the door"
     },
     {
       "id": "ch.pew_0",

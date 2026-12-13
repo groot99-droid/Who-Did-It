@@ -264,12 +264,8 @@
       "id": "tb.piano",
       "face": "S",
       "place": ["wall", "N", -1.5],
-      "spec": {
-        "model": "box",
-        "size": [1.5, 0.6, 1.3],
-        "label": "Upright piano"
-      },
-      "note": "at its tile (8,1), against the north wall. No model (a grey box; the plan's piano, Tier 1)."
+      "spec": { "model": "meshy", "name": "upright_piano", "size": 1.5 },
+      "note": "at its tile (8,1), against the north wall."
     },
     {
       "id": "tb.shutter_w",

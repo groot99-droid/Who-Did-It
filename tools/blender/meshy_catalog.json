@@ -675,6 +675,195 @@
       "tris": null,
       "front": "S",
       "note": "A rock grotto kit piece: snow-capped rock walls on the north and west wrap a dark pool with a low rocky rim on the south and east, with icicles hanging from ..."
+    },
+    "coat_stand": {
+      "file": "coat_stand.glb",
+      "kind": "prop",
+      "size_m": 1.8,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 6996,
+      "front": "S",
+      "note": "Bentwood coat stand with a dark greatcoat and a hat"
+    },
+    "confessional": {
+      "file": "confessional.glb",
+      "kind": "prop",
+      "size_m": 2.1,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 7295,
+      "front": "S",
+      "note": "Narrow oak confessional, a red curtain in its south doorway"
+    },
+    "copper_still": {
+      "file": "copper_still.glb",
+      "kind": "prop",
+      "size_m": 1.5,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 8973,
+      "front": "S",
+      "note": "Copper pot still on an iron stove, its swan neck run to a worm tub behind it"
+    },
+    "dough_mixer": {
+      "file": "dough_mixer.glb",
+      "kind": "prop",
+      "size_m": 1.7,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 10492,
+      "front": "S",
+      "note": "Hand-cranked dough mixer: a steel bowl with dough on a green iron frame"
+    },
+    "flour_sack_pile": {
+      "file": "flour_sack_pile.glb",
+      "kind": "prop",
+      "size_m": 0.95,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 15768,
+      "front": "S",
+      "note": "Two rows of flour sacks, a third on the back one: composed from flour_sacks"
+    },
+    "flour_sacks": {
+      "file": "flour_sacks.glb",
+      "kind": "prop",
+      "size_m": 0.95,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 5256,
+      "front": "S",
+      "note": "Three tied flour sacks side by side"
+    },
+    "font": {
+      "file": "font.glb",
+      "kind": "prop",
+      "size_m": 1.0,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 5250,
+      "front": "S",
+      "note": "Octagonal stone font with an oak lid"
+    },
+    "glass_case": {
+      "file": "glass_case.glb",
+      "kind": "prop",
+      "size_m": 1.96,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 8753,
+      "front": "S",
+      "note": "Low oak and glass show case, jars and tins on two shelves"
+    },
+    "goat": {
+      "file": "goat.glb",
+      "kind": "prop",
+      "size_m": 1.05,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 10289,
+      "front": "S",
+      "note": "Pennock's nanny goat, standing, horned, a bell on her collar"
+    },
+    "harness_rack": {
+      "file": "harness_rack.glb",
+      "kind": "prop",
+      "size_m": 1.1,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 9083,
+      "front": "S",
+      "note": "Harness on a pegged board: two bridles, a collar, reins and traces"
+    },
+    "hay_bale": {
+      "file": "hay_bale.glb",
+      "kind": "prop",
+      "size_m": 0.95,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 2287,
+      "front": "S",
+      "note": "One tied hay bale"
+    },
+    "hay_bales_2": {
+      "file": "hay_bales_2.glb",
+      "kind": "prop",
+      "size_m": 0.96,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 4574,
+      "front": "S",
+      "note": "Two bales stacked: composed from hay_bale"
+    },
+    "hay_bales_3": {
+      "file": "hay_bales_3.glb",
+      "kind": "prop",
+      "size_m": 1.22,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 6861,
+      "front": "S",
+      "note": "Three bales stacked: composed from hay_bale"
+    },
+    "hay_heap": {
+      "file": "hay_heap.glb",
+      "kind": "prop",
+      "size_m": 1.3,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 4536,
+      "front": "S",
+      "note": "Loose hay heap, modelled in Blender in the straw of the batch's hay picture"
+    },
+    "hay_loose": {
+      "file": "hay_loose.glb",
+      "kind": "prop",
+      "size_m": 2.8,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 4680,
+      "front": "S",
+      "note": "Low spread of loose hay, as hay_heap"
+    },
+    "herb_rack": {
+      "file": "herb_rack.glb",
+      "kind": "prop",
+      "size_m": 1.0,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 5440,
+      "front": "S",
+      "note": "Wall rail hung with ten bundles of drying herbs"
+    },
+    "iron_safe": {
+      "file": "iron_safe.glb",
+      "kind": "prop",
+      "size_m": 0.76,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 5000,
+      "front": "S",
+      "note": "Black iron safe with a brass combination dial"
+    },
+    "longcase_clock": {
+      "file": "longcase_clock.glb",
+      "kind": "prop",
+      "size_m": 2.19,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 6101,
+      "front": "S",
+      "note": "Longcase clock, its hands at 11:47 (the dial is ours: Meshy's had holes)"
+    },
+    "pulpit": {
+      "file": "pulpit.glb",
+      "kind": "prop",
+      "size_m": 2.4,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 9107,
+      "front": "S",
+      "note": "Octagonal oak pulpit with a stair on its west side and a sounding board"
+    },
+    "storm_lantern": {
+      "file": "storm_lantern.glb",
+      "kind": "prop",
+      "size_m": 0.38,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 4274,
+      "front": "S",
+      "note": "Storm lantern, its glass cut out so the room's lit globe stands in the frame"
+    },
+    "upright_piano": {
+      "file": "upright_piano.glb",
+      "kind": "prop",
+      "size_m": 1.5,
+      "batch": "api-2026-12-12-rooms",
+      "tris": 8229,
+      "front": "S",
+      "note": "Worn upright piano, its keyboard open on the south side"
     }
   }
 }
