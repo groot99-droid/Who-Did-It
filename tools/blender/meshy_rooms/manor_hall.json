@@ -230,23 +230,15 @@
       "id": "mh.clock",
       "face": "S",
       "place": ["wall", "N", -3.5],
-      "spec": {
-        "model": "box",
-        "size": [0.5, 0.32, 2.19],
-        "label": "Longcase clock, stopped at 11:47 (a grey box until the .blend model can be built, G8)"
-      },
+      "spec": { "model": "meshy", "name": "longcase_clock", "size": 2.19 },
       "note": "the stopped clock at its tile (10,0), x -3.5 on the north wall: the parlour's longcase clock box (vintage_grandfather_clock_01 is a .blend, G8)"
     },
     {
       "id": "mh.safe",
       "face": "S",
       "place": ["wall", "N", 4.5],
-      "spec": {
-        "model": "box",
-        "size": [0.7, 0.5, 0.95],
-        "label": "The Vane safe (black iron, a brass combination dial)"
-      },
-      "note": "the safe at its tile (18,0), x 4.5 on the north wall, 0.5 m deep (at 0.6 the first no-bake build's walk could not stand on its tile (18,1)). No model (a grey box; the plan's safe, Tier 2)"
+      "spec": { "model": "meshy", "name": "iron_safe", "size": 0.76 },
+      "note": "the safe at its tile (18,0), x 4.5 on the north wall, 0.56 m deep (at 0.6 the first no-bake build's walk could not stand on its tile (18,1))"
     },
     {
       "id": "mh.vane_portrait",
@@ -490,11 +482,7 @@
       "covers": ["mh.tin_cabinet_1"],
       "face": "S",
       "place": ["at", -4.0, -2.5],
-      "spec": {
-        "model": "box",
-        "size": [1.96, 0.6, 1.0],
-        "label": "Vane Tin Co. glazed case: the company's tins on show (its glazing waits for G15)"
-      },
+      "spec": { "model": "meshy", "name": "glass_case", "size": 1.96 },
       "note": "the tin cases (row 10, x -5..5), the scene's second partition: five glazed show cases of two bays each, 1.96 m wide, 4 cm apart, fronts to the doors' half of the hall, as the shop's and the bakery's cases (G15's glazed case as a box). The first stands for the tiles (9,10) and (10,10)"
     },
     {
@@ -502,11 +490,7 @@
       "covers": ["mh.tin_cabinet_3"],
       "face": "S",
       "place": ["at", -2.0, -2.5],
-      "spec": {
-        "model": "box",
-        "size": [1.96, 0.6, 1.0],
-        "label": "Vane Tin Co. glazed case: the company's tins on show (its glazing waits for G15)"
-      },
+      "spec": { "model": "meshy", "name": "glass_case", "size": 1.96 },
       "note": "the second case, tiles (11,10) and (12,10)"
     },
     {
@@ -514,11 +498,7 @@
       "covers": ["mh.tin_cabinet_4"],
       "face": "S",
       "place": ["at", 0.0, -2.5],
-      "spec": {
-        "model": "box",
-        "size": [1.96, 0.6, 1.0],
-        "label": "Vane Tin Co. glazed case: the company's tins on show (its glazing waits for G15)"
-      },
+      "spec": { "model": "meshy", "name": "glass_case", "size": 1.96 },
       "note": "the middle case, the scene's b variant at (13,10) with (14,10)"
     },
     {
@@ -526,11 +506,7 @@
       "covers": ["mh.tin_cabinet_6"],
       "face": "S",
       "place": ["at", 2.0, -2.5],
-      "spec": {
-        "model": "box",
-        "size": [1.96, 0.6, 1.0],
-        "label": "Vane Tin Co. glazed case: the company's tins on show (its glazing waits for G15)"
-      },
+      "spec": { "model": "meshy", "name": "glass_case", "size": 1.96 },
       "note": "the fourth case, tiles (15,10) and (16,10)"
     },
     {
@@ -538,11 +514,7 @@
       "covers": ["mh.tin_cabinet_8"],
       "face": "S",
       "place": ["at", 4.0, -2.5],
-      "spec": {
-        "model": "box",
-        "size": [1.96, 0.6, 1.0],
-        "label": "Vane Tin Co. glazed case: the company's tins on show (its glazing waits for G15)"
-      },
+      "spec": { "model": "meshy", "name": "glass_case", "size": 1.96 },
       "note": "the last case, tiles (17,10) and (18,10)"
     },
     {
@@ -615,12 +587,8 @@
       "id": "mh.coat_stand",
       "face": "N",
       "place": ["wall", "S", -9.5],
-      "spec": {
-        "model": "box",
-        "size": [0.5, 0.5, 1.8],
-        "label": "Coat stand (bentwood; a greatcoat and a top hat)"
-      },
-      "note": "at its tile (4,14), by the back door. No model (a grey box; the plan's coat stand, Tier 2)"
+      "spec": { "model": "meshy", "name": "coat_stand", "size": 1.8 },
+      "note": "at its tile (4,14), by the back door."
     },
     {
       "id": "mh.boot_rack",

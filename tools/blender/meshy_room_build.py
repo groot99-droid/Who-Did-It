@@ -2873,6 +2873,9 @@ def clean_name(base: str) -> str:
 SCAN_PX = {"GothicBed_01": 1024, "GothicCabinet_01": 1024, "ClassicConsole_01": 1024, "GothicCommode_01": 512,
            "ornate_mirror_01": 512, "side_table_tall_01": 512, "wooden_candlestick": 256, "brass_pot_02": 256,
            "jug_01": 512, "hanging_picture_frame_03": 512, "fancy_picture_frame_02": 512}
+# the Meshy props looked at up close (2026-12-12): 1K; the rest of that batch keeps the 512 default
+SCAN_PX.update({f"{n}_Material_0": 1024 for n in (
+    "goat", "upright_piano", "dough_mixer", "pulpit", "confessional", "glass_case", "copper_still", "longcase_clock")})
 
 
 def swap_ph_materials(ob, size: int = 512, tag: str | None = None, meshy_pct: float | None = None) -> list:

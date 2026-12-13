@@ -227,12 +227,8 @@
       "id": "co.flour_sacks",
       "face": "E",
       "place": ["wall", "W", -1.5],
-      "spec": {
-        "model": "box",
-        "size": [0.9, 0.6, 0.7],
-        "label": "Flour sacks (FARINE): three filled hessian sacks slumped against the wall"
-      },
-      "note": "the sack of farine at its tile (1,6), against the west wall. No model (a grey box, the plan's sack pile, Tier 1)."
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.9 },
+      "note": "the sack of farine at its tile (1,6), against the west wall."
     },
     {
       "id": "co.water_bucket",

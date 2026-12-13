@@ -106,13 +106,9 @@
       "id": "al.herb_rack_0",
       "face": "S",
       "place": ["wall", "N", -2.5],
-      "rise": 0.9,
-      "spec": {
-        "model": "box",
-        "size": [1.0, 0.18, 1.1],
-        "label": "Herb rack: a wall rail hung with drying herb bundles"
-      },
-      "note": "at its tile (3,0), x -2.5 on the north wall, hung 0.9 m off the boards. No model of herb bundles (a grey box until credits or a box build, G17)."
+      "rise": 1.3,
+      "spec": { "model": "meshy", "name": "herb_rack", "size": 1.0 },
+      "note": "at its tile (3,0), x -2.5 on the north wall, hung 1.3 m off the boards"
     },
     {
       "id": "al.drying_frame_0",
@@ -182,12 +178,8 @@
       "id": "al.herb_rack_1",
       "face": "S",
       "place": ["wall", "N", 2.55],
-      "rise": 0.9,
-      "spec": {
-        "model": "box",
-        "size": [1.0, 0.18, 1.1],
-        "label": "Herb rack: a wall rail hung with drying herb bundles"
-      },
+      "rise": 1.3,
+      "spec": { "model": "meshy", "name": "herb_rack", "size": 1.0 },
       "note": "at its tile (8,0), x 2.5 on the north wall (0.05 m east, clear of the shelf), hung 0.9 m off the boards"
     },
     {
@@ -226,12 +218,8 @@
       "id": "al.flour_sacks",
       "face": "E",
       "place": ["wall", "W", 0.0],
-      "spec": {
-        "model": "box",
-        "size": [1.0, 0.6, 0.7],
-        "label": "Flour sacks: three filled hessian sacks slumped against the wall"
-      },
-      "note": "at its tile (1,4), y 0.0 on the west wall. No sack model (a grey box; the plan's sack pile, Tier 1)."
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.95 },
+      "note": "at its tile (1,4), y 0.0 on the west wall."
     },
     {
       "id": "al.tin_crate",

@@ -229,13 +229,9 @@
       "id": "as.herb_rack_0",
       "face": "S",
       "place": ["wall", "N", -5.5],
-      "rise": 0.9,
-      "spec": {
-        "model": "box",
-        "size": [0.95, 0.18, 1.1],
-        "label": "Herb rack: a wall rail hung with drying herb bundles"
-      },
-      "note": "at its tile (3,0), hung 0.9 m off the boards, as the loft's. No model of herb bundles (G17)."
+      "rise": 1.3,
+      "spec": { "model": "meshy", "name": "herb_rack", "size": 0.95 },
+      "note": "at its tile (3,0), hung 1.3 m off the boards, as the loft's"
     },
     {
       "id": "as.shelf",
@@ -345,12 +341,8 @@
       "id": "as.herb_rack_1",
       "face": "S",
       "place": ["wall", "N", 3.5],
-      "rise": 0.9,
-      "spec": {
-        "model": "box",
-        "size": [0.95, 0.18, 1.1],
-        "label": "Herb rack: a wall rail hung with drying herb bundles"
-      },
+      "rise": 1.3,
+      "spec": { "model": "meshy", "name": "herb_rack", "size": 0.95 },
       "note": "at its tile (12,0), hung 0.9 m off the boards"
     },
     {
@@ -370,14 +362,12 @@
       "face": "S",
       "place": ["at", 5.5, 3.0],
       "spec": {
-        "model": "box",
-        "size": [0.8, 0.7, 1.7],
-        "label": "Copper still on its iron stove: a pot still, its swan neck run to a worm tub",
-        "anchors": {
-          "fire": [0.0, -0.36, 0.15]
-        }
+        "model": "meshy",
+        "name": "copper_still",
+        "size": 1.5,
+        "anchors": { "fire": [0.0, -0.56, 0.15] }
       },
-      "note": "at its own tile (14,2), by the stairs, its stove door to the south. No model (a grey box; the plan's copper still, Tier 2). The fire's anchor is 0.01 m in front of the box, so the light is outside it."
+      "note": "at its own tile (14,2), by the stairs, its stove door to the south; the fire's anchor is 4 cm in front of the stove, so the light is outside the model"
     },
     {
       "id": "as.mortar_table",
@@ -448,23 +438,15 @@
       "covers": ["as.counter_case_b_0"],
       "face": "S",
       "place": ["at", 2.0, -1.0],
-      "spec": {
-        "model": "box",
-        "size": [1.96, 0.6, 1.0],
-        "label": "Glazed case of remedies (two bays)"
-      },
-      "note": "the two cases west of the counter, tiles (10,6) and (11,6), as one grey box (G15's glazed case)"
+      "spec": { "model": "meshy", "name": "glass_case", "size": 1.96 },
+      "note": "the two cases west of the counter, tiles (10,6) and (11,6), as one glazed case of two bays"
     },
     {
       "id": "as.counter_case_1",
       "covers": ["as.counter_case_b_1"],
       "face": "S",
       "place": ["at", 5.0, -1.0],
-      "spec": {
-        "model": "box",
-        "size": [1.96, 0.6, 1.0],
-        "label": "Glazed case of remedies (two bays)"
-      },
+      "spec": { "model": "meshy", "name": "glass_case", "size": 1.96 },
       "note": "the two cases east of the counter, tiles (13,6) and (14,6)"
     },
     {
@@ -491,13 +473,9 @@
       "id": "as.flour_sacks",
       "face": "E",
       "place": ["wall", "W", 2.3],
-      "spec": {
-        "model": "box",
-        "size": [1.0, 0.6, 0.7],
-        "label": "Flour sacks: three filled hessian sacks slumped against the wall"
-      },
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.95 },
       "moved": "0.3 m north along the west wall (D4): the day bed, the barrel and the settle share the wall with them",
-      "note": "at its tile (1,3). No sack model (a grey box; the plan's sack pile, Tier 1)."
+      "note": "at its tile (1,3)."
     },
     {
       "id": "as.barrel",
@@ -591,12 +569,8 @@
       "id": "as.coat_stand",
       "face": "N",
       "place": ["wall", "S", -6.5],
-      "spec": {
-        "model": "box",
-        "size": [0.5, 0.5, 1.8],
-        "label": "Coat stand (bentwood; Mallory's shawl and apron)"
-      },
-      "note": "at its tile (2,9). No model (a grey box; the plan's coat stand, Tier 2)."
+      "spec": { "model": "meshy", "name": "coat_stand", "size": 1.8 },
+      "note": "at its tile (2,9)."
     },
     {
       "id": "as.rug",

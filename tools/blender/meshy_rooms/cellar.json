@@ -702,12 +702,8 @@
       "id": "cl.flour_sacks",
       "face": "S",
       "place": ["at", -1.5, 4.5],
-      "spec": {
-        "model": "box",
-        "size": [0.9, 0.6, 0.7],
-        "label": "Flour sacks: three filled hessian sacks slumped on a pallet"
-      },
-      "note": "the sacks at their tile (12,3), free-standing in the north aisle west of the well (the plan's sack pile, Tier 1: a grey box)"
+      "spec": { "model": "meshy", "name": "flour_sacks", "size": 0.9 },
+      "note": "the sacks at their tile (12,3), free-standing in the north aisle west of the well"
     },
     {
       "id": "cl.planks",
